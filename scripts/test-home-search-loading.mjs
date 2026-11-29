@@ -34,7 +34,7 @@ const server = http.createServer(async (request, response) => {
   if (url.pathname === "/bundle.js") { response.setHeader("content-type", "text/javascript"); response.end(bundle.outputFiles[0].contents); return; }
   if (url.pathname === "/style.css") { response.setHeader("content-type", "text/css"); response.end(readFileSync("public/styles/dev-site.css")); return; }
   if (url.pathname.startsWith("/images/home/arrivals/")) {
-    staticRequests.push(url.pathname); response.setHeader("content-type", "image/webp"); response.end(readFileSync(`public${url.pathname}`)); return;
+    staticRequests.push(url.pathname); response.setHeader("content-type", url.pathname.endsWith(".svg") ? "image/svg+xml" : "image/webp"); response.end(readFileSync(`public${url.pathname}`)); return;
   }
   if (url.pathname.startsWith("/product-image/")) {
     imageRequests.push(url.pathname + url.search);
@@ -127,8 +127,23 @@ try {
     await page.locator('[aria-labelledby="home-arrivals-title"]').scrollIntoViewIfNeeded();
     await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Групи нового надходження"] img')].slice(0, 2).every(image => image.complete && image.naturalWidth > 1));
     const decorative = staticRequests.slice(staticBefore).filter(src => ["00002367", "00002841", "00004074", "00005556", "00002256", "00003979"].some(code => src.includes(code)));
-    if (width < 1024) assert.equal(decorative.length, 0, "Phones never download desktop decorations");
-    else assert.equal(decorative.length, 6);
+    assert.equal(decorative.length, 0, "Compact arrivals never download floating decorations");
+    for (const [group, section] of [
+      ["Ручний інструмент", "Інструмент"],
+      ["Освіжувачі повітря", "Аксесуари"],
+      ["Автохімія та догляд", "Оливи, рідини та автохімія"],
+      ["Автолампи", "Освітлення"],
+      ["Домкрати", "Інструмент"],
+      ["Компресори та шиноремонт", "Інструмент"],
+    ]) {
+      const card = page.getByRole("link", { name: `Переглянути товари: ${group}`, exact: true });
+      const destination = new URL(await card.getAttribute("href"), origin);
+      assert.equal(destination.pathname, "/katalog", `${group}: opens products directly`);
+      assert.equal(destination.searchParams.get("tab"), "category");
+      assert.equal(destination.searchParams.get("group"), section);
+      assert.equal(destination.searchParams.get("subcategory"), group);
+      assert.equal(destination.searchParams.get("scope"), "hierarchy", "Includes the group's child categories");
+    }
     assert.deepEqual(errors, []);
     console.log(`PASS ${width}px: recovered photos, correct identity/rate, cache/invalidation, stale response protection, pagination/retry, catalog prefetch, static arrivals and responsive images.`);
     await page.close();
