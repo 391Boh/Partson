@@ -176,6 +176,14 @@ const readConsentSelection = (): GoogleConsentSelection => ({
     readConsentChoice(ADVERTISING_CONSENT_COOKIE) === "granted",
 });
 
+// The Meta pixel is opt-out: it runs until the visitor turns advertising off
+// ("Лише необхідні" or the switch in the settings). Without it the catalog
+// ads see almost no site events and cannot optimise. Google stays opt-in via
+// consent mode above.
+const isMetaPixelAllowed = (selection: GoogleConsentSelection) =>
+  selection.advertisingGranted ||
+  readConsentChoice(ADVERTISING_CONSENT_COOKIE) === null;
+
 const resolvePageType = (pathname: string) => {
   if (pathname === "/") return "home";
   if (pathname.startsWith("/katalog")) return "catalog";
@@ -274,7 +282,8 @@ function AnalyticsConsentBanner({
       storedAnalyticsChoice !== null && storedAdvertisingChoice !== null;
 
     setAnalyticsGranted(selection.analyticsGranted);
-    setAdvertisingGranted(selection.advertisingGranted);
+    // The switch reflects that the Meta pixel is on until it is turned off.
+    setAdvertisingGranted(storedAdvertisingChoice !== "denied");
     setHasStoredChoice(hasCompleteChoice);
     setIsOpen(!hasCompleteChoice);
     document.documentElement.dataset.analyticsConsent =
@@ -296,7 +305,9 @@ function AnalyticsConsentBanner({
     const openSettings = () => {
       const currentSelection = readConsentSelection();
       setAnalyticsGranted(currentSelection.analyticsGranted);
-      setAdvertisingGranted(currentSelection.advertisingGranted);
+      setAdvertisingGranted(
+        readConsentChoice(ADVERTISING_CONSENT_COOKIE) !== "denied"
+      );
       setHasStoredChoice(true);
       document.documentElement.dataset.analyticsConsent = "settings";
       document.documentElement.dataset.advertisingConsent = "settings";
@@ -367,7 +378,7 @@ function AnalyticsConsentBanner({
             {hasStoredChoice ? "Налаштування cookies" : "Ми використовуємо cookies"}
           </p>
           <p className="mt-1 text-[13px] leading-[1.5] text-slate-600">
-            Вони допомагають нам бачити, які розділи й товари шукають, і не показувати вам зайву рекламу. Аналітика й реклама вимкнені, доки ви не дозволите.{" "}
+            Вони допомагають нам бачити, які розділи й товари шукають, і не показувати вам зайву рекламу. Аналітику Google вмикаємо лише з вашого дозволу. Рекламні дані Meta (Facebook, Instagram) збираються, доки ви їх не вимкнете.{" "}
             <Link
               href="/inform/privacy"
               prefetch={false}
@@ -459,7 +470,7 @@ export default function AnalyticsRuntime({
   plerdySuid = "",
 }: AnalyticsRuntimeProps) {
   const [analyticsGranted, setAnalyticsGranted] = useState(false);
-  const [advertisingGranted, setAdvertisingGranted] = useState(false);
+  const [metaPixelAllowed, setMetaPixelAllowed] = useState(false);
   const handleConsentChange = useCallback(
     (selection: GoogleConsentSelection) => {
       if (enabled) {
@@ -468,8 +479,9 @@ export default function AnalyticsRuntime({
         prepareAnalyticsQueue(mode, googleTagManagerId, googleAnalyticsId);
       }
       setAnalyticsGranted(selection.analyticsGranted);
-      setAdvertisingGranted(selection.advertisingGranted);
-      if (enabled) setMetaPixelConsent(selection.advertisingGranted);
+      const metaAllowed = isMetaPixelAllowed(selection);
+      setMetaPixelAllowed(metaAllowed);
+      if (enabled) setMetaPixelConsent(metaAllowed);
     },
     [enabled, googleAnalyticsId, googleTagManagerId, mode]
   );
@@ -485,7 +497,7 @@ export default function AnalyticsRuntime({
     // views/events remain queued in dataLayer until the loader is ready.
     const load = () => {
       loadAnalyticsScript(mode, googleTagManagerId, googleAnalyticsId);
-      if (advertisingGranted) loadMetaPixelScript();
+      if (metaPixelAllowed) loadMetaPixelScript();
       if (analyticsGranted) {
         loadPlerdyScript(plerdySiteHash, plerdySuid);
       }
@@ -510,7 +522,7 @@ export default function AnalyticsRuntime({
   }, [
     enabled,
     analyticsGranted,
-    advertisingGranted,
+    metaPixelAllowed,
     googleAnalyticsId,
     googleTagManagerId,
     mode,

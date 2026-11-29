@@ -247,6 +247,10 @@ export const metadata: Metadata = {
   },
   verification: {
     google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
+    other: {
+      // Meta Business portfolio "PartsOn": domain verification for partson.shop.
+      "facebook-domain-verification": "wr43uee305igwdfth4zfbfwes9vt2n",
+    },
   },
   manifest: "/manifest.webmanifest",
   icons: {
