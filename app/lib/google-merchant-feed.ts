@@ -24,7 +24,9 @@ import {
   SHIPPING_RATE_UAH,
   SHIPPING_SERVICE,
   SHIPPING_TRANSIT_DAYS,
+  SUPPLIER_HANDLING_DAYS,
 } from "app/lib/shipping-policy";
+import { getSupplierAvailableCodes } from "app/lib/supplier-availability";
 
 // Google product taxonomy ID 899. Shared with the product page's Product
 // JSON-LD `category`, which Search Console flags as invalid when it carries
@@ -51,6 +53,8 @@ type GoogleMerchantFeedItem = {
   customLabel1?: string;
   customLabel2?: string;
   customLabel3?: string;
+  /** Ordered from the supplier for the buyer: longer handling time. */
+  supplierOrder?: boolean;
 };
 
 export type GoogleMerchantFeedSnapshot = {
@@ -145,7 +149,7 @@ const buildProductType = (entry: ProductSitemapEntry) => {
     .join(" > ");
 };
 
-const buildProductDescription = (entry: ProductSitemapEntry) => {
+const buildProductDescription = (entry: ProductSitemapEntry, supplierOrder = false) => {
   // Spelling as on the site (catalog-label-format.ts); product_type below
   // keeps the raw 1C labels, which Ads campaign filters may rely on.
   const visibleName = fixCatalogSpelling(buildVisibleProductName(entry.name || entry.code));
@@ -159,7 +163,9 @@ const buildProductDescription = (entry: ProductSitemapEntry) => {
   const availabilityLabel =
     entry.quantity > 0
       ? `В наявності ${entry.quantity} шт.`
-      : "Доступно під замовлення.";
+      : supplierOrder
+        ? "Під замовлення у постачальника, відправка за 1–3 дні."
+        : "Доступно під замовлення.";
 
   return [
     `${visibleName}${entry.producer ? ` від виробника ${entry.producer}` : ""}.`,
@@ -406,7 +412,8 @@ const toGoogleMerchantFeedItem = (
   entry: ProductSitemapEntry,
   siteUrl: string,
   euroRate: number,
-  galleryImages: Map<string, string[]>
+  galleryImages: Map<string, string[]>,
+  supplierCodes: Set<string>
 ): GoogleMerchantFeedItem | null => {
   const code = (entry.code || "").trim();
   if (!code) return null;
@@ -424,6 +431,8 @@ const toGoogleMerchantFeedItem = (
   // is still a reasonable on-site browsing compromise (used elsewhere via
   // getProductImagePath), just not fit for an ads feed.
   if (entry.hasPhoto !== true) return null;
+
+  const supplierOrder = !(entry.quantity > 0) && supplierCodes.has(code);
 
   const article = (entry.article || "").trim() || undefined;
   const productInput = {
@@ -451,7 +460,7 @@ const toGoogleMerchantFeedItem = (
   return {
     id: code,
     title,
-    description: buildProductDescription(entry),
+    description: buildProductDescription(entry, supplierOrder),
     link: `${siteUrl}${buildProductPath(productInput)}`,
     imageLink: `${siteUrl}${imagePath}`,
     additionalImageLinks: (galleryImages.get(code) ?? [])
@@ -460,7 +469,11 @@ const toGoogleMerchantFeedItem = (
       )
       .filter(Boolean)
       .slice(0, 10),
-    availability: entry.quantity > 0 ? "in stock" : "out of stock",
+    // Supplier stock ships within SUPPLIER_HANDLING_DAYS (declared in this
+    // item's shipping), so it is sellable; anything else not in the store is
+    // out of stock.
+    availability: entry.quantity > 0 || supplierOrder ? "in stock" : "out of stock",
+    supplierOrder,
     condition: "new",
     price: `${priceUah.toFixed(2)} UAH`,
     priceEuro: priceEuro!,
@@ -475,7 +488,7 @@ const toGoogleMerchantFeedItem = (
     // a correct broad one never does.
     googleProductCategory: GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY,
     customLabel0: producer || undefined,
-    customLabel1: entry.quantity > 0 ? "in_stock" : "backorder",
+    customLabel1: entry.quantity > 0 ? "in_stock" : supplierOrder ? "supplier_1_3_days" : "backorder",
     customLabel2: buildPriceBandLabel(priceUah),
     // Top-level catalog section ("Гальмівна система", "Деталі для ТО"...).
     customLabel3: (entry.category || "").trim() || undefined,
@@ -483,17 +496,19 @@ const toGoogleMerchantFeedItem = (
 };
 
 // Same terms as the product pages' OfferShippingDetails (shipping-policy.ts).
-const SHIPPING_XML = [
+const buildShippingXml = (handling: { readonly min: number; readonly max: number }) => [
   "      <g:shipping>",
   `        <g:country>${SHIPPING_COUNTRY}</g:country>`,
   `        <g:service>${SHIPPING_SERVICE}</g:service>`,
   `        <g:price>${SHIPPING_RATE_UAH.toFixed(2)} UAH</g:price>`,
-  `        <g:min_handling_time>${SHIPPING_HANDLING_DAYS.min}</g:min_handling_time>`,
-  `        <g:max_handling_time>${SHIPPING_HANDLING_DAYS.max}</g:max_handling_time>`,
+  `        <g:min_handling_time>${handling.min}</g:min_handling_time>`,
+  `        <g:max_handling_time>${handling.max}</g:max_handling_time>`,
   `        <g:min_transit_time>${SHIPPING_TRANSIT_DAYS.min}</g:min_transit_time>`,
   `        <g:max_transit_time>${SHIPPING_TRANSIT_DAYS.max}</g:max_transit_time>`,
   "      </g:shipping>",
 ].join("\n");
+const SHIPPING_XML = buildShippingXml(SHIPPING_HANDLING_DAYS);
+const SUPPLIER_SHIPPING_XML = buildShippingXml(SUPPLIER_HANDLING_DAYS);
 
 const buildGoogleMerchantFeedXml = (
   siteUrl: string,
@@ -520,7 +535,7 @@ const buildGoogleMerchantFeedXml = (
           ? `      <g:product_type>${escapeXml(item.productType)}</g:product_type>`
           : null,
         `      <g:google_product_category>${escapeXml(item.googleProductCategory)}</g:google_product_category>`,
-        SHIPPING_XML,
+        item.supplierOrder ? SUPPLIER_SHIPPING_XML : SHIPPING_XML,
         item.customLabel0
           ? `      <g:custom_label_0>${escapeXml(item.customLabel0)}</g:custom_label_0>`
           : null,
@@ -559,10 +574,11 @@ export const getGoogleMerchantFeedSnapshot = async (options?: {
   const siteUrl = normalizeSiteUrl(options?.siteUrl || process.env.NEXT_PUBLIC_SITE_URL);
   const requestedMaxItems =
     options?.maxItems === undefined ? MERCHANT_FEED_MAX_ITEMS : options.maxItems;
-  const [euroRate, entries, galleryImages] = await Promise.all([
+  const [euroRate, entries, galleryImages, supplierCodes] = await Promise.all([
     fetchConfirmedEuroRate(),
     getAllProductSitemapEntries(),
     getMerchantGalleryImages(),
+    getSupplierAvailableCodes(),
   ]);
   if (euroRate == null) throw new Error("Cannot publish Merchant prices without a confirmed exchange rate");
 
@@ -590,7 +606,7 @@ export const getGoogleMerchantFeedSnapshot = async (options?: {
 
     const pricedEntries = await enrichMerchantFeedPrices(sourceChunk);
     for (const entry of pricedEntries) {
-      const item = toGoogleMerchantFeedItem(entry, siteUrl, euroRate, galleryImages);
+      const item = toGoogleMerchantFeedItem(entry, siteUrl, euroRate, galleryImages, supplierCodes);
       if (!item) {
         continue;
       }

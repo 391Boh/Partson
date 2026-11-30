@@ -95,7 +95,8 @@ import {
   type getProductReviewStats,
   type ProductReview,
 } from "app/lib/reviews-server";
-import { buildOfferShippingDetails } from "app/lib/shipping-policy";
+import { buildOfferShippingDetails, SHIPPING_HANDLING_DAYS, SUPPLIER_HANDLING_DAYS } from "app/lib/shipping-policy";
+import { isSupplierAvailable } from "app/lib/supplier-availability";
 import TelegramProductLink from "app/components/TelegramProductLink";
 
 // 1C itself is documented (see ProductCard.tsx's DESCRIPTION_REQUEST_TIMEOUT_MS)
@@ -542,6 +543,8 @@ const buildProductJsonLd = (options: {
   imageUrls: string[];
   aggregateRating?: { ratingCount: number; avgRating: number };
   reviews?: ProductReview[];
+  /** Not in the store but deliverable by the supplier (supplier-availability.ts). */
+  supplierOrder?: boolean;
 }) => {
   const {
     name,
@@ -558,6 +561,7 @@ const buildProductJsonLd = (options: {
     imageUrls,
     aggregateRating,
     reviews = [],
+    supplierOrder = false,
   } = options;
 
   const offers =
@@ -567,8 +571,10 @@ const buildProductJsonLd = (options: {
           "@id": `${canonicalUrl}#offer`,
           priceCurrency: "UAH",
           price: String(priceUah),
+          // Same as the Merchant feed: supplier stock is sellable with the
+          // longer handling time declared in shippingDetails below.
           availability:
-            quantity > 0
+            quantity > 0 || supplierOrder
               ? "https://schema.org/InStock"
               : "https://schema.org/OutOfStock",
           itemCondition: "https://schema.org/NewCondition",
@@ -598,7 +604,9 @@ const buildProductJsonLd = (options: {
           // /inform/returns (14-day window for unopened, uninstalled goods,
           // per the Ukrainian consumer-protection law cited there). The buyer
           // pays return shipping for goods that simply did not fit.
-          shippingDetails: buildOfferShippingDetails(),
+          shippingDetails: buildOfferShippingDetails(
+            quantity > 0 || !supplierOrder ? SHIPPING_HANDLING_DAYS : SUPPLIER_HANDLING_DAYS
+          ),
           hasMerchantReturnPolicy: {
             "@type": "MerchantReturnPolicy",
             applicableCountry: "UA",
@@ -1803,6 +1811,8 @@ export async function generateMetadata({
   const routeProduct = routeData.product && metadataOverride
     ? { ...routeData.product, ...metadataOverride } as CatalogProduct
     : routeData.product;
+  const routeSupplierOrder = Boolean(routeProduct && !(routeProduct.quantity > 0))
+    && await isSupplierAvailable(routeProduct?.code || resolvedCode);
   const fallbackTitleSource =
     routeSlugs?.nameSlug || resolvedCode || decodedParam || "Товар";
   const productProducer = (routeProduct?.producer || "").trim();
@@ -1935,7 +1945,7 @@ export async function generateMetadata({
           }
         : {}),
       "product:availability":
-        routeProduct && routeProduct.quantity > 0 ? "in stock" : "out of stock",
+        routeProduct && (routeProduct.quantity > 0 || routeSupplierOrder) ? "in stock" : "out of stock",
       "geo.region": "UA-46",
       "geo.placename": "Львів",
     },
@@ -2335,6 +2345,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
     initialPriceUah != null ||
     Boolean(initialReviews && initialReviews.length > 0) ||
     Boolean(reviewStats && reviewStats.ratingCount >= 3);
+  const productSupplierOrder = !(product.quantity > 0) && await isSupplierAvailable(product.code || resolvedCode);
   const jsonLd = shouldEmitProductStructuredData && productHasKnownPhoto && hasProductSchemaSignal
     ? buildProductJsonLd({
         name: product.name,
@@ -2347,6 +2358,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
         subGroup: productSubgroup,
         quantity: product.quantity,
         priceUah: initialPriceUah,
+        supplierOrder: productSupplierOrder,
         canonicalUrl,
         imageUrls: seoImages.images,
         aggregateRating: reviewStats ?? undefined,

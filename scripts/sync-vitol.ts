@@ -68,6 +68,11 @@ const DATA_DIR = (process.env.VITOL_DATA_DIR || "").trim() || join(ROOT, "data",
 const CONFIG_FILE = join(DATA_DIR, "config.json");
 const STATE_FILE = join(DATA_DIR, "state.json");
 const REPORT_FILE = join(DATA_DIR, "last-run.json");
+// 1C codes of the VITOL products the supplier can deliver right now (offers
+// present in the current feed; available="false" offers are dropped by the
+// parser). The site and the Merchant feed read it: such products ship in
+// SUPPLIER_HANDLING_DAYS rather than being "out of stock" (app/lib/supplier-availability.ts).
+const AVAILABLE_FILE = join(DATA_DIR, "available-codes.json");
 
 const CREATE_ENDPOINT = (process.env.ONEC_PRODUCT_CREATE_ENDPOINT || "createproduct").trim();
 const EDIT_ENDPOINT = (
@@ -553,6 +558,12 @@ async function main() {
 
   const inFeed = new Set(feed.items.map((item) => item.supplierCode));
   report.goneFromFeed = Object.keys(state.items).filter((supplierCode) => !inFeed.has(supplierCode));
+  const availableCodes = Object.entries(state.items)
+    .filter(([supplierCode, entry]) => inFeed.has(supplierCode) && entry.code)
+    .map(([, entry]) => entry.code);
+  // Written on every run, dry ones included: it only mirrors the feed. An empty
+  // feed (download failure) never gets here — the parser throws first.
+  writeJson(AVAILABLE_FILE, { generatedAt: new Date().toISOString(), codes: availableCodes });
 
   if (apply) writeJson(STATE_FILE, state);
   writeJson(REPORT_FILE, report);

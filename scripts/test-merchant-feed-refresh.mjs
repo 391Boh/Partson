@@ -44,9 +44,14 @@ const feed = load('app/lib/google-merchant-feed.ts', {
   'app/lib/site-url': { getSiteUrl: () => 'https://partson.shop' },
   'app/lib/public-product-price': publicPrices, 'app/lib/merchant-feed-pricing': pricing,
   'app/lib/shipping-policy': load('app/lib/shipping-policy.ts', {}),
+  // entries[0] has no store stock (quantity 0); the supplier can deliver it.
+  'app/lib/supplier-availability': { getSupplierAvailableCodes: async () => new Set([entries[0].code]) },
 }, { process: { env: { MERCHANT_FEED_MAX_ITEMS: '1000', MERCHANT_FEED_ENABLE_PRICE_LOOKUP: '0' } } });
 
 const capped = await feed.getGoogleMerchantFeedSnapshot();
+const itemXml = (code) => capped.xml.split('<item>').find(chunk => chunk.includes(`<g:id>${code}</g:id>`)) || '';
+assert.match(itemXml(entries[0].code), /<g:availability>in stock<\/g:availability>[\s\S]*<g:max_handling_time>3<\/g:max_handling_time>/, 'Supplier stock is sellable with the supplier handling time');
+assert.match(itemXml(entries[10].code), /<g:availability>out of stock<\/g:availability>/, 'Other products without store stock stay out of stock');
 assert.equal(capped.itemCount, 1000, 'Reproduce the legacy cap in the environment');
 for (const prepared of [null, { ...capped, pricing: { ...capped.pricing, generatedAt: Date.now() - 3_600_001 } }]) {
   const writes = [];
@@ -63,7 +68,8 @@ for (const prepared of [null, { ...capped, pricing: { ...capped.pricing, generat
   assert.equal((xml.match(/<item>/g) || []).length, 1600, 'Both initial and hourly HTTP regeneration must preserve the full catalog despite the environment cap');
   assert(xml.includes('<g:id>C-01600</g:id>'), 'Products after number 1000 remain advertised');
   assert(!xml.includes('<g:id>NO-PHOTO</g:id>') && !xml.includes('<g:id>NO-PRICE</g:id>'));
-  assert.equal((xml.match(/<g:availability>out of stock<\/g:availability>/g) || []).length, 160);
+  // 160 without store stock, one of them (entries[0]) deliverable by the supplier.
+  assert.equal((xml.match(/<g:availability>out of stock<\/g:availability>/g) || []).length, 159);
   assert.equal(writes.length, 1);
   assert.equal(writes[0].itemCount, 1600, 'The shared XML snapshot must not be overwritten with a capped subset');
 }
