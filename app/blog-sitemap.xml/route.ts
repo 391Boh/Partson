@@ -1,5 +1,5 @@
 import { getPublishedBlogPostsOrThrow } from "app/lib/blog";
-import { isStorageMediaUrl } from "app/lib/blog-media";
+import { buildBlogSitemapEntries } from "app/lib/blog-sitemap";
 import { getConfiguredSitemapLastModified } from "app/lib/sitemap-dates";
 import { buildUrlSetXml, createSitemapXmlResponse } from "app/lib/sitemap-xml";
 import { getSiteUrl } from "app/lib/site-url";
@@ -13,41 +13,7 @@ export async function GET() {
   const fallbackLastModified = getConfiguredSitemapLastModified();
   const posts = await getPublishedBlogPostsOrThrow();
 
-  const entries = [
-    {
-      path: "/blog",
-      lastModified: posts[0]?.publishedAt || fallbackLastModified,
-      changeFrequency: "weekly" as const,
-      priority: 0.78,
-      images: [
-        {
-          loc: "/opengraph-partson-v4.jpg",
-          title: "Блог PartsON про автозапчастини та сервіс",
-          caption: "Поради PartsON щодо підбору запчастин, діагностики і догляду за авто",
-        },
-      ],
-    },
-    ...posts.map((post) => {
-      const articleImage =
-        post.imageDataUrl && isStorageMediaUrl(post.imageDataUrl)
-          ? post.imageDataUrl
-          : "/opengraph-partson-v4.jpg";
-
-      return {
-        path: `/blog/${post.slug}`,
-        lastModified: post.updatedAt || post.publishedAt || fallbackLastModified,
-        changeFrequency: "monthly" as const,
-        priority: 0.68,
-        images: [
-          {
-            loc: articleImage,
-            title: post.imageAlt || post.title,
-            caption: post.excerpt || post.title,
-          },
-        ],
-      };
-    }),
-  ];
+  const entries = buildBlogSitemapEntries(posts, fallbackLastModified);
 
   return createSitemapXmlResponse(buildUrlSetXml(siteUrl, entries));
 }

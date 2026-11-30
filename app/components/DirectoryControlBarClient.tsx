@@ -6,7 +6,6 @@ import { useEffect, useLayoutEffect, useRef, useState, ViewTransition, type CSSP
 import { ArrowLeft, CarFront, Factory, LayoutGrid, Layers3 } from "lucide-react";
 
 import SmartLink from "app/components/SmartLink";
-import DirectoryNavigationWarmup from "app/components/DirectoryNavigationWarmup";
 import type { DirectorySection } from "app/lib/directory-appearance";
 
 export type ControlBarItem = {
@@ -76,35 +75,64 @@ export default function DirectoryControlBarClient({
     return match?.key ?? null;
   })();
 
-  // Light look once the hero has slid out from under the bar (the veil under
-  // the bar follows); the veil's height tracks the bar. One rAF-throttled
-  // scroll listener.
+  // Cache layout when it changes. Scrolling only compares the document
+  // position with the cached boundary, without a layout read per frame.
   useIsoLayoutEffect(() => {
     const bar = barRef.current;
     const fade = fadeRef.current;
     if (!bar || !fade) return;
     let frame = 0;
-    const measure = () => {
+    let geometryFrame = 0;
+    let barBottom = 0;
+    let heroBottom = Infinity;
+    let currentLight: boolean | undefined;
+    let observedHero: HTMLElement | null = null;
+    const selector = ".directory-intro, .directory-detail-hero";
+    const update = () => {
       frame = 0;
-      const barBottom = bar.getBoundingClientRect().bottom;
-      const hero = document.querySelector<HTMLElement>(".directory-intro, .directory-detail-hero");
-      const heroBottom = hero ? hero.getBoundingClientRect().bottom : -1;
-      setLight(heroBottom < barBottom + 150);
+      const nextLight = heroBottom - window.scrollY < barBottom + 150;
+      if (nextLight === currentLight) return;
+      currentLight = nextLight;
+      setLight(nextLight);
+    };
+    const measure = () => {
+      geometryFrame = 0;
+      barBottom = bar.getBoundingClientRect().bottom;
+      const hero = document.querySelector<HTMLElement>(selector);
+      heroBottom = hero ? hero.getBoundingClientRect().bottom + window.scrollY : Infinity;
+      if (hero !== observedHero) {
+        if (observedHero) sizes.unobserve(observedHero);
+        if (hero) sizes.observe(hero);
+        observedHero = hero;
+      }
       fade.style.setProperty("--fade-h", `${Math.round(barBottom + 30)}px`);
+      update();
     };
     const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(measure);
+      if (!frame) frame = requestAnimationFrame(update);
     };
+    const scheduleMeasure = () => {
+      if (!geometryFrame) geometryFrame = requestAnimationFrame(measure);
+    };
+    const sizes = new ResizeObserver(scheduleMeasure);
+    sizes.observe(bar);
+    const content = bar.closest("main") ?? document.body;
+    const streamed = new MutationObserver(records => {
+      if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node =>
+        node instanceof Element && (node.matches(selector) || node.querySelector(selector))
+      ))) scheduleMeasure();
+    });
+    streamed.observe(content, { childList: true, subtree: true });
     measure();
     window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
-    // The page below streams in after navigation; measure again once it has.
-    const late = window.setTimeout(measure, 400);
+    window.addEventListener("resize", scheduleMeasure, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
-      window.clearTimeout(late);
+      cancelAnimationFrame(geometryFrame);
+      sizes.disconnect();
+      streamed.disconnect();
       window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", scheduleMeasure);
     };
   }, [pathname]);
 
@@ -125,7 +153,6 @@ export default function DirectoryControlBarClient({
       <div ref={fadeRef} className="dir-bar-fade" aria-hidden="true" />
       <ViewTransition name="dir-bar" share="dir-bar" default="none">
         <nav ref={barRef} className="dir-bar" data-tone={light ? "light" : "dark"} aria-label="Навігація каталогом">
-          <DirectoryNavigationWarmup current={section} />
           <div className="dir-bar__inner">
             <div className="dir-bar__sections" role="list" aria-label="Розділи каталогу">
               {SECTIONS.map(({ id, href, label, icon: Icon }) => (
@@ -178,9 +205,9 @@ export default function DirectoryControlBarClient({
                       key={item.key}
                       href={item.href}
                       className="gdir-dock__item"
-                      // The 14 systems are few and always on screen: have them
-                      // ready before the click. Brand logos load on intent.
-                      prefetchOnViewport={section === "groups"}
+                      // On the groups hub these controls switch an existing
+                      // panel; they do not navigate or need another RSC tree.
+                      prefetchOnIntent={!(section === "groups" && onHub)}
                       data-on={on ? "true" : "false"}
                       data-logo={item.logo ? "true" : undefined}
                       style={item.hue !== undefined ? ({ "--cat-h": item.hue } as CSSProperties) : undefined}

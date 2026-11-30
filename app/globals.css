@@ -310,7 +310,7 @@ html.is-scrolling .home-glow-section {
   transition-property: none !important;
 }
 
-html.is-scrolling .home-glow-section:hover {
+html.is-scrolling .home-glow-section:not(.home-picker-section):hover {
   border-color: rgba(186, 230, 253, 0.62) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.92),
@@ -367,6 +367,7 @@ html.is-scrolling .home-scroll-decor {
 /* Fine horizontal machining marks, painted once. No image request, filter,
    animation, or viewport-sized layer that needs to move while scrolling. */
 .home-arrivals-backdrop::before {
+  z-index: 1;
   opacity: .12;
   background: repeating-linear-gradient(
     0deg,
@@ -380,12 +381,46 @@ html.is-scrolling .home-scroll-decor {
 }
 
 .home-arrivals-backdrop::after {
-  background: linear-gradient(112deg, transparent 18%, #ffffff73 38%, #ffffff12 51%, transparent 66%);
+  z-index: 2;
+  background: linear-gradient(112deg, transparent 18%, #ffffff24 38%, #ffffff0a 51%, transparent 66%);
   box-shadow:
     inset 0 1px 0 #ffffffeb,
     inset 0 -1px 0 #ffffff8c,
     inset 0 18px 28px -26px #1b52644d,
     inset 0 -22px 30px -28px #214b6540;
+}
+
+/* A clearly visible mint/sky wave carries one bright satin reflection across
+   the shelf. The gradient is painted once; only its layer's transform moves.
+   Visibility/reduced-motion gating stays outside the animation frame loop. */
+.home-arrivals-flow {
+  position: absolute;
+  inset: -12% -35%;
+  z-index: 0;
+  opacity: .88;
+  pointer-events: none;
+  background:
+    linear-gradient(112deg, transparent 40%, #ffffffd9 48%, #ffffffeb 51%, transparent 60%),
+    linear-gradient(112deg, #aee8db 0%, #d9f6e7 20%, #f8fff7 33%, #b9dff5 51%, #ced8f1 68%, #f8fff7 83%, #aee8db 100%);
+}
+
+@keyframes home-arrivals-satin-flow {
+  0%, 100% { transform: translate3d(-17%, 0, 0); }
+  50% { transform: translate3d(17%, 0, 0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-arrivals-flow {
+    animation: home-arrivals-satin-flow 6.5s ease-in-out infinite;
+    animation-play-state: paused;
+  }
+  .home-arrivals-backdrop[data-flow="running"] .home-arrivals-flow {
+    animation-play-state: running;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-arrivals-flow { opacity: .25; }
 }
 
 .home-arrivals-header {
@@ -9246,19 +9281,8 @@ html.is-scrolling .home-static .home-section-stage :is(.reveal-head,.reveal-sear
   html:not(.is-scrolling):not(.reduce-scroll-effects) .home-static .reveal-adv-cards > article:hover::after { transform: scaleX(1); }
 }
 
-/* ---- hover: whole stage ---------------------------------------------------- */
-.home-static > .home-section-stage:not(.home-section-stage-hero) :is(.home-glow-section, .home-section-stage-static > section) {
-  outline: 2px solid rgb(var(--home-hover-rgb) / 0);
-  outline-offset: -2px;
-  transition: outline-color 420ms var(--home-hover-ease), box-shadow 420ms var(--home-hover-ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  html:not(.is-scrolling) .home-static > .home-section-stage:not(.home-section-stage-hero):hover :is(.home-glow-section, .home-section-stage-static > section) {
-    outline-color: rgb(var(--home-hover-rgb) / 38%);
-    box-shadow: inset 0 0 90px -30px rgb(var(--home-hover-rgb) / 50%), inset 0 1px 0 #fff;
-  }
-}
-
+/* Full-width sections keep their authored static lighting. Hover feedback
+   belongs to the individual controls, not a viewport-sized inset shadow. */
 /* ---- touch ----------------------------------------------------------------- */
 @media (hover: none), (pointer: coarse) {
   .home-static :is(.card-metal,.home-feature-card,.reveal-adv-cards > article) { --home-spot: 0 !important; }
@@ -10211,9 +10235,7 @@ html.is-scrolling .home-static :is(.card-metal,.home-feature-card,.reveal-adv-ca
     translate: var(--home-hover-shift, 0 0) !important;
     rotate: var(--home-hover-rotate, 0deg) !important;
   }
-  html:not(.is-scrolling) .home-static > .home-section-stage:not(.home-section-stage-hero):hover :is(.home-glow-section, .home-section-stage-static > section) {
-    box-shadow: inset 0 1px 0 #fff;
-  }
+
   html:not(.is-scrolling):not(.reduce-scroll-effects) .home-static .home-feature-card:hover {
     background-color: rgb(10 30 49 / 96%);
     background-image: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), rgb(56 189 248 / 10%), transparent 70%);
@@ -17992,32 +18014,24 @@ html[data-admin-hint] .product-gallery-admin-preview { display:flex; }
   margin: 0; padding: 0; color: #087783; background: transparent;
 }
 
-/* A brief hover reveal sharpens artwork and crossfades the section light. */
-.home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,.brands-logos-mark,.tovar-part) {
-  filter: blur(.9px) !important;
-  transition: filter 550ms cubic-bezier(.16,1,.3,1) !important;
+/* Stable catalogue atmosphere: never rasterize animated blur or move a
+   full-section gradient when a wheel gesture starts/stops under the pointer. */
+html body .home-static .home-picker-section,
+html body .home-static .home-picker-section:is(:hover, :focus-within) { box-shadow: none !important; }
+html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,.brands-logos-mark,.tovar-part) {
+  filter: none !important;
+  transition: none !important;
 }
 .home-static .home-picker-section .home-picker-atmosphere::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;
-  opacity: 0; background-size: 150% 150%; background-position: 0% 30%;
+  opacity: .55; background-position: 50% 50%; background-size: 150% 150%;
   background-image: linear-gradient(155deg, rgb(241 250 255 / 48%), rgb(137 202 233 / 18%) 52%, rgb(223 245 255 / 38%));
-  transition: opacity 700ms cubic-bezier(.16,1,.3,1), background-position 900ms cubic-bezier(.16,1,.3,1);
 }
 .home-static .home-glow-section-sky .home-picker-atmosphere::after {
   background-image: linear-gradient(65deg, rgb(210 242 239 / 38%), rgb(245 252 255 / 42%) 50%, rgb(151 211 227 / 22%));
 }
 .home-static .home-glow-section-brands .home-picker-atmosphere::after {
   background-image: linear-gradient(235deg, rgb(238 250 228 / 40%), rgb(137 207 188 / 20%) 52%, rgb(230 251 245 / 45%));
-}
-.home-static .home-picker-section:focus-within .home-backdrop :is(.auto-logos-mark,.brands-logos-mark,.tovar-part) { filter: blur(0) !important; }
-.home-static .home-picker-section:focus-within .home-picker-atmosphere::after { opacity: 1; background-position: 100% 70%; }
-@media (hover: hover) and (pointer: fine) {
-  html:not(.is-scrolling) .home-static .home-picker-section:hover .home-backdrop :is(.auto-logos-mark,.brands-logos-mark,.tovar-part) { filter: blur(0) !important; }
-  html:not(.is-scrolling) .home-static .home-picker-section:hover .home-picker-atmosphere::after { opacity: 1; background-position: 100% 70%; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,.brands-logos-mark,.tovar-part) { transition: none !important; }
-  .home-static .home-picker-section .home-picker-atmosphere::after { transition: none; }
 }
 
 /* Selected manufacturer: a translucent mint surface with crisp foregrounds. */
@@ -21396,13 +21410,13 @@ html:active-view-transition-type(dir-nav)::view-transition-new(root) { animation
 }
 
 /* Every hero leaves the same room for the bar. */
-main.catalog-directory-page .catalog-hub-stage > .directory-intro.directory-intro--showcase,
-main.catalog-directory-page.directory-detail-shell .directory-detail-hero,
-main.catalog-directory-page .directory-detail-shell .directory-detail-hero,
-main.catalog-directory-page .directory-detail-shell .model-hero { padding-top:var(--dir-bar-room); }
-main.catalog-directory-page .catalog-hub-stage > .directory-intro.directory-intro--showcase,
-main.catalog-directory-page.directory-detail-shell .directory-detail-hero,
-main.catalog-directory-page .directory-detail-shell .directory-detail-hero { min-height:calc(var(--dir-hero-h) + 40px); }
+:is(main,div).catalog-directory-page .catalog-hub-stage > .directory-intro.directory-intro--showcase,
+:is(main,div).catalog-directory-page.directory-detail-shell .directory-detail-hero,
+:is(main,div).catalog-directory-page .directory-detail-shell .directory-detail-hero,
+:is(main,div).catalog-directory-page .directory-detail-shell .model-hero { padding-top:var(--dir-bar-room); }
+:is(main,div).catalog-directory-page .catalog-hub-stage > .directory-intro.directory-intro--showcase,
+:is(main,div).catalog-directory-page.directory-detail-shell .directory-detail-hero,
+:is(main,div).catalog-directory-page .directory-detail-shell .directory-detail-hero { min-height:calc(var(--dir-hero-h) + 40px); }
 html:has(.dir-bar) { scroll-padding-top:calc(var(--dir-bar-room) + 8px); }
 
 /* Under the bar: a frosted veil from the header to just below the bar, in
@@ -21972,7 +21986,9 @@ html:has(.catalog-directory-page)::-webkit-scrollbar-thumb:hover { background:li
 @media (min-width:640px) {
   /* Every letter on one line: the buttons share the row instead of wrapping. */
   .mfr-dir-letters { flex-wrap:nowrap; gap:2px; overflow-x:auto; scrollbar-width:thin; }
-  .mfr-dir-letters button { flex:1 1 0; min-width:30px; padding:0 4px; }
+  /* The first response contains 32 brands, then the rest arrives. Fixed
+     letter widths keep existing controls still when more letters appear. */
+  .mfr-dir-letters button { flex:0 0 32px; min-width:32px; padding:0 4px; }
   .mfr-dir-letters button:first-child { flex:none; padding:0 10px; }
 }
 @media (max-width:639px) {
@@ -22292,7 +22308,7 @@ img[data-fade="in"] { opacity: 1; transition: opacity 520ms cubic-bezier(.16,1,.
 .arrivals-page {
   --arr-ink: #123044;
   --arr-muted: #4a6272;
-  --arr-soft: #6b8290;
+  --arr-soft: #496572;
   --arr-teal: #0b7a80;
   --arr-teal-deep: #075e66;
   --arr-mint: #9ff0e8;
@@ -22671,7 +22687,7 @@ img[data-fade="in"] { opacity: 1; transition: opacity 520ms cubic-bezier(.16,1,.
   .arrivals-benefits { grid-template-columns: 1fr; }
   .arrivals-benefits p { padding: 13px 16px; font-size: 14px; }
   .arrivals-benefits p + p { border-left: 0; border-top: 1px solid var(--arr-line); }
-  .arrivals-section-nav { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 2px 16px 6px; scrollbar-width: none; }
+  .arrivals-section-nav { flex-wrap: wrap; overflow: visible; margin-inline: 0; padding: 2px 0 6px; }
   .arrivals-section-nav::-webkit-scrollbar { display: none; }
   .arrivals-section-nav a { flex-shrink: 0; }
   .arrivals-section-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
@@ -22687,3 +22703,50 @@ img[data-fade="in"] { opacity: 1; transition: opacity 520ms cubic-bezier(.16,1,.
   .arrivals-category:hover .arrivals-category-visual,
   .arrivals-section-nav a:hover svg { transform: none; }
 }
+
+/* Brands of the new arrivals: linked manufacturer pages + assortment summary */
+.arrivals-brands {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(20px, 4vw, 56px);
+  margin-top: clamp(56px, 8vw, 96px);
+  padding: clamp(24px, 3.4vw, 40px);
+  border: 1px solid var(--arr-line);
+  border-radius: 24px;
+  background: linear-gradient(165deg, #fbfdfd 0%, #eef6f7 100%);
+}
+.arrivals-brands h2 {
+  margin: 0;
+  font-family: var(--font-display-stack);
+  font-size: clamp(24px, 2.3vw, 32px);
+  font-weight: 780;
+  font-variation-settings: "wght" 780;
+  line-height: 1.12;
+  letter-spacing: -.028em;
+  color: var(--arr-ink);
+}
+.arrivals-brands-copy p { margin: 12px 0 0; max-width: 62ch; font-size: 15px; line-height: 1.65; color: var(--arr-muted); text-wrap: pretty; }
+.arrivals-brand-list { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.arrivals-brand-list a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 16px 0 18px;
+  border: 1px solid var(--arr-line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--arr-ink);
+  font-family: var(--font-display-stack);
+  font-size: 15px;
+  font-weight: 760;
+  letter-spacing: .02em;
+  text-decoration: none;
+  transition: border-color .2s var(--arr-ease), color .2s var(--arr-ease);
+}
+.arrivals-brand-list a svg { color: #9db5bf; transition: color .2s var(--arr-ease), transform .3s var(--arr-ease); }
+.arrivals-brand-list a:hover { border-color: #8fc9cb; color: var(--arr-teal-deep); }
+.arrivals-brand-list a:hover svg { color: var(--arr-teal); transform: translate(2px, -2px); }
+@media (max-width: 900px) { .arrivals-brands { grid-template-columns: 1fr; } }
+@media (max-width: 680px) { .arrivals-brands { border-radius: 20px; padding: 22px 18px; } .arrivals-brand-list a { min-height: 44px; font-size: 14px; } }

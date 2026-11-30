@@ -172,7 +172,7 @@ function GroupTile({
       <div className="gdir-tile__foot">
         <div className="gdir-tile__body">
           {showCategory ? <span className="gdir-tile__category">{visibleGroupName(categoryLabel)}</span> : null}
-          <SmartLink href={href} prefetchOnViewport className="gdir-tile__link">
+          <SmartLink href={href} className="gdir-tile__link">
             <span className="gdir-tile__name">{label}</span>
             {subgroup.productCount > 0 ? (
               <span className="gdir-tile__count">{countNode(subgroup.productCount, "товар", "товари", "товарів")}</span>

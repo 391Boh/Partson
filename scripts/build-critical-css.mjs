@@ -66,6 +66,25 @@ export const CRITICAL_TARGETS = {
     "app/auto/[brand]/loading.tsx",
     "app/auto/[brand]/[model]/loading.tsx",
   ],
+  auto: [
+    "app/layout.tsx", "app/components/Search.tsx",
+    "app/auto/layout.tsx", "app/auto/page.tsx", "app/auto/loading.tsx",
+    "app/auto/[brand]/page.tsx", "app/auto/[brand]/loading.tsx",
+    "app/auto/[brand]/[model]/page.tsx", "app/auto/[brand]/[model]/loading.tsx",
+  ],
+  groups: [
+    "app/layout.tsx", "app/components/Search.tsx",
+    "app/groups/layout.tsx", "app/groups/page.tsx", "app/groups/loading.tsx",
+    "app/groups/[slug]/page.tsx", "app/groups/[slug]/loading.tsx",
+    "app/groups/[slug]/[itemSlug]/page.tsx", "app/groups/[slug]/[itemSlug]/loading.tsx",
+  ],
+  manufacturers: [
+    "app/layout.tsx", "app/components/Search.tsx",
+    "app/manufacturers/layout.tsx", "app/manufacturers/page.tsx", "app/manufacturers/loading.tsx",
+    "app/manufacturers/[slug]/page.tsx", "app/manufacturers/[slug]/loading.tsx",
+  ],
+  arrivals: ["app/layout.tsx", "app/components/Search.tsx", "app/nove-nadkhodzhennya/page.tsx"],
+  partnership: ["app/layout.tsx", "app/components/Search.tsx", "app/partnership/page.tsx", "app/partnership/loading.tsx"],
   inform: [
     "app/layout.tsx",
     "app/inform/layout.tsx",

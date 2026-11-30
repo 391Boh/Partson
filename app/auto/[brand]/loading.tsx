@@ -4,7 +4,7 @@ import DirectoryHeroBackdrop from "app/components/DirectoryHeroBackdrop";
 /** A prefetched shell lets navigation commit before the 1C model lookup. */
 export default function LoadingBrand() {
   return (
-    <main className="catalog-directory-page directory-brand-loading" aria-busy="true">
+    <div className="catalog-directory-page directory-brand-loading" aria-busy="true">
       <div role="status" className="sr-only">Завантаження моделей автомобіля</div>
       <div className="catalog-hub-stage">
         <section className="directory-intro">
@@ -22,6 +22,6 @@ export default function LoadingBrand() {
           {Array.from({ length: 12 }, (_, index) => <span key={index} />)}
         </div>
       </div>
-    </main>
+    </div>
   );
 }

@@ -54,7 +54,6 @@ type ManufacturerCountsApiPayload = {
 type ManufacturerCardProps = {
   item: ManufacturerItem;
   showCounts: boolean;
-  prefetchOnViewport?: boolean;
   priorityLogo?: boolean;
 };
 
@@ -76,7 +75,6 @@ const formatDirectoryCount = (value: number, fallback: string) =>
 const ManufacturerCard = memo(function ManufacturerCard({
   item,
   showCounts,
-  prefetchOnViewport = false,
   priorityLogo = false,
 }: ManufacturerCardProps) {
   const manufacturerHref = buildManufacturerPath(item.slug);
@@ -85,7 +83,6 @@ const ManufacturerCard = memo(function ManufacturerCard({
   return (
     <SmartLink
       href={manufacturerHref}
-      prefetchOnViewport={prefetchOnViewport}
       className="dcard dcard--brand"
       itemScope
       itemType="https://schema.org/Brand"
@@ -339,7 +336,6 @@ export default function ManufacturersDirectory({
                         item={item}
                         showCounts={directoryData.hasIndexedCounts}
                         priorityLogo={index < 3}
-                        prefetchOnViewport={index < 8}
                       />
                     </div>
                   ))}

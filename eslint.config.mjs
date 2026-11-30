@@ -22,6 +22,9 @@ export default defineConfig([
     ".scratch/**",
     ".scratch2/**",
     "out/**",
+    // Generated audit captures and downloaded inspection fixtures are not
+    // application sources; /output is also excluded from version control.
+    "output/**",
     "build/**",
     "dist/**",
     "next-env.d.ts",

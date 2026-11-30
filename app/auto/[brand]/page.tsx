@@ -193,7 +193,7 @@ export default async function AutoBrandModelsPage({ params }: AutoBrandPageProps
   };
 
   return (
-    <main className={`${catalogPageBackgroundClass} overflow-hidden pb-6 sm:pb-8 lg:pb-10`}>
+    <div className={`${catalogPageBackgroundClass} overflow-hidden pb-6 sm:pb-8 lg:pb-10`}>
       <script
         id="auto-brand-page-breadcrumb-jsonld"
         type="application/ld+json"
@@ -291,6 +291,6 @@ export default async function AutoBrandModelsPage({ params }: AutoBrandPageProps
       />
 
 
-    </main>
+    </div>
   );
 }

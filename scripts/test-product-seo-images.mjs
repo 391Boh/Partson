@@ -34,9 +34,11 @@ for(const [ratio,aspect] of [['1x1',1],['4x3',4/3],['16x9',16/9]]){
   const buffer=Buffer.from(await a.arrayBuffer());const m=await sharp(buffer).metadata();assert(Math.abs(m.width/m.height-aspect)<0.003);assert.equal(m.height,600,'Portrait photo is preserved with surrounding canvas, not cropped');
   assert.equal((await exp.GET(request(ratio,{'If-None-Match':a.headers.get('etag')}),context(ratio))).status,304);
 }
-const asPhoto=await exp.GET(request('photo'),context('photo'));assert.equal(asPhoto.status,200);assert.equal(asPhoto.headers.get('content-type'),'image/webp');{const m=await sharp(Buffer.from(await asPhoto.arrayBuffer())).metadata();assert.equal(m.width,300);assert.equal(m.height,600,'The photo kind keeps the original shape');}
+const asPhoto=await exp.GET(request('photo'),context('photo'));assert.equal(asPhoto.status,200);assert.equal(asPhoto.headers.get('content-type'),'image/webp');{const m=await sharp(Buffer.from(await asPhoto.arrayBuffer())).metadata();assert.equal(m.width,500);assert.equal(m.height,1000,'Small primary photos reach the current minimum size while keeping their shape');}
 const webpSource=await sharp({create:{width:320,height:200,channels:3,background:'#2a7'}}).webp().toBuffer();const png=source.buffer;source.buffer=webpSource;source.type='image/webp';
-assert.deepEqual(Buffer.from(await (await exp.GET(request('photo'),context('photo'))).arrayBuffer()),webpSource,'A WebP primary photo passes through unchanged');source.buffer=png;source.type='image/png';
+{const resized=await sharp(Buffer.from(await (await exp.GET(request('photo'),context('photo'))).arrayBuffer())).metadata();assert.equal(resized.width,640);assert.equal(resized.height,500,'Small WebP photos enlarge at most 2× and pad the remaining short side');}
+const largeWebp=await sharp({create:{width:640,height:512,channels:3,background:'#2a7'}}).webp().toBuffer();source.buffer=largeWebp;
+assert.deepEqual(Buffer.from(await (await exp.GET(request('photo'),context('photo'))).arrayBuffer()),largeWebp,'A sufficiently large WebP primary photo passes through unchanged');source.buffer=png;source.type='image/png';
 const original=await exp.GET(request('1x1'),context('1x1'));const etag=original.headers.get('etag');
 source.status=503;const transient=await exp.GET(request('1x1'),context('1x1'));assert.equal(transient.status,503,'A source outage never becomes a cached 404');assert.equal(transient.headers.get('cache-control'),'no-store');
 source.status=404;assert.equal((await exp.GET(request('1x1'),context('1x1'))).status,404);

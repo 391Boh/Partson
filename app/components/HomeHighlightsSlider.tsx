@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { HOME_BLOG_OVERVIEW, type HomeHighlight } from "app/lib/home-highlights";
 import { getBlogEditorialImageBySrc } from "app/lib/blog-editorial-images";
 import { revealHomeImage } from "app/lib/home-image-reveal";
+import { scheduleBackgroundTask } from "app/lib/schedule-background-task";
 
 // Keep complete sentences in the compact excerpt before the responsive clamp.
 const TEASER_MAX_CHARS = 120;
@@ -81,7 +82,7 @@ export default function HomeHighlightsSlider({ services, initialArticles = [], s
     // The server and this endpoint share the same 10-minute cache. Fetch
     // only to recover an empty server result, rather than repeat that read
     // two seconds into every successful page load.
-    if (!serverResolved || initialArticles.length) return;
+    if (!serverResolved || initialArticles.length || !inView) return;
     const controller = new AbortController();
     // Recover a failed/empty server preview after hydration; successful
     // server content stays usable without another network round trip.
@@ -98,9 +99,9 @@ export default function HomeHighlightsSlider({ services, initialArticles = [], s
         }
       })
       .catch(() => {}); };
-    const timer = window.setTimeout(refresh, 0);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [serverResolved, initialArticles.length]);
+    const cancel = scheduleBackgroundTask(refresh);
+    return () => { cancel(); controller.abort(); };
+  }, [serverResolved, initialArticles.length, inView]);
 
   useEffect(() => {
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");

@@ -32,10 +32,8 @@ const buildBrandHref = (name: string) => buildAutoBrandPath(name);
 
 function AutoBrandCard({
   brand,
-  prefetchOnViewport = false,
 }: {
   brand: CarBrand;
-  prefetchOnViewport?: boolean;
 }) {
   const brandHref = buildBrandHref(brand.name);
 
@@ -43,8 +41,6 @@ function AutoBrandCard({
     <SmartLink
       href={brandHref}
       className="dcard dcard--brand"
-      prefetchOnViewport={prefetchOnViewport}
-      prefetch={null}
       itemScope
       itemType="https://schema.org/Brand"
       itemProp="item"
@@ -177,7 +173,7 @@ export default function AutoBrandsDirectoryClient({
                   {pagination.items.map((brand, index) => (
                     <div key={brand.id} className="directory-result" role="listitem" itemProp="itemListElement" itemScope itemType="https://schema.org/ListItem">
                       <meta itemProp="position" content={String(pagination.offset + index + 1)} />
-                      <AutoBrandCard brand={brand} prefetchOnViewport={index < 4} />
+                      <AutoBrandCard brand={brand} />
                     </div>
                   ))}
                 </DirectoryGrid>

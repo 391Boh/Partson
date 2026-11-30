@@ -12,7 +12,7 @@ const labels = {
 export default function CatalogDirectoryLoading({ current }: { current: DirectorySection }) {
   const { title, status } = labels[current];
   return (
-    <main className="catalog-directory-page directory-loading-page" aria-busy="true">
+    <div className="catalog-directory-page directory-loading-page" aria-busy="true">
       <div role="status" className="sr-only">{status}</div>
       <div className="catalog-hub-stage">
         <CatalogHubHero current={current} title={title}
@@ -23,6 +23,6 @@ export default function CatalogDirectoryLoading({ current }: { current: Director
       <div className="page-shell-inline directory-loading-list" aria-hidden="true">
         {Array.from({ length: 8 }, (_, index) => <span key={index} />)}
       </div>
-    </main>
+    </div>
   );
 }

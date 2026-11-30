@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only representative public SEO crawl, using Python's standard library."""
 import argparse, concurrent.futures, datetime, html, json, re, time
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.request import Request, build_opener, HTTPRedirectHandler
@@ -10,11 +11,12 @@ from urllib.parse import urljoin, urlparse
 class PageParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.title=[]; self.h1=[]; self.headings=[]; self.meta={}; self.canonicals=[]; self.links=[]; self.scripts=[]; self.lang=None
+        self.title=[]; self.h1=[]; self.headings=[]; self.meta={}; self.canonicals=[]; self.links=[]; self.scripts=[]; self.lang=None; self.main_count=0
         self.current=None; self.buf=[]; self.script=False; self.scriptbuf=[]
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
         if tag=='html': self.lang=a.get('lang')
+        if tag=='main': self.main_count+=1
         if tag=='meta':
             key=a.get('name',a.get('property','')).lower()
             self.meta.setdefault(key,[]).append(a.get('content',''))
@@ -40,7 +42,9 @@ class Redirects(HTTPRedirectHandler):
     def __init__(self):super().__init__();self.chain=[]
     def redirect_request(self,req,fp,code,msg,headers,newurl):
         self.chain.append({'status':code,'from':req.full_url,'to':newurl})
-        return super().redirect_request(req,fp,code,msg,headers,newurl)
+        return super().redirect_request(req,fp,301 if code==308 else code,msg,headers,newurl)
+    # Python versions before 3.11 do not register the permanent 308 handler.
+    http_error_308=HTTPRedirectHandler.http_error_302
 
 def read_url(url):
     tracker=Redirects();opener=build_opener(tracker);start=time.monotonic()
@@ -63,7 +67,7 @@ def audit(url,label):
     result=read_url(url);result['label']=label
     if 'raw' not in result:return result
     parser=PageParser();parser.feed(result.pop('raw'))
-    meta=parser.meta;result.update(title=parser.title,description=meta.get('description',[]),canonical=parser.canonicals,h1=parser.h1,headings=parser.headings,lang=parser.lang,robots=meta.get('robots',[]),googlebot=meta.get('googlebot',[]),openGraph={k:v for k,v in meta.items() if k.startswith('og:')},links=parser.links)
+    meta=parser.meta;result.update(title=parser.title,description=meta.get('description',[]),canonical=parser.canonicals,h1=parser.h1,headings=parser.headings,mainCount=parser.main_count,lang=parser.lang,robots=meta.get('robots',[]),googlebot=meta.get('googlebot',[]),openGraph={k:v for k,v in meta.items() if k.startswith('og:')},links=parser.links)
     result['jsonLdErrors']=[];result['structuredData']=[]
     for source in parser.scripts:
         try:result['structuredData'].extend(json_nodes(json.loads(source)))
@@ -72,12 +76,14 @@ def audit(url,label):
     tags=' '.join(result['robots']+result['googlebot']+[result['headers'].get('X-Robots-Tag','')]).lower()
     result['noindex']=bool(re.search(r'\b(noindex|none)\b',tags));result['titleLength']=len(result['title'][0]) if result['title'] else 0;result['descriptionLength']=len(result['description'][0]) if result['description'] else 0
     result['issues']=[]
+    if result['status']>=500:result['issues'].append('Серверна помилка HTTP '+str(result['status']))
     if result['status']==200 and not result['noindex']:
         if len(result['title'])!=1:result['issues'].append('Кількість title: '+str(len(result['title'])))
         if len(result['description'])!=1:result['issues'].append('Кількість meta description: '+str(len(result['description'])))
         if len(result['canonical'])!=1:result['issues'].append('Кількість canonical: '+str(len(result['canonical'])))
         if not result['h1']:result['issues'].append('H1 не знайдено в HTML')
         if len(result['h1'])>1:result['issues'].append('Кілька H1: перевірити ієрархію')
+        if parser.main_count!=1:result['issues'].append('Кількість main: '+str(parser.main_count))
         if result['jsonLdErrors']:result['issues'].append('Помилка JSON-LD')
         if result['titleLength']>70:result['issues'].append('Довгий title: перевірити візуальне обрізання')
         if result['descriptionLength']>180:result['issues'].append('Довгий опис: перевірити сніпет')
@@ -86,13 +92,14 @@ def audit(url,label):
     return result
 
 def main():
-    cli=argparse.ArgumentParser();cli.add_argument('--base',default='https://partson.shop');cli.add_argument('--out',default='docs/seo-audit-2026-10-26.json');args=cli.parse_args();base=args.base.rstrip('/')
+    cli=argparse.ArgumentParser();cli.add_argument('--base',default='https://partson.shop');cli.add_argument('--out',default='output/seo/audit.json');cli.add_argument('--workers',type=int,default=2);args=cli.parse_args();base=args.base.rstrip('/')
     seeds=[('/', 'Головна'),('/katalog','Каталог'),('/auto','Марки авто'),('/groups','Категорії'),('/manufacturers','Виробники'),('/blog','Блог'),('/partnership','Партнерство')]
     seeds += [('/inform/'+key,label) for key,label in [('delivery','Доставка'),('payment','Оплата'),('about','Про магазин'),('location','Адреса магазину'),('warranty','Гарантія'),('returns','Повернення'),('diagnostics','Діагностика'),('privacy','Конфіденційність')]]
     seeds += [('/editorial-policy','Редакційна політика'),('/authors/partson','Автор матеріалів'),('/privacy-policy','Політика конфіденційності'),('/about','Стара адреса: про нас'),('/contact','Стара адреса: контакти'),('/inform','Інформаційний розділ'),('/success','Службова: завершення замовлення'),('/reset-password','Службова: пароль')]
+    seeds += [('/nove-nadkhodzhennya','Нові групи товарів'),('/oferta','Публічна оферта'),('/telegram','Telegram'),('/product/filtr-povitryanyy-megane-02-af1912','Товар'),('/blog/%2F','Некоректний slug статті')]
     pages=[]
     def batch(pairs):
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1,min(args.workers,4))) as pool:
             pages.extend(pool.map(lambda item:audit(urljoin(base,item[0]),item[1]),pairs))
     batch(seeds)
     def find(pagepath,prefix,depth,preferred=None):
@@ -109,10 +116,20 @@ def main():
     batch([(p,l) for p,l in selected if p])
     model=find(brand,'/auto/',3,'golf') if brand else None
     sub=find(group,'/groups/',3) if group else None
-    batch([(p,l) for p,l in [(model,'Модель авто'),(sub,'Підгрупа запчастин'),('/katalog?search=OC90','Службова: пошук'),('/katalog?page=2','Каталог: сторінка 2'),('/seo-audit-not-found-20261026','Перевірка 404')] if p])
+    batch([(p,l) for p,l in [(model,'Модель авто'),(sub,'Підгрупа запчастин'),('/katalog?search=OC90','Службова: пошук'),('/katalog?page=2','Каталог: сторінка 2'),('/seo-audit-not-found','Перевірка 404')] if p])
     feeds=[]
-    for path in ['/robots.txt','/sitemap.xml','/information-sitemap.xml','/other-pages-sitemap.xml','/blog-sitemap.xml']:
-        r=read_url(base+path);raw=r.pop('raw','');r['content']=raw if path=='/robots.txt' else None;r['locations']=re.findall(r'<loc>(.*?)</loc>',raw);r['lastmod']=list(dict.fromkeys(re.findall(r'<lastmod>(.*?)</lastmod>',raw)));r['urlCount']=len(r['locations']);feeds.append(r)
-    out={'checkedAt':'2026-10-26','baseUrl':base,'scope':'Representative public templates and all main information pages; not a crawl of every product/model URL. Raw HTTP HTML, no Search Console access or Google index confirmation.','pages':pages,'feeds':feeds}
+    for path in ['/robots.txt','/sitemap.xml','/information-sitemap.xml','/other-pages-sitemap.xml','/blog-sitemap.xml','/groups-sitemap.xml','/manufacturers-sitemap.xml','/auto-sitemap.xml']:
+        r=read_url(base+path);raw=r.pop('raw','');r['content']=raw if path=='/robots.txt' else None;r['locations']=re.findall(r'<loc>(.*?)</loc>',raw);r['lastmod']=list(dict.fromkeys(re.findall(r'<lastmod>(.*?)</lastmod>',raw)));r['urlCount']=len(r['locations'])
+        if path!='/' and path.endswith('.xml') and raw:
+            try:ET.fromstring(raw);r['xmlValid']=True
+            except ET.ParseError as error:r['xmlValid']=False;r['xmlError']=str(error)
+        feeds.append(r)
+    seen={};duplicates=[]
+    for feed in feeds:
+        if urlparse(feed['url']).path=='/sitemap.xml':continue
+        for location in feed.get('locations',[]):
+            if location in seen:duplicates.append({'url':location,'feeds':[seen[location],feed['url']]})
+            else:seen[location]=feed['url']
+    out={'checkedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'baseUrl':base,'scope':'Representative public templates and all main information pages; not a crawl of every product/model URL. Raw HTTP HTML, no Search Console access or Google index confirmation.','pages':pages,'feeds':feeds,'duplicateSitemapUrls':duplicates}
     Path(args.out).parent.mkdir(parents=True,exist_ok=True);Path(args.out).write_text(json.dumps(out,ensure_ascii=False,indent=2)+'\n');print('SAVED',args.out, 'pages',len(pages),flush=True)
 if __name__=='__main__':main()

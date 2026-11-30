@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import BlogCoverImage from "app/components/BlogCoverImage";
-import Link from "next/link";
+import Link from "app/components/SmartLink";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -14,7 +14,7 @@ import { blogReadingMinutes, formatBlogDate } from "app/lib/blog-presentation";
 import { toPublicBlogImageSrc } from "app/lib/blog-media";
 import { getBlogEditorialCover } from "app/lib/blog-editorial-images";
 
-import BlogAdminComposer from "app/blog/BlogAdminComposer";
+import { BlogComposerGate } from "app/blog/BlogAdminGate";
 import { getPublishedBlogPostsOrThrow } from "app/lib/blog";
 import { appendSeoContact, buildPageMetadata } from "app/lib/seo-metadata";
 import { safeJsonLd } from "app/lib/safe-json-ld";
@@ -108,7 +108,7 @@ export default async function BlogPage() {
         <link rel="stylesheet" href={criticalCssHref} precedence={CRITICAL_CSS_PRECEDENCE} />
       ) : null}
     <div className="blog-page font-ui">
-      <BlogAdminComposer />
+      <BlogComposerGate />
       <header className="blog-masthead">
         <div className="page-shell-inline">
           <nav className="blog-breadcrumb" aria-label="Навігація сторінки">

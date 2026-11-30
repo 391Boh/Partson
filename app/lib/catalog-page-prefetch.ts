@@ -1,6 +1,7 @@
 "use client";
 
 import { CATALOG_PAGE_CACHE_VERSION } from "app/lib/catalog-client-cache";
+import { canPrefetchRoute } from "app/lib/route-prefetch";
 import {
   PRODUCT_PARAMS_QUERY_KEY,
   decodeProductParamFilters,
@@ -24,6 +25,8 @@ const VALID_SEARCH_FILTERS = new Set<CatalogSearchFilter>([
 ]);
 
 const catalogPagePrefetchInFlight = new Map<string, Promise<void>>();
+const MAX_CONCURRENT_PREFETCHES = 2;
+const PREFETCH_TIMEOUT_MS = 6_000;
 
 const normalizeOptionalValue = (value: string | null | undefined) => {
   const trimmed = (value || "").trim();
@@ -131,6 +134,7 @@ export const prefetchCatalogListing = async (
   options: CatalogPrefetchOptions = {}
 ) => {
   if (typeof window === "undefined") return;
+  if (!canPrefetchRoute()) return;
 
   let targetUrl: URL;
   try {
@@ -139,7 +143,7 @@ export const prefetchCatalogListing = async (
     return;
   }
 
-  if (targetUrl.pathname !== "/katalog") return;
+  if (targetUrl.origin !== window.location.origin || targetUrl.pathname !== "/katalog") return;
 
   const searchQuery = (targetUrl.searchParams.get("search") || "").replace(/\s+/g, " ").trim();
   const searchFilter = normalizeSearchFilter(targetUrl.searchParams.get("filter"));
@@ -174,7 +178,12 @@ export const prefetchCatalogListing = async (
     await existing;
     return;
   }
+  // Moving across several links must not fill the shared 1C queue. Actual
+  // navigation can still request its chosen query normally when this is full.
+  if (catalogPagePrefetchInFlight.size >= MAX_CONCURRENT_PREFETCHES) return;
 
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), PREFETCH_TIMEOUT_MS);
   const requestPromise = (async () => {
     const response = await fetch(CATALOG_PAGE_ROUTE, {
       method: "POST",
@@ -195,6 +204,7 @@ export const prefetchCatalogListing = async (
         sortOrder: options.sortOrder || "none",
       }),
       cache: "no-store",
+      signal: controller.signal,
     }).catch(() => null);
 
     if (!response?.ok) return;
@@ -227,6 +237,7 @@ export const prefetchCatalogListing = async (
       totalCount: payload.totalCount ?? null,
     });
   })().finally(() => {
+    window.clearTimeout(timeout);
     catalogPagePrefetchInFlight.delete(cacheKey);
   });
 

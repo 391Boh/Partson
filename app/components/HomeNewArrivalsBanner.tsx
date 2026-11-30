@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ArrowRight, ArrowUpRight, Clock3 } from "lucide-react";
 import FadeInOnLoad from "./FadeInOnLoad";
+import HomeArrivalsBackdrop from "./HomeArrivalsBackdrop";
 import { buildCatalogCategoryPath } from "app/lib/catalog-links";
 import { HOME_ARRIVAL_IMAGES } from "app/generated/home-arrival-images";
 import { HOME_ARRIVAL_CARDS } from "app/lib/home-arrivals";
@@ -15,7 +16,7 @@ const groupHref = (group: VitolGroup) =>
 export default function HomeNewArrivalsBanner() {
   return (
     <section aria-labelledby="home-arrivals-title" className="home-arrivals-banner font-ui">
-      <div aria-hidden="true" className="home-arrivals-backdrop" />
+      <HomeArrivalsBackdrop />
 
       <div className="home-arrivals-shell">
         <header className="home-arrivals-header">

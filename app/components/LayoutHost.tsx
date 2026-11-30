@@ -732,6 +732,7 @@ export default function LayoutHost({ children }: LayoutHostProps) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (pathname === "/") return;
+    if (!enableAggressiveWarmup) return;
     if (primaryRoutePrefetchStartedRef.current) return;
     if (shouldUseLightNetworkWarmup()) return;
     primaryRoutePrefetchStartedRef.current = true;
@@ -755,7 +756,7 @@ export default function LayoutHost({ children }: LayoutHostProps) {
         primaryRoutePrefetchStartedRef.current = false;
       }
     };
-  }, [pathname, router]);
+  }, [enableAggressiveWarmup, pathname, router]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

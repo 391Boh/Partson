@@ -28,7 +28,9 @@ const SmartLink = forwardRef<HTMLAnchorElement, SmartLinkProps>(function SmartLi
       {...props}
       data-prefetch-intent={prefetchOnIntent ? undefined : "false"}
       data-prefetch-touch={prefetchOnTouch ? undefined : "false"}
-      prefetch={prefetch ?? prefetchOnViewport}
+      // Viewport warming fetches the loading shell of dynamic pages. Full
+      // data is warmed by delegated hover/focus/press intent, not every tile.
+      prefetch={prefetch ?? (prefetchOnViewport ? null : false)}
     />
   );
 });

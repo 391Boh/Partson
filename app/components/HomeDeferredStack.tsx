@@ -85,6 +85,8 @@ function DeferredHomeSection({
     let nearObserver: IntersectionObserver | null = null;
     let visibleObserver: IntersectionObserver | null = null;
     let nearViewport = false;
+    let inViewport = false;
+    let visibleSince = 0;
     let cancelPreparation: (() => void) | undefined;
     let onScroll: (() => void) | null = null;
     const mountWhenScrollSettles = () => {
@@ -98,7 +100,10 @@ function DeferredHomeSection({
       // who had already reached the section looking at only its skeleton.
       // startTransition below still lets React yield to input if the gesture
       // is active when the short deadline expires.
-      if (isScrolling && waitedMs < MAX_SCROLL_MOUNT_DELAY_MS) {
+      // Code may warm ahead of the viewport, but do not spend a scroll frame
+      // laying out an unseen section. Once visible, keep the wait bounded.
+      const visibleWait = inViewport ? performance.now() - Math.max(mountRequestedAt, visibleSince) : waitedMs;
+      if (isScrolling && (!inViewport || visibleWait < MAX_SCROLL_MOUNT_DELAY_MS)) {
         mountTimer = window.setTimeout(mountWhenScrollSettles, SCROLL_SETTLE_RETRY_MS);
         return;
       }
@@ -218,6 +223,9 @@ function DeferredHomeSection({
     // act on a real, later transition into view from an actual scroll.
     let visibleObserverPrimed = false;
     visibleObserver = new IntersectionObserver(([entry]) => {
+      const visible = Boolean(entry?.isIntersecting);
+      if (visible && !inViewport) visibleSince = performance.now();
+      inViewport = visible;
       // A loading surface only needs motion while someone can see it.
       section.toggleAttribute("data-loading-visible", Boolean(entry?.isIntersecting));
       if (!visibleObserverPrimed) {

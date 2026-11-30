@@ -1,13 +1,16 @@
 import { Suspense } from "react";
 import { getHomeBlogHighlights } from "app/lib/home-blog-preview-cache";
+import { resolveWithTimeout } from "app/lib/resolve-with-timeout";
 import { informationSections } from "app/inform/section-config";
 import type { HomeHighlight } from "app/lib/home-highlights";
 import HomeHighlightsSlider from "./HomeHighlightsSlider";
 
 async function InitialHighlights({ services }: { services: HomeHighlight[] }) {
-  // Suspense already lets the hero stream immediately. Do not abandon the
-  // server result after 600ms and restart the same query after hydration.
-  const articles = await getHomeBlogHighlights().catch(() => []);
+  // A cold database read must not hold the HTML stream (and DOMContentLoaded,
+  // full stylesheet and deferred sections) open for up to eight seconds.
+  // The preview reader retains its shared pending promise: client recovery
+  // joins that read instead of starting another database query.
+  const articles = await resolveWithTimeout(getHomeBlogHighlights, [], 500);
   return <HomeHighlightsSlider services={services} initialArticles={articles} serverResolved />;
 }
 

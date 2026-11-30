@@ -578,7 +578,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
       .slice(0, 24);
 
     return (
-      <main className={`${catalogPageBackgroundClass} directory-detail-page min-h-screen py-5 sm:py-7`}>
+      <div className={`${catalogPageBackgroundClass} directory-detail-page min-h-screen py-5 sm:py-7`}>
         <script
           id="auto-model-page-breadcrumb-jsonld"
           type="application/ld+json"
@@ -684,7 +684,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
             </section>
           </div>
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -721,7 +721,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
   };
 
   return (
-    <main className={`${catalogPageBackgroundClass} directory-detail-page min-h-screen py-5 sm:py-7`}>
+    <div className={`${catalogPageBackgroundClass} directory-detail-page min-h-screen py-5 sm:py-7`}>
       <script
         id="auto-model-page-breadcrumb-jsonld"
         type="application/ld+json"
@@ -906,6 +906,6 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
           />
         </div>
       </div>
-    </main>
+    </div>
   );
 }

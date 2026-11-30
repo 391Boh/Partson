@@ -11,9 +11,9 @@ export const metadata: Metadata = {
 
 export default function HealthPage() {
   return (
-    <main>
+    <div>
       <h1 className="sr-only">Стан сервісу PartsON</h1>
       <div>ok</div>
-    </main>
+    </div>
   );
 }

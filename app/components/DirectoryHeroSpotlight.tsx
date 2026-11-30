@@ -20,7 +20,7 @@ export default function DirectoryHeroSpotlight() {
     };
     const paint = () => {
       frame = 0;
-      if (!active) return;
+      if (!active || !query.matches || document.documentElement.classList.contains("is-scrolling")) return;
       const rect = active.getBoundingClientRect();
       active.style.setProperty("--spot-x", `${Math.round(point.x - rect.left)}px`);
       active.style.setProperty("--spot-y", `${Math.round(point.y - rect.top)}px`);
@@ -28,6 +28,7 @@ export default function DirectoryHeroSpotlight() {
     };
     const onMove = (event: PointerEvent) => {
       if (event.pointerType !== "mouse") return;
+      if (!query.matches || document.documentElement.classList.contains("is-scrolling")) return;
       const hero = (event.target instanceof Element ? event.target.closest<HTMLElement>(HERO_SELECTOR) : null);
       const backdrop = hero?.querySelector<HTMLElement>(":scope > .directory-hero-backdrop") ?? null;
       if (backdrop !== active) release();

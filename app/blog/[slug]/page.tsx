@@ -3,7 +3,7 @@ import React, { Suspense } from "react";
 import Image from "next/image";
 import BlogCoverImage from "app/components/BlogCoverImage";
 import { getBlogEditorialCover } from "app/lib/blog-editorial-images";
-import Link from "next/link";
+import Link from "app/components/SmartLink";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, BookOpen, Clock, ShieldCheck, ShoppingBag } from "lucide-react";
 import { blogReadingMinutes, formatBlogDate } from "app/lib/blog-presentation";
@@ -22,7 +22,7 @@ import { safeJsonLd } from "app/lib/safe-json-ld";
 import { CRITICAL_CSS_PRECEDENCE, resolveCriticalCssHref } from "app/lib/critical-css";
 import { getSiteUrl } from "app/lib/site-url";
 import { findBlogTopics, linkBlogTopics } from "app/lib/blog-topic-links";
-import BlogAdminActions from "./BlogAdminActions";
+import { BlogActionsGate } from "app/blog/BlogAdminGate";
 
 type BlogPostPageProps = { params: Promise<{ slug: string }> };
 
@@ -232,7 +232,7 @@ export async function generateMetadata({
   params,
 }: BlogPostPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const post = await getPublishedBlogPostBySlug(decodeURIComponent(slug));
+  const post = await getPublishedBlogPostBySlug(slug);
   if (!post) {
     return buildPageMetadata({
       title: "Статтю не знайдено",
@@ -271,7 +271,7 @@ export async function generateMetadata({
 
 export default async function BlogPostPage({ params }: BlogPostPageProps) {
   const { slug } = await params;
-  const post = await getPublishedBlogPostBySlug(decodeURIComponent(slug));
+  const post = await getPublishedBlogPostBySlug(slug);
   if (!post) notFound();
 
   const siteUrl = getSiteUrl();
@@ -405,7 +405,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
       ) : null}
     <div className="blog-page blog-article-page font-ui">
       <ArticleReadingProgress />
-      <BlogAdminActions
+      <BlogActionsGate
         slug={post.slug}
         initialTitle={post.title}
         initialExcerpt={post.excerpt}

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import CatalogCriticalStyles from "app/components/CatalogCriticalStyles";
 import Image from "next/image";
-import Link from "next/link";
+import Link from "app/components/SmartLink";
 import { ArrowDown, ArrowRight, ArrowUpRight, Wrench, SprayCan, Wind, Lightbulb, Flashlight, Hammer, Drill, Shovel, Gauge, TriangleAlert, Armchair, Smartphone, Cable, Antenna, RectangleHorizontal, CarFront, Luggage, Package, Truck, Store, Clock3, type LucideIcon } from "lucide-react";
 import ManufacturerCatalogProducts from "app/manufacturers/[slug]/ManufacturerCatalogProducts";
-import { buildCatalogCategoryPath } from "app/lib/catalog-links";
+import { buildCatalogCategoryPath, buildManufacturerPathFromLabel } from "app/lib/catalog-links";
 import { fetchCatalogProductsByQuery, fetchEuroRate, type CatalogProduct } from "app/lib/catalog-server";
 import { HOME_ARRIVAL_IMAGES } from "app/generated/home-arrival-images";
 import { HOME_ARRIVAL_CARDS } from "app/lib/home-arrivals";
@@ -18,8 +19,10 @@ import { VITOL_GROUP_SECTION, VITOL_GROUPS, type VitolGroup } from "app/lib/vito
 
 export const revalidate = 3600;
 const PATH = "/nove-nadkhodzhennya";
-const TITLE = "Нові групи товарів: інструмент, автохімія, аксесуари";
-const DESCRIPTION = "Нові групи автотоварів у PartsON: інструмент, автохімія, автолампи й аксесуари. Оберіть групу, перевірте ціни та наявність. Доставка по Україні та самовивіз у Львові.";
+const TITLE = "Автотовари у Львові: інструмент, автохімія, аксесуари";
+const PAGE_NAME = "Нові надходження автотоварів";
+const DESCRIPTION = "Нові автотовари в PartsON: ручний інструмент, домкрати, компресори, автохімія, автолампи й аксесуари VITOL, VOIN, AREON, ALLOID. Доставка по Україні, самовивіз у Львові.";
+const KEYWORDS = ["автотовари Львів", "нові надходження автотоварів", "автохімія Львів", "інструмент для авто", "аксесуари для авто", "домкрати", "компресор автомобільний", "автолампи LED", "освіжувач повітря для авто", "VITOL", "VOIN", "AREON"];
 const IN_STOCK_LIMIT = 12;
 const FAQ = [
   { question: "Що входить у нові групи товарів?", answer: "Автохімія та догляд, освіжувачі повітря, ручний і будівельний інструмент, домкрати, компресори й шиноремонт, автолампи й ліхтарі, щітки склоочисника, автоелектрика та аксесуари для салону й подорожей." },
@@ -27,7 +30,7 @@ const FAQ = [
   { question: "Як отримати замовлення?", answer: "Самовивіз — з вул. Перфецького, 8 у Львові. Також доставляємо Новою Поштою по Україні. Менеджер узгодить спосіб отримання після оформлення замовлення." },
 ];
 export function generateMetadata(): Metadata {
-  return buildPageMetadata({ title: TITLE, description: DESCRIPTION, canonicalPath: PATH, openGraphTitle: `${TITLE} | PartsON` });
+  return buildPageMetadata({ title: TITLE, description: DESCRIPTION, canonicalPath: PATH, keywords: KEYWORDS, openGraphTitle: `${PAGE_NAME} | PartsON` });
 }
 
 // All group names, destinations and featured photos are available without
@@ -68,6 +71,9 @@ const groups = VITOL_GROUPS.map(group => {
   return { label: group, ...GROUP_DETAILS[group], section: VITOL_GROUP_SECTION[group], brands: card?.brands, image: card ? HOME_ARRIVAL_IMAGES[card.code].src : preview?.url, href: buildCatalogCategoryPath(VITOL_GROUP_SECTION[group], group, { expandHierarchy: true }) };
 });
 const NEW_ARRIVAL_GROUPS = new Set<string>(VITOL_GROUPS);
+// Brands named on the arrival cards, each linked to its manufacturer page.
+const BRANDS = Array.from(new Set(HOME_ARRIVAL_CARDS.flatMap((card) => card.brands.split("·").map((brand) => brand.trim()).filter(Boolean))))
+  .map((label) => ({ label, href: buildManufacturerPathFromLabel(label) }));
 const groupCountLabel = (count: number) => {
   const tens = count % 100;
   const units = count % 10;
@@ -135,18 +141,19 @@ async function InStockArrivals() {
 export default function NewArrivalsPage() {
   const siteUrl = getSiteUrl();
   const jsonLd = [
-    { "@context": "https://schema.org", "@type": "CollectionPage", name: TITLE, description: DESCRIPTION, url: `${siteUrl}${PATH}`, inLanguage: "uk-UA", mainEntity: { "@type": "ItemList", numberOfItems: groups.length, itemListElement: groups.map((group, index) => ({ "@type": "ListItem", position: index + 1, name: group.label, url: `${siteUrl}${group.href}`, ...(group.image ? { image: `${siteUrl}${group.image}` } : {}) })) } },
-    { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Головна", item: siteUrl }, { "@type": "ListItem", position: 2, name: "Нові групи товарів", item: `${siteUrl}${PATH}` }] },
+    { "@context": "https://schema.org", "@type": "CollectionPage", name: PAGE_NAME, headline: TITLE, description: DESCRIPTION, url: `${siteUrl}${PATH}`, inLanguage: "uk-UA", isPartOf: { "@type": "WebSite", name: "PartsON", url: siteUrl }, about: BRANDS.map(brand => ({ "@type": "Brand", name: brand.label })), mainEntity: { "@type": "ItemList", numberOfItems: groups.length, itemListElement: groups.map((group, index) => ({ "@type": "ListItem", position: index + 1, name: group.label, url: `${siteUrl}${group.href}`, ...(group.image ? { image: `${siteUrl}${group.image}` } : {}) })) } },
+    { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Головна", item: siteUrl }, { "@type": "ListItem", position: 2, name: "Нові надходження", item: `${siteUrl}${PATH}` }] },
     { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: FAQ.map(entry => ({ "@type": "Question", name: entry.question, acceptedAnswer: { "@type": "Answer", text: entry.answer } })) },
   ];
   return (
-    <main className="arrivals-page">
+    <div className="arrivals-page">
+      <CatalogCriticalStyles target="arrivals" />
       <script id="new-arrivals-jsonld" type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
       <div className="page-shell-inline">
-        <nav className="arrivals-breadcrumb" aria-label="Навігаційні хлібні крихти"><Link href="/">Головна</Link><span aria-hidden="true">/</span><span aria-current="page">Нові групи товарів</span></nav>
+        <nav className="arrivals-breadcrumb" aria-label="Навігаційні хлібні крихти"><Link href="/">Головна</Link><span aria-hidden="true">/</span><span aria-current="page">Нові надходження</span></nav>
         <header className="arrivals-hero">
           <div className="arrivals-hero-copy">
-            <h1>Нові групи<br /><span>товарів.</span></h1>
+            <h1>Нові надходження<br /> <span>автотоварів.</span></h1>
             <p>Більше можливостей для авто й гаража. Інструмент, автодогляд та аксесуари — знайдіть своє серед {VITOL_GROUPS.length} груп.</p>
             <Link href="#arrivals-categories" className="arrivals-primary-link">Обрати групу<ArrowRight size={19} aria-hidden="true" /></Link>
             <div className="arrivals-hero-delivery"><Truck size={17} aria-hidden="true" /><span>Доставка по Україні · Самовивіз у Львові</span></div>
@@ -176,9 +183,16 @@ export default function NewArrivalsPage() {
             </section>;
           })}
         </div>
+        <section className="arrivals-brands" aria-labelledby="arrivals-brands-title">
+          <div className="arrivals-brands-copy">
+            <h2 id="arrivals-brands-title">Бренди нових надходжень</h2>
+            <p>До асортименту PartsON у Львові додано {VITOL_GROUPS.length} груп автотоварів: ручний і спеціальний інструмент, домкрати, компресори, автохімію й засоби догляду, автолампи, освіжувачі повітря та аксесуари для салону. Ціни й наявність кожного товару — на його сторінці в каталозі.</p>
+          </div>
+          <ul className="arrivals-brand-list">{BRANDS.map(brand => <li key={brand.label}><Link href={brand.href} prefetch={false}>{brand.label}<ArrowUpRight size={15} aria-hidden="true" /></Link></li>)}</ul>
+        </section>
         <Suspense fallback={null}><InStockArrivals /></Suspense>
         <section className="arrivals-help" aria-labelledby="arrivals-help-title"><div><h2 id="arrivals-help-title">Від вибору —<br />до вашого авто.</h2><p>Відкрийте потрібну групу, перевірте наявність та оформіть замовлення. Строк постачання підтвердить менеджер.</p><Link href="/katalog" className="arrivals-catalog-link">Перейти до всього каталогу<ArrowRight size={18} aria-hidden="true" /></Link></div><div className="arrivals-faq">{FAQ.map(entry => <details key={entry.question}><summary>{entry.question}<span aria-hidden="true">+</span></summary><p>{entry.answer}</p></details>)}</div></section>
       </div>
-    </main>
+    </div>
   );
 }

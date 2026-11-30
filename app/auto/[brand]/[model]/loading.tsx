@@ -8,7 +8,7 @@ import { catalogPageBackgroundClass, directoryPanelClass } from "app/components/
  */
 export default function LoadingModel() {
   return (
-    <main className={`${catalogPageBackgroundClass} directory-detail-page min-h-screen pb-5 sm:pb-7`} aria-busy="true">
+    <div className={`${catalogPageBackgroundClass} directory-detail-page min-h-screen pb-5 sm:pb-7`} aria-busy="true">
       <div role="status" className="sr-only">Завантаження запчастин для моделі</div>
       <div className="directory-detail-shell">
         <div className="space-y-4 sm:space-y-5">
@@ -38,6 +38,6 @@ export default function LoadingModel() {
           </section>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

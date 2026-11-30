@@ -48,3 +48,25 @@ assert(!inputs.some(path => path.includes('@firebase/storage/')), 'Session resto
 assert(!inputs.includes('firebase.js'), 'Compatibility barrel stays outside the session dependency graph');
 console.log(JSON.stringify({ authBundleBytes: bundle.outputFiles[0].contents.length, gzipBytes: gzipSync(bundle.outputFiles[0].contents).length, firestoreInputs: 0, storageInputs: 0 }));
 console.log('PASS isolated Auth dependency graph, no proactive iframe, persistence fallbacks, redirect recovery and shared instances');
+
+const blog = await build({
+  entryPoints: ['app/blog/BlogAdminGate.tsx'], bundle: true, minify: true, write: false,
+  platform: 'browser', format: 'esm', splitting: true, outdir: '.cache/tests/blog-gate',
+  external: ['react', 'react-dom', 'next/*'], metafile: true, jsx: 'automatic',
+  define: { 'process.env.NODE_ENV': '"production"' },
+});
+const outputs = blog.metafile.outputs;
+const entry = Object.keys(outputs).find(file => outputs[file].entryPoint === 'app/blog/BlogAdminGate.tsx');
+const visited = new Set();
+function visit(file) {
+  if (visited.has(file)) return;
+  visited.add(file);
+  for (const dependency of outputs[file].imports) {
+    if (!dependency.external && dependency.kind !== 'dynamic-import') visit(dependency.path);
+  }
+}
+visit(entry);
+const guestInputs = [...visited].flatMap(file => Object.keys(outputs[file].inputs));
+assert(!guestInputs.some(file => /(?:@firebase\/|firebase\.js$|BlogAdminComposer|BlogAdminActions)/.test(file)), 'Guest blog entry cannot load the editor or Firebase SDKs');
+assert(Object.keys(blog.metafile.inputs).some(file => file.includes('@firebase/firestore/')), 'The real editor dependencies remain available in lazy chunks');
+console.log('PASS blog guest dependency graph: editor, upload and Firebase code stay in admin-only chunks');

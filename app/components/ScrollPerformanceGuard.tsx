@@ -56,6 +56,10 @@ export default function ScrollPerformanceGuard() {
   // A smooth first route cannot establish the budget for a later product grid.
   const pathname = usePathname();
   useEffect(() => {
+    // The homepage uses static section backgrounds. Sampling its first lazy
+    // mounts as GPU load adds a frame loop and a document-wide restyle without
+    // helping that work. Keep adaptive motion for routes that use parallax.
+    if (pathname === "/") return;
     const root = document.documentElement;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     // Measure the browser's actual budget in development too: local visitors

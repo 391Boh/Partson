@@ -95,6 +95,9 @@ withoutSlashes((await search("Golf", { vehicle, limit: 100 })).items);
 
 // Warm search powers both the catalog and ranked quick suggestions.
 await api.fetchPromoCatalogProducts();
+// The optional cross-number register is loaded once by the first indexed
+// article search. Warm that dependency before asserting request-free reuse.
+await api.searchCatalogIndex("OP570", { filter: "all", limit: 2, rank: true });
 const warmCalls = calls.length;
 for (const rank of [false, true]) {
   let offset = 0;

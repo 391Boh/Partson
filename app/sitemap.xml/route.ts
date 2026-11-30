@@ -38,7 +38,10 @@ export async function GET() {
     buildSitemapIndexXml(siteUrl, [
       ...PAGE_SITEMAP_SECTION_PATHS.map((path) => ({
         path,
-        lastModified: PRODUCT_DERIVED_SECTIONS.has(path) ? newestProductChange : lastModified,
+        // Blog posts can be edited independently of templates and products.
+        // Its URL set carries the actual dates; do not advertise a stale
+        // template timestamp for that changing sitemap in the index.
+        lastModified: path === "/blog-sitemap.xml" ? undefined : PRODUCT_DERIVED_SECTIONS.has(path) ? newestProductChange : lastModified,
       })),
       ...productSitemaps,
     ])

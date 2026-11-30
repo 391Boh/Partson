@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import DirectoryCollection from "app/components/DirectoryCollection";
-import Link from "next/link";
+import Link from "app/components/SmartLink";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight } from "lucide-react";
 
@@ -149,7 +149,6 @@ export default function GroupItemProducerList({
           <div className="mt-3">
             <CatalogPrefetchLink
               href={catalogPath}
-              prefetchCatalogOnViewport
               className={directoryPrimaryButtonClass}
             >
               Перейти в каталог
@@ -208,7 +207,7 @@ export default function GroupItemProducerList({
             </div>
             <p itemProp="description" className="gprod-card__desc">{shortDescription}</p>
             <div className="gprod-card__actions">
-              <CatalogPrefetchLink href={producer.catalogPath} prefetchCatalogOnViewport className="gprod-card__primary" aria-label={`Товари ${producer.label} у каталозі`}>
+              <CatalogPrefetchLink href={producer.catalogPath} className="gprod-card__primary" aria-label={`Товари ${producer.label} у каталозі`}>
                 У каталог
                 <ArrowRight size={16} strokeWidth={2.4} aria-hidden="true" />
               </CatalogPrefetchLink>

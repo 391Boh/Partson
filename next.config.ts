@@ -191,7 +191,7 @@ const nextConfig: NextConfig = {
       {
         // Each critical subset has its own content hash.
         // Reuse them across visits instead of revalidating the first-paint CSS.
-        source: "/styles/critical-:target(home|catalog|inform|product|blog).:hash([0-9a-f]{10}).css",
+        source: "/styles/critical-:target(home|catalog|directory|auto|groups|manufacturers|arrivals|partnership|inform|product|blog).:hash([0-9a-f]{10}).css",
         headers: [
           ...securityHeaders,
           {

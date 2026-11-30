@@ -4,5 +4,5 @@ import CatalogCriticalStyles from "app/components/CatalogCriticalStyles";
 import DirectoryControlBar from "app/components/DirectoryControlBar";
 
 export default function DirectoryLayout({ children }: { children: ReactNode }) {
-  return <><CatalogCriticalStyles target="directory" /><DirectoryHeroSpotlight /><DirectoryControlBar section="auto" />{children}</>;
+  return <><CatalogCriticalStyles target="auto" /><DirectoryHeroSpotlight /><DirectoryControlBar section="auto" />{children}</>;
 }

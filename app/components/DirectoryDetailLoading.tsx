@@ -10,7 +10,7 @@ import type { DirectorySection } from "app/lib/directory-appearance";
  */
 export default function DirectoryDetailLoading({ current, status }: { current: DirectorySection; status: string }) {
   return (
-    <main className={`${catalogPageBackgroundClass} directory-detail-page directory-detail-shell directory-detail-loading`} aria-busy="true">
+    <div className={`${catalogPageBackgroundClass} directory-detail-page directory-detail-shell directory-detail-loading`} aria-busy="true">
       <div role="status" className="sr-only">{status}</div>
       <div>
         <section className="directory-detail-hero relative overflow-hidden">
@@ -35,6 +35,6 @@ export default function DirectoryDetailLoading({ current, status }: { current: D
       <section className="directory-panel directory-skeleton-panel" aria-hidden="true">
         {Array.from({ length: 6 }, (_, index) => <span key={index} />)}
       </section>
-    </main>
+    </div>
   );
 }

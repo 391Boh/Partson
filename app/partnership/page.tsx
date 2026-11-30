@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import CatalogCriticalStyles from "app/components/CatalogCriticalStyles";
 import { ArrowDown, ArrowUpRight, BadgeCheck, BadgePercent, Handshake, MapPin, Package, ScanLine, Store, Truck, Wrench } from "lucide-react";
 import { buildPageMetadata, STORE_ADDRESS, STORE_PHONE_DISPLAY, STORE_PHONE_TEL } from "app/lib/seo-metadata";
 import { getSiteUrl } from "app/lib/site-url";
@@ -57,6 +58,7 @@ export default function PartnershipPage() {
 
   return (
     <PartnershipReveal>
+      <CatalogCriticalStyles target="partnership" />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <section className="partner-hero" aria-labelledby="partner-title">
         <PartnershipVisual />

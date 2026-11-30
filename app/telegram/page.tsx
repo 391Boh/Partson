@@ -108,7 +108,7 @@ export default function TelegramBotPage() {
   ];
 
   return (
-    <main className="bg-slate-50 pb-12">
+    <div className="bg-slate-50 pb-12">
       <script
         id="telegram-bot-jsonld"
         type="application/ld+json"
@@ -201,6 +201,6 @@ export default function TelegramBotPage() {
           <TelegramBotCta placement="telegram_landing_footer" variant="light" />
         </div>
       </section>
-    </main>
+    </div>
   );
 }

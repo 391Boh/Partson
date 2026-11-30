@@ -20,7 +20,7 @@ import { auth } from "../../../firebase";
 import { MAX_BLOG_IMAGE_BYTES, MAX_BLOG_VIDEO_BYTES } from "app/lib/blog-media";
 import { uploadBlogMedia } from "app/lib/blog-upload-client";
 
-interface BlogAdminActionsProps {
+export interface BlogAdminActionsProps {
   slug: string;
   initialTitle: string;
   initialExcerpt: string;

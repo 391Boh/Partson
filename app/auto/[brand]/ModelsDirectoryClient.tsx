@@ -70,14 +70,12 @@ const ModelCard = memo(function ModelCard({
   model,
   era,
   year = null,
-  prefetchOnViewport = false,
 }: {
   brand: string;
   model: AutoModelListEntry;
   era: EraRange;
   /** The year picked in the toolbar, marked on the era bar. */
   year?: number | null;
-  prefetchOnViewport?: boolean;
 }) {
   const modelHref = buildAutoModelPath(brand, model.name);
   const yearLabel = formatYearRange(model);
@@ -94,7 +92,6 @@ const ModelCard = memo(function ModelCard({
     <SmartLink
       href={modelHref}
       aria-label={`Відкрити групи запчастин для ${brand} ${formatCarModelName(model.name)}`}
-      prefetchOnViewport={prefetchOnViewport}
       className="dcard"
     >
       <span className="dcard__media" aria-hidden="true">
@@ -360,9 +357,9 @@ export default function ModelsDirectoryClient({ brand, brandLogo, models }: Mode
                   page={pagination.page} pageCount={pagination.pageCount} onPageChange={pagination.onPageChange}
                 ariaLabel={`Моделі ${brand}`}
               >
-                {pagination.items.map((model, index) => (
+                  {pagination.items.map((model) => (
                   <div key={model.name} className="directory-result" role="listitem">
-                    <ModelCard brand={brand} model={model} era={era} year={year} prefetchOnViewport={index < 8} />
+                    <ModelCard brand={brand} model={model} era={era} year={year} />
                   </div>
                 ))}
               </DirectoryGrid>

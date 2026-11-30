@@ -100,6 +100,9 @@ const fetchPublishedBlogPosts = async (): Promise<BlogPost[]> => {
     getFirebaseAdminDb()
       .collection("blogPosts")
       .where("status", "==", "published")
+      // Extra article illustrations may contain megabytes of legacy inline
+      // data. List pages never render them; leave them in the per-post read.
+      .select("slug", "title", "excerpt", "content", "imageDataUrl", "imageAlt", "publishedAt", "updatedAt", "createdAt", "authorEmail")
       .limit(100)
       .get(),
     "posts query"
@@ -135,7 +138,7 @@ const fetchPublishedBlogPostBySlug = async (slug: string): Promise<BlogPost | nu
 
 const getPublishedBlogPostsCached = unstable_cache(
   fetchPublishedBlogPosts,
-  ["blog-posts-v1"],
+  ["blog-posts-v2-list-fields"],
   {
     revalidate: BLOG_REVALIDATE_SECONDS,
     tags: ["blog-posts"],
@@ -176,6 +179,9 @@ export const getPublishedBlogPostsOrThrow = cache(() => getPublishedBlogPostsCac
 // timeout used to turn a live article into a 404 (and, under ISR, replace the
 // cached page with it). Throwing lets ISR keep serving the last good render.
 export const getPublishedBlogPostBySlug = cache(async (slug: string) => {
+  // Next already decodes route params. A slash/control character cannot name
+  // one Firestore document; reject it before either the cache or database.
+  if (!slug || slug.length > 512 || /[/%\\\u0000-\u001f\u007f]/.test(slug) || slug === "." || slug === "..") return null;
   try {
     return await getPublishedBlogPostBySlugCached(slug);
   } catch (error) {
