@@ -34,11 +34,11 @@ type OneCActionResult = Record<string, unknown> & {
   details?: string;
 };
 
-const runOneCAction = async (action: string, params: Record<string, unknown> = {}) => {
+const runOneCAction = async (action: string, params: Record<string, unknown> = {}, timeoutMs = 15_000) => {
   const response = await oneCRequest(ONEC_EDIT_ENDPOINT, {
     method: "POST",
     body: { Дія: action, ...params },
-    timeoutMs: 15_000,
+    timeoutMs,
     retries: 0,
     cacheTtlMs: 0,
   });
@@ -294,3 +294,24 @@ export const markCatalogProductsDeleted = async (codes: string[], mark: boolean)
   if (items.some((item) => item.ok)) invalidateCatalogNames();
   return items;
 };
+
+// Pricing & analytics actions of 1C (розділ «ЦІНОУТВОРЕННЯ ТА АНАЛІТИКА» in
+// ОбщегоНазначения). Reports scan sales/stock registers, so they get a
+// longer timeout than the catalog edits.
+export const PRICING_ONEC_ACTIONS = [
+  "ПравилаНацінки",
+  "ЗаписатиПравилоНацінки",
+  "ВидалитиПравилоНацінки",
+  "РозрахуватиЦіни",
+  "ІсторіяЦін",
+  "АналітикаПродажів",
+  "Неліквід",
+  "ЯкістьКаталогу",
+] as const;
+export type PricingOneCAction = (typeof PRICING_ONEC_ACTIONS)[number];
+
+export const runPricingAction = (action: PricingOneCAction, params: Record<string, unknown> = {}) =>
+  runOneCAction(action, params, 55_000);
+
+/** After prices were rewritten in bulk: drop every cache that holds prices. */
+export const invalidateCatalogPrices = () => invalidateCatalogNames();

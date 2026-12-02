@@ -1,11 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useIsomorphicLayoutEffect } from 'app/lib/use-isomorphic-layout-effect';
 import {
   AlertTriangle,
   ArrowUpRight,
   ChartNoAxesCombined,
+  BadgePercent,
   ClipboardCheck,
   Check,
   ClipboardCopy,
@@ -31,6 +33,11 @@ import AdminSalesChart from './AdminSalesChart';
 import AdminOrderAnalysis from './AdminOrderAnalysis';
 import { ORDER_STATUS_CLASS, ORDER_STATUS_LABEL, type OrderStatus } from 'app/lib/order-status';
 import { TELEGRAM_BOT_URL } from 'app/lib/telegram-deeplink';
+
+const AdminPricingSection = dynamic(() => import('./AdminPricingSection'), {
+  ssr: false,
+  loading: () => <p className="py-3 text-center text-xs text-slate-400">Завантаження…</p>,
+});
 
 type Period = { orders: number; revenue: number; avg: number; cancelled: number };
 type Alert = {
@@ -77,8 +84,8 @@ type QualityItem = {
 };
 type MissRow = { query: string; count: number; days: number; lastDay: string };
 
-const SECTION_LABEL = { sales: 'Продажі', catalog: 'Якість каталогу', search: 'Пошук без результатів', telegram: 'Telegram-бот' } as const;
-const SECTION_ICON = { sales: ChartNoAxesCombined, catalog: ClipboardCheck, search: SearchX, telegram: Send };
+const SECTION_LABEL = { sales: 'Продажі', pricing: 'Ціни й маржа', catalog: 'Якість каталогу', search: 'Пошук без результатів', telegram: 'Telegram-бот' } as const;
+const SECTION_ICON = { sales: ChartNoAxesCombined, pricing: BadgePercent, catalog: ClipboardCheck, search: SearchX, telegram: Send };
 type Section = keyof typeof SECTION_LABEL;
 
 const ALERT_LABEL: Record<Alert['reason'], string> = {
@@ -151,6 +158,7 @@ export default function AdminOverview({
       </div>
       <div key={section} id={`${tabsId}-panel`} className="analytics-tab-content" role="tabpanel" aria-labelledby={`${tabsId}-${section}`}>
       {section === 'sales' && <SalesSection onOpenOrder={onOpenOrder} onOpenCalls={onOpenCalls} />}
+      {section === 'pricing' && <AdminPricingSection />}
       {section === 'catalog' && <CatalogQualitySection />}
       {section === 'search' && <SearchMissesSection />}
       {section === 'telegram' && <TelegramBotSection />}

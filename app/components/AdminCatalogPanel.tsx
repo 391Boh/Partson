@@ -1270,12 +1270,14 @@ const CHANGE_LABELS: Record<string, string> = {
   "producer.rename": "Перейменовано виробника",
   "producer.delete": "Видалено виробника",
   "supplier.sync": "Синхронізація VITOL",
+  "pricing.rule": "Правило націнки",
+  "pricing.reprice": "Перерахунок цін",
 };
 
 const changeTone = (action: string) => {
   if (action === "supplier.sync") return { icon: <Truck className="h-4 w-4" />, className: "border-teal-300/30 bg-teal-400/15 text-teal-100" };
   if (action.endsWith(".delete")) return { icon: <Trash2 className="h-4 w-4" />, className: "border-rose-300/30 bg-rose-500/15 text-rose-100" };
-  if (action === "product.price") return { icon: <Tag className="h-4 w-4" />, className: "border-amber-300/30 bg-amber-400/15 text-amber-100" };
+  if (action === "product.price" || action.startsWith("pricing.")) return { icon: <Tag className="h-4 w-4" />, className: "border-amber-300/30 bg-amber-400/15 text-amber-100" };
   if (action === "product.photo") return { icon: <ImageIcon className="h-4 w-4" />, className: "border-violet-300/30 bg-violet-400/15 text-violet-100" };
   if (action.startsWith("group") || action === "products.move") return { icon: <FolderTree className="h-4 w-4" />, className: "border-sky-300/30 bg-sky-400/15 text-sky-100" };
   if (action.startsWith("producer")) return { icon: <Factory className="h-4 w-4" />, className: "border-sky-300/30 bg-sky-400/15 text-sky-100" };
