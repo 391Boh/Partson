@@ -6,7 +6,7 @@ const origin = process.env.TEST_ORIGIN;
 assert(origin, 'Set TEST_ORIGIN to an explicitly chosen production preview.');
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const report = [];
-const targets = { '/groups': 'groups', '/manufacturers': 'manufacturers', '/auto': 'auto', '/nove-nadkhodzhennya': 'arrivals', '/blog': 'blog' };
+const targets = { '/groups': 'groups', '/manufacturers': 'manufacturers', '/auto': 'auto', '/nove-nadkhodzhennya': 'arrivals', '/blog': 'blog', '/product/filtr-povitryanyy-megane-02-af1912': 'product' };
 try {
   for (const width of [390, 1440]) for (const [path, target] of Object.entries(targets)) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
@@ -41,6 +41,10 @@ try {
     assert.equal(response.status(), 200, path);
     assert(cssHeaders.some(value => value?.includes('immutable')), `${path}: critical styles reuse the browser cache`);
     assert(speculativePaths.every(value => ['/groups', '/manufacturers', '/auto'].includes(value)), `${path}: bulk cards must not fetch their destination data before intent`);
+    if (target === 'product') {
+      assert(!requests.some(url => url.pathname.startsWith('/styles/critical-home.')), 'Product breadcrumbs must not download homepage CSS before navigation intent');
+      assert(!requests.some(url => url.pathname.includes('manufacturers-warehouse')), 'The producer link must not download directory artwork before intent');
+    }
     assert(metrics.cls < 0.001, `${width}px ${path}: CLS ${metrics.cls}`);
     assert.equal(metrics.overflow, false, `${width}px ${path}: no page overflow`);
     assert.deepEqual(errors, [], path);

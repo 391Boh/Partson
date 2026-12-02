@@ -2,7 +2,7 @@
 
 import AdminWindowResizeHandles from "./AdminWindowResizeHandles";
 import ProductFitmentEditor from "./ProductFitmentEditor";
-import { Check, PenSquare, X } from "lucide-react";
+import { Check, Copy, PenSquare, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { adminWindowDragHandle, useAdminWindowDrag } from "app/lib/use-admin-window-drag";
 import {
@@ -18,7 +18,8 @@ import {
 } from "./ProductEditorUI";
 import { parseProductFormPrice, parseProductFormQuantity } from "app/lib/product-admin-validation";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import type { ProductCreatePrefill } from "./ProductCreateModal";
 import { getAdminIdToken } from "app/lib/get-admin-token";
 import { useProductPhotoEdit } from "app/lib/use-product-photo-edit";
 import { saveProductAdminFields, type ProductAdminEditFields } from "app/lib/product-admin-mutations";
@@ -54,6 +55,12 @@ interface Props extends ProductFullEditTarget {
   onClose: () => void;
 }
 
+// The deleted product's own page: leave it for the catalog on close.
+const isProductPageOf = (pathname: string | null, code: string) => {
+  if (!pathname?.startsWith("/product/")) return false;
+  try { return decodeURIComponent(pathname).includes(code); } catch { return pathname.includes(code); }
+};
+
 const numToStr = (v: number | null) => (v != null && Number.isFinite(v) ? String(v) : "");
 
 // Mirrors ProductCreateModal.tsx's form fields/layout (name, article+producer,
@@ -87,6 +94,7 @@ export default function ProductFullEditModal({
   layer = "page",
 }: Props) {
   const router = useRouter();
+  const pathname = usePathname();
   const panelRef = useProductEditorPanel(isOpen);
   useAdminWindowDrag(panelRef, isOpen);
   const [tab, setTab] = useState<"main" | "description" | "photos">("main");
@@ -118,6 +126,14 @@ export default function ProductFullEditModal({
 
 
   const firstInputRef = useRef<HTMLInputElement>(null);
+
+  // Delete = deletion mark in 1C (reversible). "confirm" is an inline second
+  // step instead of a browser confirm() dialog.
+  const [deleteState, setDeleteState] = useState<"idle" | "confirm" | "working" | "deleted">("idle");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  // Still deleted while a restore is on its way.
+  const deleted = deleteState === "deleted" || restoring;
 
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -160,6 +176,8 @@ export default function ProductFullEditModal({
     setFitmentValid(true);
     setError(null);
     setSaved(false);
+    setDeleteState("idle");
+    setDeleteError(null);
     setImageFile(null); setImagePreview(null); setImageUploadName(""); setImageUploadSize(0); setImageError(null); setImageUploaded(false);
     setGalleryFile(null); setGalleryPreview(null); setGalleryUploadSize(0); setGalleryError(null); setGalleryUploaded(false);
     const focusTimer = setTimeout(() => firstInputRef.current?.focus({ preventScroll: true }), 50);
@@ -195,10 +213,17 @@ export default function ProductFullEditModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !submitLock.current && !imageUploading && !galleryUploading) onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || submitLock.current || imageUploading || galleryUploading) return;
+      // Esc first backs out of the delete confirmation.
+      if (deleteState === "confirm") { setDeleteState("idle"); return; }
+      if (deleteState === "working") return;
+      onClose();
+      if (deleteState === "deleted" && isProductPageOf(pathname, code)) router.push("/katalog");
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose, imageUploading, galleryUploading]);
+  }, [isOpen, onClose, imageUploading, galleryUploading, deleteState, pathname, code, router]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -307,6 +332,7 @@ export default function ProductFullEditModal({
   };
 
   const handleSubmit = async () => {
+    if (deleteState === "deleted" || deleteState === "working") return;
     if (!fitmentValid) { setTab("description"); setError("Перевірте поля сумісності автомобіля."); return; }
     if (submitLock.current || imageProcessing || galleryProcessing || imageUploading || galleryUploading) return;
     submitLock.current = true;
@@ -421,6 +447,71 @@ export default function ProductFullEditModal({
     }
   };
 
+  const busy = saving || imageUploading || galleryUploading || imageProcessing || galleryProcessing || deleteState === "working";
+
+  // Closing after a delete leaves the deleted product's page for the catalog.
+  const closeEditor = () => {
+    if (submitLock.current || busy) return;
+    onClose();
+    if (deleted && isProductPageOf(pathname, code)) {
+      router.push("/katalog");
+    }
+  };
+
+  const copyProduct = () => {
+    if (busy) return;
+    const price = parseProductFormPrice(priceEuro);
+    const cost = parseProductFormPrice(costPriceEuro);
+    const detail: ProductCreatePrefill = {
+      sourceCode: code,
+      sourceArticle: baseline.current.article,
+      name: name.trim(),
+      producer: producer.trim(),
+      category: category.trim(),
+      group: group.trim(),
+      subGroup: subGroup.trim(),
+      priceEuro: typeof price === "number" ? price : baseline.current.priceEuro,
+      costPriceEuro: typeof cost === "number" ? cost : baseline.current.costPriceEuro,
+      description: description.trim(),
+    };
+    window.dispatchEvent(new CustomEvent("partson:open-product-copy", { detail }));
+  };
+
+  const setDeleted = async (restore: boolean) => {
+    if (submitLock.current || busy) return;
+    submitLock.current = true;
+    setDeleteState("working");
+    setRestoring(restore);
+    setDeleteError(null);
+    try {
+      const token = await getAdminIdToken();
+      if (!token) { setDeleteError("Не авторизовано"); setDeleteState(restore ? "deleted" : "idle"); return; }
+      const response = await fetch("/api/admin/product-delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ code, restore, name: name.trim() || baseline.current.name }),
+      });
+      const data = await response.json().catch(() => ({})) as { ok?: boolean; error?: string };
+      if (!response.ok || !data.ok) {
+        setDeleteError(data.error || (restore ? "Не вдалося відновити товар" : "Не вдалося видалити товар"));
+        setDeleteState(restore ? "deleted" : "idle");
+        return;
+      }
+      setDeleteState(restore ? "idle" : "deleted");
+      setSaved(false);
+      await import("app/components/Data").then((module) => module.clearBrowserCatalogCache()).catch(() => {});
+      invalidateCatalogClientCache({ code });
+      window.dispatchEvent(new CustomEvent("partson:product-admin-saved", { detail: { code } }));
+      router.refresh();
+    } catch {
+      setDeleteError("Помилка мережі");
+      setDeleteState(restore ? "deleted" : "idle");
+    } finally {
+      submitLock.current = false;
+      setRestoring(false);
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -458,10 +549,10 @@ export default function ProductFullEditModal({
           </div>
           <button
             type="button"
-            onClick={() => { if (!submitLock.current && !imageUploading && !galleryUploading && !imageProcessing && !galleryProcessing) onClose(); }}
+            onClick={closeEditor}
             className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-slate-400 transition hover:bg-slate-50 hover:text-slate-600"
             aria-label="Закрити"
-            disabled={saving || imageUploading || galleryUploading || imageProcessing || galleryProcessing}
+            disabled={busy}
           >
             <X size={14} />
           </button>
@@ -470,7 +561,7 @@ export default function ProductFullEditModal({
         <ProductEditorTabs prefix="product-edit" value={tab} onChange={setTab} />
 
         <div className="product-editor-body app-panel-scroll flex-1 overflow-y-auto px-3.5 pb-3 pt-2.5 sm:pr-2.5">
-          <fieldset disabled={saving} className="space-y-3 disabled:opacity-70" onChange={() => { setSaved(false); setError(null); }}>
+          <fieldset disabled={saving || deleted || deleteState === "working"} className="space-y-3 disabled:opacity-70" onChange={() => { setSaved(false); setError(null); }}>
             <div role="tabpanel" id="product-edit-panel-main" aria-labelledby="product-edit-tab-main" hidden={tab !== "main"} className="product-editor-stack">
             <ProductEditorSection title="Товар">
               <Field label="Назва" required>
@@ -577,19 +668,68 @@ export default function ProductFullEditModal({
               {error}
             </div>
           )}
-          {saved && !error && (
+          {deleted && (
+            <div role="status" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-rose-200 bg-rose-50 px-3 py-2 text-[11.5px] font-semibold text-rose-700">
+              <span>Товар видалено: його більше немає на сайті. У 1С він позначений на видалення, тож його можна відновити.</span>
+              <button type="button" onClick={() => void setDeleted(true)} disabled={restoring}
+                className="inline-flex items-center gap-1 rounded-[8px] border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-black text-rose-700 transition hover:bg-rose-100 disabled:opacity-70">
+                {restoring
+                  ? <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-rose-200 border-t-rose-600" />
+                  : <RotateCcw size={12} />}
+                {restoring ? "Відновлюємо…" : "Відновити"}
+              </button>
+            </div>
+          )}
+          {deleteError && (
+            <div role="alert" className="mt-3 rounded-[8px] border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-600">
+              {deleteError}
+            </div>
+          )}
+          {saved && !error && !deleted && (
             <div role="status" className="mt-3 flex items-center gap-1.5 rounded-[8px] border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-700">
               <Check size={12} /> Зміни збережено. Можна продовжити редагування.
             </div>
           )}
         </div>
 
-        <div className="product-editor-footer flex shrink-0 items-center justify-end gap-1.5 border-t border-violet-100/80 bg-[linear-gradient(145deg,rgba(250,245,255,0.7),rgba(255,255,255,0.98))] px-3.5 py-2.5">
-          <button type="button" onClick={() => { if (!submitLock.current && !imageUploading && !galleryUploading && !imageProcessing && !galleryProcessing) onClose(); }} disabled={saving || imageUploading || galleryUploading || imageProcessing || galleryProcessing}
+        <div className="product-editor-footer flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-t border-violet-100/80 bg-[linear-gradient(145deg,rgba(250,245,255,0.7),rgba(255,255,255,0.98))] px-3.5 py-2.5">
+          {deleteState === "confirm" ? (
+            <div key="delete-confirm" className="mr-auto flex items-center gap-1.5" role="group" aria-label="Підтвердження видалення">
+              <span className="text-[11.5px] font-bold text-rose-700">Видалити товар?</span>
+              <button type="button" onClick={() => void setDeleted(false)} autoFocus
+                className="inline-flex items-center gap-1 rounded-[9px] bg-rose-600 px-2.5 py-1.5 text-[11.5px] font-black text-white transition hover:bg-rose-700">
+                <Trash2 size={12} /> Так, видалити
+              </button>
+              <button type="button" onClick={() => setDeleteState("idle")}
+                className="rounded-[9px] border border-slate-200 bg-white px-2.5 py-1.5 text-[11.5px] font-bold text-slate-600 transition hover:bg-slate-50">
+                Ні
+              </button>
+            </div>
+          ) : (
+            <div key="product-actions" className="mr-auto flex items-center gap-1">
+              <button type="button" onClick={copyProduct} disabled={busy}
+                title="Створити новий товар із цими даними й фото"
+                className="inline-flex items-center gap-1.5 rounded-[9px] border border-violet-200 bg-white px-2.5 py-1.5 text-[11.5px] font-bold text-violet-700 transition hover:bg-violet-50 disabled:opacity-60">
+                <Copy size={13} /> Копіювати
+              </button>
+              {!deleted && (
+                <button type="button" onClick={() => { setDeleteError(null); setDeleteState("confirm"); }} disabled={busy}
+                  title="Прибрати товар із сайту (у 1С — позначка на видалення, можна відновити)"
+                  className="inline-flex items-center gap-1.5 rounded-[9px] border border-rose-200 bg-white px-2.5 py-1.5 text-[11.5px] font-bold text-rose-600 transition hover:bg-rose-50 disabled:opacity-60">
+                  {deleteState === "working" ? (
+                    <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-rose-200 border-t-rose-600" />
+                  ) : <Trash2 size={13} />}
+                  Видалити
+                </button>
+              )}
+            </div>
+          )}
+          {deleteState !== "confirm" && <>
+          <button type="button" onClick={closeEditor} disabled={busy}
             className="inline-flex items-center gap-1.5 rounded-[9px] border border-slate-200 bg-white px-3 py-1.5 text-[11.5px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60">
             Готово
           </button>
-          <button type="button" onClick={() => void handleSubmit()} disabled={saving || !fitmentValid || imageProcessing || galleryProcessing || imageUploading || galleryUploading || !name.trim()}
+          <button type="button" onClick={() => void handleSubmit()} disabled={deleted || deleteState === "working" || saving || !fitmentValid || imageProcessing || galleryProcessing || imageUploading || galleryUploading || !name.trim()}
             className="inline-flex items-center gap-1.5 rounded-[9px] bg-[linear-gradient(135deg,#7c3aed,#a855f7)] px-3.5 py-1.5 text-[11.5px] font-black text-white shadow-[0_4px_14px_rgba(124,58,237,0.35)] transition hover:brightness-[1.06] disabled:cursor-not-allowed disabled:opacity-60">
             {saving ? (
               <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-violet-300 border-t-white" />
@@ -598,6 +738,7 @@ export default function ProductFullEditModal({
             )}
             {saving ? "Збереження..." : tab === "photos" ? "Зберегти дані" : "Зберегти"}
           </button>
+          </>}
         </div>
       </div>
       <AdminWindowResizeHandles />

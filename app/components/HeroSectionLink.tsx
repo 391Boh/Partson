@@ -55,7 +55,7 @@ export default function HeroSectionLink({
           // cut it short with a jump.
           if (!moving) {
             const offset = Math.abs(target.getBoundingClientRect().top - parseFloat(getComputedStyle(target).scrollMarginTop || "0"));
-            if (offset > 12) target.scrollIntoView({ behavior: "auto", block: "start" });
+            if (offset > 12) target.scrollIntoView({ behavior: "instant", block: "start" });
           }
           if (performance.now() - startedAt < REALIGN_WINDOW_MS) timer = window.setTimeout(realign, REALIGN_INTERVAL_MS);
           else stop();

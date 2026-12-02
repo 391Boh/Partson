@@ -276,3 +276,21 @@ export const moveCatalogProducts = async (codes: string[], groupCode: string) =>
   if (moved.length) invalidateCatalogNames();
   return { groupCode, groupName: readString(result.group_name), moved, skipped };
 };
+
+export type CatalogProductDeletion = { code: string; ok: boolean; message: string };
+
+// Deletion mark in 1C (ПозначитиТовариНаВидалення), reversible: a marked
+// product drops out of every catalog query but stays in the base, so
+// `mark: false` restores it with its price, stock history and photos.
+export const markCatalogProductsDeleted = async (codes: string[], mark: boolean) => {
+  const result = await runOneCAction("ПозначитиТовариНаВидалення", { Коди: codes, Позначка: mark });
+  const items: CatalogProductDeletion[] = Array.isArray(result.items)
+    ? result.items.map((item: Record<string, unknown>) => ({
+        code: readString(item.code),
+        ok: item.ok === true,
+        message: readString(item.message),
+      }))
+    : [];
+  if (items.some((item) => item.ok)) invalidateCatalogNames();
+  return items;
+};

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useSyncExternalStore } from "react";
+import { preferredScrollBehavior } from "app/lib/scroll-behavior";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 const subscribeWidth = (notify: () => void) => {
@@ -53,9 +54,9 @@ export default function DirectoryPagination({ page, pageCount, total, pageSize, 
     const panel = footer.current?.closest<HTMLElement>(".directory-panel") || footer.current?.closest<HTMLElement>(".directory-collection");
     if (!panel) return;
     const header = document.querySelector("header");
-    const inset = header?.getBoundingClientRect().height ?? 64;
+    const inset = document.querySelector(".dir-bar")?.getBoundingClientRect().bottom ?? header?.getBoundingClientRect().height ?? 64;
     const top = Math.max(0, panel.getBoundingClientRect().top + window.scrollY - inset - 16);
-    window.scrollTo({ top, behavior: "instant" });
+    window.scrollTo({ top, behavior: preferredScrollBehavior() });
   };
   const change = (next: number) => {
     onPageChange(next);

@@ -1,0 +1,4 @@
+campaign,channel,headline,description,url,cta,primary_conversion
+vin_selection,google_search,Підбір запчастин за VIN,"Оригінали й аналоги для ремонту та ТО. Сумісність уточнимо за VIN. PartsON, Львів.",https://partson.shop/?utm_source=google&utm_medium=cpc&utm_campaign=ua_vin_selection&utm_content=vin_intro,Підібрати деталь,purchase
+maintenance_parts,google_search,Запчастини для ТО у Львові,"Знайдіть потрібну групу деталей. Самовивіз на Перфецького, 8 та доставка по Україні.",https://partson.shop/groups/detali-dlya-to?utm_source=google&utm_medium=cpc&utm_campaign=ua_maintenance&utm_content=parts_intro,Обрати запчастини,purchase
+new_groups,meta,Автохімія та інструмент,Нові групи товарів для авто й гаража. Перегляньте каталог та уточніть наявність.,https://partson.shop/nove-nadkhodzhennya?utm_source=facebook&utm_medium=paid_social&utm_campaign=ua_new_groups&utm_content=assortment_intro,Переглянути групи,purchase

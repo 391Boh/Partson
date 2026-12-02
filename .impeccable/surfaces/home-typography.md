@@ -1,0 +1,11 @@
+# Homepage typography
+
+Mode: Operate. Scope: the hierarchy, legibility and accents of the existing PartsON homepage. Preserve its navy/mint identity, real product imagery, catalogue journeys and Exo 2 font files.
+
+The user explicitly requested colourful gradient headings with a dimensional contour. This is a pinned choice for this surface. Each catalogue section inherits a distinct dark gradient: teal/blue/violet for vehicles, green/teal/indigo for categories, indigo/plum/teal for manufacturers. New arrivals uses teal/blue/plum. The dark hero uses a light mint/cyan/lilac accent. These text gradients are static; the existing arrivals background animation is separate.
+
+`HomeHeading` owns the section role. H2 and the FAQ title share a responsive 28–40px scale, weight 780, line-height 1.15 and modest negative tracking. The white contour is painted below the dark fill, with a small lower edge and restrained shadow. Gradient words omit text stroke to keep their counters clean. H1 has a separate 32–49.6px scale and light contour. Descriptions use 16px text, 1.65 line-height, dark blue ink and a limited reading width. Intro copy reaches 17px on wide screens. Bold phrases identify the action or subject instead of colouring whole paragraphs.
+
+The intro, category and manufacturer descriptions are shorter. The existing H1, product counts, inventory information and destinations remain factual. No new font, bitmap or JavaScript animation is required. Unsupported text clipping falls back to a solid accent; forced colours removes gradients, strokes and shadows in favour of CanvasText. Long headings can wrap at narrow widths and text zoom.
+
+Validation, 2026-12-01: one batched visual inspection and one confirmation at 320/390/1440px. Confirmed consistent section roles, distinct inherited gradients, no horizontal overflow and readable forced colours. Conservative palette calculations give minimum contrast 4.61:1 for dark gradient stops against representative pale surfaces, 6.43:1 for body colours and 7.51:1 for light hero stops against #123244. These token calculations do not replace testing every image or blended background pixel. Auth-layout checks also pass at 320/390/768/1024/1440px. Production build, TypeScript, ESLint and the 63-test unit suite pass.

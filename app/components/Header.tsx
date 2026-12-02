@@ -14,6 +14,7 @@ import type { User as FirebaseUser } from 'firebase/auth';
 import { useCart } from 'app/context/CartContext';
 import { useFirebaseAuthState } from 'app/lib/firebase-auth-state';
 import { fetchPartnerStatus } from 'app/lib/partner-status-client';
+import { preferredScrollBehavior } from 'app/lib/scroll-behavior';
 import SmartLink from 'app/components/SmartLink';
 import { createPortal } from 'react-dom';
 
@@ -275,7 +276,7 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
     if (pathname !== '/') return;
     event.preventDefault();
     if (window.scrollY > 0) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
     }
   };
 

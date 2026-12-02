@@ -15,6 +15,8 @@ export type CatalogChangeAction =
   | "product.price"
   | "product.description"
   | "product.photo"
+  | "product.delete"
+  | "product.restore"
   | "products.move"
   | "group.create"
   | "group.rename"

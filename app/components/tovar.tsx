@@ -1512,10 +1512,8 @@ const ProductFetcher: React.FC<Props> = ({
                 <span className="whitespace-nowrap text-sky-700">за категоріями</span>
               </HomePickerHeading>
               <p className="home-description mt-4 max-w-[46ch] text-[15px] font-medium leading-[1.68] text-slate-700 [text-shadow:0_1px_0_#fff] sm:text-[16px]">
-                <span className="font-semibold text-slate-800">Гальма, підвіска, двигун, фільтри й електрика</span>{" "}
-                — знайдіть потрібний розділ. Оберіть групу або підгрупу,
-                щоб переглянути товари, чи скористайтеся{" "}
-                <span className="font-semibold text-sky-700">пошуком за назвою</span>.
+                <strong>Гальма, підвіска, двигун, фільтри та електрика.</strong>{" "}
+                Оберіть групу деталей або знайдіть її за назвою.
               </p>
 
               {/* search — the primary action. Same collapse-to-button

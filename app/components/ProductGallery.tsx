@@ -9,6 +9,7 @@ import { buildProductImagePath } from "app/lib/product-image-path";
 import { prepareProductImage, PRODUCT_IMAGE_ACCEPT } from "app/lib/product-image-upload-client";
 import {
   PRODUCT_GALLERY_SELECTION_EVENT,
+  publishProductGalleryPhotos,
   type ProductGallerySelectionDetail,
 } from "app/lib/product-gallery-events";
 
@@ -223,6 +224,10 @@ export default function ProductGallery({
   };
 
   const photoUrls = [ ...(currentMainImageSrc ? [null] : []), ...images.map((image) => image.url) ];
+  const viewerPhotosKey = [currentMainImageSrc || "", ...images.map((image) => image.url)].join("\n");
+  useEffect(() => {
+    publishProductGalleryPhotos(code, viewerPhotosKey.split("\n"));
+  }, [code, viewerPhotosKey]);
   const selectedIndex = Math.max(0, photoUrls.indexOf(selectedImageUrl));
   const navigate = (direction: number) => {
     if (photoUrls.length < 2) return;

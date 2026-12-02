@@ -21,7 +21,7 @@ export default function HomeNewArrivalsBanner() {
       <div className="home-arrivals-shell">
         <header className="home-arrivals-header">
           <div className="home-arrivals-intro">
-            <h2 id="home-arrivals-title" className="home-arrivals-title">
+            <h2 id="home-arrivals-title" className="home-arrivals-title home-heading-contour">
               Нові <span>надходження</span>
             </h2>
             <p className="home-arrivals-lead">Аксесуари, автохімія та інструмент</p>

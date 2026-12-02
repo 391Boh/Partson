@@ -470,7 +470,7 @@ export default function RootLayout({
   const globalStylesheetHref = resolveGlobalStylesheetHref();
 
   return (
-    <html lang="uk" suppressHydrationWarning>
+    <html lang="uk" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         <meta name="partson-deferred-css" content={resolveDeferredStylesheetHref() ?? undefined} />
         <style id="partson-font-faces" dangerouslySetInnerHTML={{ __html: FONT_FACE_CSS }} />

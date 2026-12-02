@@ -22,19 +22,25 @@ export default function PartnershipScrollNav() {
     const targets = sections.map(({ id }) => document.getElementById(id));
     const rail = node.querySelector<HTMLElement>(".partner-nav-links");
     let frame = 0;
+    let geometryFrame = 0;
     let current = "";
+    let pageTop = 0;
+    let pageHeight = 1;
+    let readingLine = 0;
+    let positions: Array<{ id: string; top: number }> = [];
+    let previousProgress = -1;
     const update = () => {
       frame = 0;
-      const navBounds = node.getBoundingClientRect();
-      const pageBounds = page.getBoundingClientRect();
-      const travel = Math.max(1, pageBounds.height - window.innerHeight);
-      const progress = Math.max(0, Math.min(1, -pageBounds.top / travel));
-      const line = navBounds.bottom + 48;
+      const travel = Math.max(1, pageHeight - window.innerHeight);
+      const progress = Math.max(0, Math.min(1, (window.scrollY - pageTop) / travel));
       let active = "";
-      targets.forEach((target) => {
-        if (target && target.getBoundingClientRect().top <= line) active = target.id;
+      positions.forEach((target) => {
+        if (target.top <= window.scrollY + readingLine) active = target.id;
       });
-      node.style.setProperty("--partner-read-progress", String(progress));
+      if (progress !== previousProgress) {
+        previousProgress = progress;
+        node.style.setProperty("--partner-read-progress", String(progress));
+      }
       if (active === current) return;
       current = active;
       links.forEach((link) => {
@@ -50,16 +56,31 @@ export default function PartnershipScrollNav() {
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
+    const measure = () => {
+      geometryFrame = 0;
+      const bounds = page.getBoundingClientRect();
+      pageTop = bounds.top + window.scrollY;
+      pageHeight = bounds.height;
+      readingLine = (parseFloat(getComputedStyle(node).top) || 64) + node.offsetHeight + 48;
+      positions = targets.flatMap(target => target ? [{ id: target.id, top: target.getBoundingClientRect().top + window.scrollY }] : []);
+      update();
+    };
+    const scheduleMeasure = () => {
+      if (!geometryFrame) geometryFrame = requestAnimationFrame(measure);
+    };
     window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
-    const observer = new ResizeObserver(schedule);
+    window.addEventListener("resize", scheduleMeasure, { passive: true });
+    const observer = new ResizeObserver(scheduleMeasure);
     observer.observe(page);
-    update();
+    observer.observe(node);
+    targets.forEach(target => { if (target) observer.observe(target); });
+    measure();
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(geometryFrame);
       observer.disconnect();
       window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", scheduleMeasure);
     };
   }, []);
 

@@ -66,6 +66,8 @@ assert.equal(buildVisibleCatalogGroupName("Інше"), "Автоаксесуар
 assert.equal(buildGroupPath("Інше"), "/groups/inshe", "Display rename preserves the canonical path");
 assert.equal(new URL(buildCatalogCategoryPath("Інше", "Ручний інструмент"), "https://partson.shop").searchParams.get("group"), "Інше", "1C filters retain the source label");
 assert(!JSON.stringify(getGroupSeoCopy("Інше", 0)).includes("VIN"));
+assert(!JSON.stringify(getGroupSeoCopy("Аксесуари", 0)).includes("VIN"), "The current accessory category also uses purpose-based advice");
+assert.equal(buildVisibleCatalogGroupName("Аксесуари"), "Аксесуари", "The current category keeps its actual name");
 assert(!JSON.stringify(getProducerSeoCopy("BOSCH", 1)).includes("4-цифровий"));
 assert.match(getProducerSeoCopy("AREON", 10, ["Освіжувачі повітря"]).intro, /товари AREON/);
 for (const item of [

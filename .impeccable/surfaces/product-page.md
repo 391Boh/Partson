@@ -1,0 +1,9 @@
+# Product overview and navigation
+
+Mode: Operate. Scope: the product page overview, header alignment and text legibility on phone/tablet/desktop. Preserve actual product names, codes, article numbers, fitment, prices, availability, purchase and review behaviour. The incumbent PartsON navy/teal identity, Exo 2 fonts, real gallery and responsive natural-height overview remain authoritative.
+
+Desktop uses photo, identity and offer columns; tablet moves the offer below the two overview columns; phones stack content and keep the four navigation tabs immediately below the shared site header. No fixed row clips the title. Upright weight-780 title lettering, 1.18 line height and -.02em tracking improve Cyrillic legibility. Fact labels use muted blue and values deep navy. Help copy uses 14px text with 1.6 leading. Mobile metadata uses two flexible grid tracks so the full product code and review action share a vertically aligned row without pushing the title down by an additional action row.
+
+Three plain Next Link entries in the overview (breadcrumbs, producer, category) now set prefetch=false. The existing delegated hover/focus intent still prepares a selected destination. A static product view no longer downloads the homepage critical stylesheet or the manufacturer's warehouse artwork merely because those links are visible. `test-page-startup-economy.mjs` includes the product page and guards both resources.
+
+Validation, 2026-12-02: initial inspection at 320/390/768/1024/1440px, one confirmation at 320/390/768/1440px. Full title, upright style, metadata alignment, aligned desktop gallery/offer tops, no horizontal overflow or client exception. Existing mobile product-navigation checks pass at 320/390px through continuous scrolling and changing viewport heights. Local Chrome emulation is not a real iPhone/Android device test. Captures/reports: `output/release-2026-12-02/product/`. No new fonts, imagery or animation. No deployment.

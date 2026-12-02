@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Hash,
   MapPin,
+  MessageCircleQuestion,
   PackageSearch,
   ShieldCheck,
   Star,
@@ -2539,7 +2540,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                           {index > 0 ? (
                             <ChevronRight size={13} className="text-slate-300" aria-hidden="true" />
                           ) : null}
-                          <Link href={item.href} className="rounded-md px-1.5 py-1 transition hover:bg-white hover:text-sky-700">
+                          <Link href={item.href} prefetch={false} className="rounded-md px-1.5 py-1 transition hover:bg-white hover:text-sky-700">
                             {item.label}
                           </Link>
                         </li>
@@ -2604,29 +2605,15 @@ export default async function ProductPage({ params }: ProductPageProps) {
                   </div>
                 </div>
                   <div className="product-identity-details">
-                    {hasDistinctProductCode ? (
-                      <p className="product-identifier-code">
-                        <span className="product-identifier-code-label">Код товару</span>
-                        <span className="product-identifier-code-value">{normalizedProductCode}</span>
-                      </p>
-                    ) : null}
-                    <div className="product-title-wrap relative">
-                      <h1
-                        title={productHeadingText}
-                        className="product-title font-display w-full break-words text-[clamp(1.45rem,3.2vw,2.65rem)] font-extrabold leading-[1.14] tracking-[-0.025em] text-slate-950 [overflow-wrap:break-word] [text-wrap:pretty]"
-                      >
-                        {productHeadingText}
-                      </h1>
-                    </div>
-
-                    {/* Sits on the facts row, bottom-right: the reviews are
-                        the last thing on the page, so this is a jump link,
-                        not part of the product's identity up top. */}
-                    <div className="product-review-row">
-                      <p className="product-overview-description">{isAccessoryProduct
-                        ? "Потрібна допомога з вибором? Повідомте менеджеру артикул і потрібні параметри — уточнимо характеристики та комплектацію."
-                        : "Потрібно перевірити сумісність? Надішліть VIN або дані автомобіля — менеджер допоможе з підбором."}</p>
-                      <TelegramProductLink code={product.code} inStock={product.quantity > 0} />
+                    <div className="product-identity-meta">
+                      {hasDistinctProductCode ? (
+                        <p className="product-identifier-code">
+                          <span className="product-identifier-code-label">Код товару</span>
+                          <span className="product-identifier-code-value">{normalizedProductCode}</span>
+                        </p>
+                      ) : null}
+                      {/* The reviews close the page, so this is a jump link
+                          beside the code, not part of the product's facts. */}
                       <a href="#product-reviews" className="product-review-button">
                         <Star size={14} className="fill-amber-400 text-amber-400" aria-hidden="true" />
                         {reviewStats ? (
@@ -2638,6 +2625,14 @@ export default async function ProductPage({ params }: ProductPageProps) {
                           <span>Залишити відгук</span>
                         )}
                       </a>
+                    </div>
+                    <div className="product-title-wrap relative">
+                      <h1
+                        title={productHeadingText}
+                        className="product-title font-display w-full break-words text-[clamp(1.45rem,3.2vw,2.65rem)] font-extrabold leading-[1.14] tracking-[-0.025em] text-slate-950 [overflow-wrap:break-word] [text-wrap:pretty]"
+                      >
+                        {productHeadingText}
+                      </h1>
                     </div>
 
                   <div className="product-summary-details">
@@ -2661,7 +2656,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                             <dt>Виробник</dt>
                             <dd>
                               {producerLandingPath ? (
-                                <Link href={producerLandingPath}>{product.producer}</Link>
+                                <Link href={producerLandingPath} prefetch={false}>{product.producer}</Link>
                               ) : (
                                 product.producer
                               )}
@@ -2688,13 +2683,23 @@ export default async function ProductPage({ params }: ProductPageProps) {
                           <dl className="product-spec-text">
                             <dt>Категорія</dt>
                             <dd>
-                              <Link href={categoryLandingHref}>{visibleProductSubgroup || visibleProductGroup}</Link>
+                              <Link href={categoryLandingHref} prefetch={false}>{visibleProductSubgroup || visibleProductGroup}</Link>
                             </dd>
                           </dl>
                         </div>
                       ) : null}
                     </div>
                   </div>
+
+                    <div className="product-help">
+                      <span className="product-help-icon" aria-hidden="true">
+                        <MessageCircleQuestion size={18} />
+                      </span>
+                      <p className="product-overview-description">{isAccessoryProduct
+                        ? "Потрібна допомога з вибором? Повідомте менеджеру артикул і потрібні параметри — уточнимо характеристики та комплектацію."
+                        : "Потрібно перевірити сумісність? Надішліть VIN або дані автомобіля — менеджер допоможе з підбором."}</p>
+                      <TelegramProductLink code={product.code} inStock={isInStock || productSupplierOrder} />
+                    </div>
 
                     <div className="product-summary-highlights mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 px-1 text-xs font-medium text-slate-600">
                       {productHeroHighlights.map(({ label, icon: HighlightIcon, href }) =>

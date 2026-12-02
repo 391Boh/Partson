@@ -1260,6 +1260,8 @@ const CHANGE_LABELS: Record<string, string> = {
   "product.price": "Змінено ціну",
   "product.description": "Змінено опис",
   "product.photo": "Фото товару",
+  "product.delete": "Видалено товар",
+  "product.restore": "Відновлено товар",
   "products.move": "Перенесено товари",
   "group.create": "Створено групу",
   "group.rename": "Перейменовано групу",

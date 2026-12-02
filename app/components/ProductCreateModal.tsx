@@ -1,7 +1,7 @@
 "use client";
 
 import AdminWindowResizeHandles from "./AdminWindowResizeHandles";
-import { Check, ExternalLink, ImagePlus, PackagePlus, X } from "lucide-react";
+import { Check, Copy, ExternalLink, ImagePlus, PackagePlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { adminWindowDragHandle, useAdminWindowDrag } from "app/lib/use-admin-window-drag";
@@ -28,10 +28,48 @@ import {
   PRODUCT_IMAGE_ACCEPT,
 } from "app/lib/product-image-upload-client";
 
+/** A product to copy: ProductFullEditModal's "Копіювати" opens this form
+ *  filled with the source product's data and photos. The article starts
+ *  empty — the site's price and description live under the article in 1C,
+ *  so a copy that kept it would overwrite the source product's price. */
+export type ProductCreatePrefill = {
+  sourceCode: string;
+  sourceArticle: string;
+  name: string;
+  producer: string;
+  category: string;
+  group: string;
+  subGroup: string;
+  priceEuro: number | null;
+  costPriceEuro: number | null;
+  description: string;
+};
+
 interface Props {
   isOpen: boolean;
   onClose: () => void;
+  prefill?: ProductCreatePrefill | null;
 }
+
+const priceToField = (value: number | null) =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? String(value) : "";
+
+const COPY_MAX_GALLERY_PHOTOS = 8;
+
+// The source product's photo as a File, so it runs through the same
+// prepareProductImage step as a photo the admin picks. null when the
+// product has no photo (the route answers 404) or the fetch fails.
+const fetchPhotoFile = async (url: string, name: string): Promise<File | null> => {
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    const type = response.headers.get("content-type") || "";
+    if (!response.ok || !type.startsWith("image/") || type.includes("svg")) return null;
+    const blob = await response.blob();
+    return blob.size > 0 ? new File([blob], name, { type: blob.type || type }) : null;
+  } catch {
+    return null;
+  }
+};
 
 const EMPTY = {
   name: "",
@@ -46,7 +84,7 @@ const EMPTY = {
   description: "",
 };
 
-export default function ProductCreateModal({ isOpen, onClose }: Props) {
+export default function ProductCreateModal({ isOpen, onClose, prefill = null }: Props) {
   const router = useRouter();
   const panelRef = useProductEditorPanel(isOpen);
   useAdminWindowDrag(panelRef, isOpen);
@@ -77,6 +115,7 @@ export default function ProductCreateModal({ isOpen, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [createdCode, setCreatedCode] = useState<string | null>(null);
   const [createdArticle, setCreatedArticle] = useState<string>("");
+  const [copyPhotosLoading, setCopyPhotosLoading] = useState(false);
 
   // Producer suggestions
 
@@ -89,7 +128,18 @@ export default function ProductCreateModal({ isOpen, onClose }: Props) {
   useEffect(() => {
     if (isOpen) {
       setTab("main");
-      setFields(EMPTY);
+      setFields(prefill ? {
+        name: prefill.name,
+        article: "",
+        producer: prefill.producer,
+        group: prefill.group,
+        subGroup: prefill.subGroup,
+        category: prefill.category,
+        priceEuro: priceToField(prefill.priceEuro),
+        costPriceEuro: priceToField(prefill.costPriceEuro),
+        quantity: "0",
+        description: prefill.description,
+      } : EMPTY);
       setImageFile(null);
       setImagePreview(null);
       setImageUploadName("");
@@ -105,7 +155,58 @@ export default function ProductCreateModal({ isOpen, onClose }: Props) {
       const timer = setTimeout(() => firstInputRef.current?.focus({ preventScroll: true }), 50);
       return () => clearTimeout(timer);
     }
-  }, [isOpen]);
+    // Re-seed only when opened or when a different product is copied.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, prefill?.sourceCode]);
+
+  // Copy: bring over the source product's main photo and gallery photos.
+  // They stay staged like photos the admin picked, so any of them can be
+  // removed before the copy is created.
+  useEffect(() => {
+    if (!isOpen || !prefill?.sourceCode) return;
+    let cancelled = false;
+    const { sourceCode, sourceArticle } = prefill;
+    setCopyPhotosLoading(true);
+    void (async () => {
+      const mainUrl = `/product-image/${encodeURIComponent(sourceCode)}${
+        sourceArticle && sourceArticle.toLowerCase() !== sourceCode.toLowerCase()
+          ? `?article=${encodeURIComponent(sourceArticle)}` : ""}`;
+      const mainFile = await fetchPhotoFile(mainUrl, `${sourceCode}.jpg`);
+      if (mainFile && !cancelled) {
+        try {
+          const prepared = await prepareProductImage(mainFile);
+          if (!cancelled) {
+            setImageFile(mainFile);
+            setImagePreview(prepared.dataUrl);
+            setImageUploadName(prepared.fileName);
+            setImageUploadSize(prepared.outputBytes);
+          }
+        } catch { /* the copy simply starts without the photo */ }
+      }
+      let galleryUrls: string[] = [];
+      try {
+        const response = await fetch(`/api/product-gallery?code=${encodeURIComponent(sourceCode)}`, { cache: "no-store" });
+        const payload = response.ok ? await response.json() as { images?: Array<{ url?: unknown }> } : null;
+        galleryUrls = (payload?.images ?? [])
+          .map((image) => (typeof image.url === "string" ? image.url : ""))
+          .filter(Boolean)
+          .slice(0, COPY_MAX_GALLERY_PHOTOS);
+      } catch { galleryUrls = []; }
+      for (const [index, url] of galleryUrls.entries()) {
+        if (cancelled) break;
+        const file = await fetchPhotoFile(url, `${sourceCode}-${index + 1}.jpg`);
+        if (!file) continue;
+        try {
+          const prepared = await prepareProductImage(file);
+          if (!cancelled) {
+            setExtraPhotos((previous) => previous.length >= COPY_MAX_GALLERY_PHOTOS ? previous
+              : [...previous, { dataUrl: prepared.dataUrl, fileName: prepared.fileName, sizeBytes: prepared.outputBytes }]);
+          }
+        } catch { /* skip a photo that can't be prepared */ }
+      }
+    })().finally(() => { if (!cancelled) setCopyPhotosLoading(false); });
+    return () => { cancelled = true; setCopyPhotosLoading(false); };
+  }, [isOpen, prefill]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -170,7 +271,7 @@ export default function ProductCreateModal({ isOpen, onClose }: Props) {
   };
 
   const handleSubmit = async () => {
-    if (submitLock.current || createdCode !== null || imageProcessing || extraPhotoProcessing) return;
+    if (submitLock.current || createdCode !== null || imageProcessing || extraPhotoProcessing || copyPhotosLoading) return;
     submitLock.current = true;
     setSaving(true);
     try { await submitProduct(); } catch { setError("Не вдалося створити товар. Перевірте з’єднання та авторизацію."); } finally { submitLock.current = false; setSaving(false); }
@@ -179,6 +280,12 @@ export default function ProductCreateModal({ isOpen, onClose }: Props) {
   const submitProduct = async () => {
     if (createdCode !== null) return;
     if (!fields.name.trim()) { setTab("main"); setError("Введіть назву товару"); firstInputRef.current?.focus(); return; }
+    // Price and description are stored under the article in 1C: a copy with
+    // the source's article would overwrite the source product's price.
+    if (prefill && fields.article.trim() && prefill.sourceArticle
+      && fields.article.trim().toLowerCase() === prefill.sourceArticle.trim().toLowerCase()) {
+      setTab("main"); setError("У копії має бути інший артикул: ціна в 1С прив’язана до артикула й змінилася б в обох товарів."); return;
+    }
 
     const price = parseProductFormPrice(fields.priceEuro);
     const cost = parseProductFormPrice(fields.costPriceEuro);
@@ -391,7 +498,10 @@ export default function ProductCreateModal({ isOpen, onClose }: Props) {
             <span className="flex h-7 w-7 items-center justify-center rounded-[9px] border border-violet-200/70 bg-violet-100 text-violet-700 shadow-[0_0_0_3px_rgba(139,92,246,0.08)]">
               <PackagePlus size={14} />
             </span>
-            <h2 className="text-[13px] font-black text-slate-800">Новий товар</h2>
+            <div className="min-w-0">
+              <h2 className="text-[13px] font-black text-slate-800">{prefill ? "Копія товару" : "Новий товар"}</h2>
+              {prefill && <p className="max-w-[300px] truncate text-[11px] text-slate-500">з {prefill.sourceArticle || prefill.sourceCode} · {prefill.name}</p>}
+            </div>
           </div>
           <button
             type="button"
@@ -451,6 +561,15 @@ export default function ProductCreateModal({ isOpen, onClose }: Props) {
           <div className="product-editor-body app-panel-scroll flex-1 overflow-y-auto px-3.5 pb-3 pt-2.5 sm:pr-2.5">
             <fieldset disabled={saving} className="space-y-3 disabled:opacity-70" onChange={() => setError(null)}>
             <div role="tabpanel" id="product-create-panel-main" aria-labelledby="product-create-tab-main" hidden={tab !== "main"} className="product-editor-stack">
+              {prefill && (
+                <div className="flex items-start gap-2 rounded-[10px] border border-violet-200 bg-violet-50/70 px-3 py-2 text-[11.5px] leading-snug text-violet-900">
+                  <Copy size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <p>
+                    Скопійовано назву, виробника, розміщення, ціни, опис{copyPhotosLoading ? " — фото завантажуються…" : " і фото"}.
+                    {" "}<strong>Вкажіть новий артикул</strong>: ціна в 1С прив’язана до артикула. Залишок копії — 0.
+                  </p>
+                </div>
+              )}
               <ProductEditorSection title="Товар">
                 <Field label="Назва" required>
                   <input ref={firstInputRef} type="text" value={fields.name} onChange={(e) => set("name", e.target.value)} placeholder="Назва товару" className={fieldClass} />
@@ -588,14 +707,14 @@ export default function ProductCreateModal({ isOpen, onClose }: Props) {
               className="inline-flex items-center gap-1.5 rounded-[9px] border border-slate-200 bg-white px-3 py-1.5 text-[11.5px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60">
               Скасувати
             </button>
-            <button type="button" onClick={() => void handleSubmit()} disabled={saving || imageProcessing || extraPhotoProcessing || !fields.name.trim()}
+            <button type="button" onClick={() => void handleSubmit()} disabled={saving || imageProcessing || extraPhotoProcessing || copyPhotosLoading || !fields.name.trim()}
               className="inline-flex items-center gap-1.5 rounded-[9px] bg-[linear-gradient(135deg,#7c3aed,#a855f7)] px-3.5 py-1.5 text-[11.5px] font-black text-white shadow-[0_4px_14px_rgba(124,58,237,0.35)] transition hover:brightness-[1.06] disabled:cursor-not-allowed disabled:opacity-60">
               {saving ? (
                 <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-violet-300 border-t-white" />
               ) : (
                 <PackagePlus size={13} />
               )}
-              {saving ? "Створення..." : "Створити товар"}
+              {saving ? "Створення..." : copyPhotosLoading ? "Копіюємо фото…" : prefill ? "Створити копію" : "Створити товар"}
             </button>
           </div>
           </>

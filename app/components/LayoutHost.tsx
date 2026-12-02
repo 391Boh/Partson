@@ -22,8 +22,10 @@ import {
 import { GOOGLE_REDIRECT_PENDING_KEY } from "app/lib/auth-storage";
 import { useFirebaseAuthState } from "app/lib/firebase-auth-state";
 import { scheduleBackgroundTask } from "app/lib/schedule-background-task";
+import { clearHistoryScroll, markHistoryScroll, preferredScrollBehavior } from "app/lib/scroll-behavior";
 import { prefetchRoute } from "app/lib/route-prefetch";
 import type { ProductFullEditTarget } from "./ProductFullEditModal";
+import type { ProductCreatePrefill } from "./ProductCreateModal";
 import type { AdminPanelNavigation } from "./AdminChatPanel";
 
 // Quiet time after the last scroll before html.is-scrolling is removed.
@@ -212,7 +214,7 @@ function ScrollToTopButton({ sentinelRef }: { sentinelRef: { current: HTMLSpanEl
       aria-label="Вгору"
       tabIndex={showScrollTop ? 0 : -1}
       aria-hidden={!showScrollTop}
-      onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+      onClick={() => window.scrollTo({ top: 0, behavior: preferredScrollBehavior() })}
       className={[
         "group relative isolate z-20 flex h-14 w-14 items-center justify-center overflow-hidden rounded-[18px] sm:h-[60px] sm:w-[60px] sm:rounded-[20px]",
         "border transition-[box-shadow,border-color,transform,opacity] duration-300 ease-out",
@@ -255,6 +257,8 @@ export default function LayoutHost({ children }: LayoutHostProps) {
   const [userUnreadCount, setUserUnreadCount] = useState(0);
   const [totalNotifications, setTotalNotifications] = useState(0);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  // Set by the editor's "Копіювати": the create form opens pre-filled.
+  const [createPrefill, setCreatePrefill] = useState<ProductCreatePrefill | null>(null);
   const [isOverviewOpen, setIsOverviewOpen] = useState(false);
   const [adminNavigation, setAdminNavigation] = useState<AdminPanelNavigation | null>(null);
   const closeOverview = useCallback(() => setIsOverviewOpen(false), []);
@@ -279,6 +283,7 @@ export default function LayoutHost({ children }: LayoutHostProps) {
   const warmupStartedRef = useRef(false);
   const primaryRoutePrefetchStartedRef = useRef(false);
   const previousPathnameRef = useRef(pathname);
+  const historyPathnameRef = useRef<string | null>(null);
   const adminPanelPathnameRef = useRef(pathname);
   const pageContentRef = useRef<HTMLElement | null>(null);
   const scrollTopSentinelRef = useRef<HTMLSpanElement | null>(null);
@@ -521,16 +526,20 @@ export default function LayoutHost({ children }: LayoutHostProps) {
     });
   }, [pathname, syncRouteViewState]);
 
-  // Always land at the top on a real page-to-page navigation, regardless of
-  // which route it's to/from. Previously this only fired for "/" and for
-  // product-to-product navigation, so every other transition (e.g. groups ->
-  // group, auto -> brand, manufacturers -> producer, anything -> katalog)
-  // relied on the browser's/Next's own scroll restoration, which doesn't
-  // reliably reset to top after every streamed route update. Same-page
-  // updates (router.replace with only searchParams changing, e.g. filter
-  // selection) correctly leave scroll position alone since pathname itself
-  // doesn't change for those. The double rAF guards against a layout shift
-  // (e.g. an image finishing layout) undoing the first scroll.
+  useEffect(() => {
+    const rememberTraversal = () => {
+      historyPathnameRef.current = window.location.pathname;
+      markHistoryScroll();
+    };
+    window.addEventListener("popstate", rememberTraversal, { capture: true });
+    return () => {
+      window.removeEventListener("popstate", rememberTraversal, { capture: true });
+      clearHistoryScroll();
+    };
+  }, []);
+
+  // Fresh pages start at the top. Back/Forward and cross-page anchors retain
+  // Next's own destination; a second forced reset used to undo restoration.
   useEffect(() => {
     if (typeof window === "undefined") return;
 
@@ -538,13 +547,17 @@ export default function LayoutHost({ children }: LayoutHostProps) {
     previousPathnameRef.current = pathname;
 
     if (previousPathname === pathname) return;
+    const restoringHistory = historyPathnameRef.current === pathname;
+    historyPathnameRef.current = null;
+    clearHistoryScroll();
+    if (restoringHistory || window.location.hash || pathname === "/katalog") return;
 
     let secondFrameId: number | null = null;
     const firstFrameId = window.requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
 
       secondFrameId = window.requestAnimationFrame(() => {
-        window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
       });
     });
 
@@ -1044,10 +1057,22 @@ export default function LayoutHost({ children }: LayoutHostProps) {
       }
     };
 
+    // ProductFullEditModal's "Копіювати": swap the editor for the create
+    // form filled with the product's data.
+    const handleOpenProductCopy = (event: Event) => {
+      const detail = (event as CustomEvent<ProductCreatePrefill>).detail;
+      if (!detail || typeof detail.sourceCode !== "string") return;
+      setProductEditTarget(null);
+      setCreatePrefill(detail);
+      setIsCreateModalOpen(true);
+    };
+
     window.addEventListener("partson:open-product-edit", handleOpenProductEdit as EventListener);
+    window.addEventListener("partson:open-product-copy", handleOpenProductCopy as EventListener);
 
     return () => {
       window.removeEventListener("partson:open-product-edit", handleOpenProductEdit as EventListener);
+      window.removeEventListener("partson:open-product-copy", handleOpenProductCopy as EventListener);
     };
   }, []);
 
@@ -1131,7 +1156,7 @@ export default function LayoutHost({ children }: LayoutHostProps) {
                 <>
                   <button
                     type="button"
-                    onClick={() => setIsCreateModalOpen(true)}
+                    onClick={() => { setCreatePrefill(null); setIsCreateModalOpen(true); }}
                     aria-label="Додати товар"
                     title="Додати товар"
                     className="group relative isolate z-20 flex h-11 w-11 items-center justify-center overflow-hidden rounded-[15px] border border-violet-200/40 bg-[linear-gradient(145deg,#581c87,#7c3aed_55%,#a855f7)] text-white shadow-[0_12px_26px_rgba(124,58,237,0.30)] transition-[transform,border-color,box-shadow,filter] duration-200 hover:border-violet-100/75 hover:brightness-110 hover:shadow-[0_17px_34px_rgba(124,58,237,0.40)] active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-300/45 sm:h-12 sm:w-12 sm:rounded-[16px]"
@@ -1214,7 +1239,8 @@ export default function LayoutHost({ children }: LayoutHostProps) {
       {isAdmin && isCreateModalOpen && (
         <ProductCreateModal
           isOpen={isCreateModalOpen}
-          onClose={() => setIsCreateModalOpen(false)}
+          prefill={createPrefill}
+          onClose={() => { setIsCreateModalOpen(false); setCreatePrefill(null); }}
         />
       )}
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useIsomorphicLayoutEffect } from "app/lib/use-isomorphic-layout-effect";
+import { preferredScrollBehavior } from "app/lib/scroll-behavior";
 
 import { useLiveCatalogRefresh } from 'app/lib/use-live-catalog-refresh';
 import { CATALOG_FILTER_PENDING_EVENT } from "app/lib/catalog-navigation";
@@ -87,7 +88,6 @@ const Data: React.FC<DataProps> = ({
   const paramFiltersFromURL = encodeProductParamFilters(
     decodeProductParamFilters(currentSearchParams.get(PRODUCT_PARAMS_QUERY_KEY))
   );
-  const lastFilterSignatureRef = useRef<string | null>(null);
   const lastStableSortedSignatureRef = useRef("");
   const selectedCarsRef = useRef(selectedCars);
   useEffect(() => { selectedCarsRef.current = selectedCars; }, [selectedCars]);
@@ -201,6 +201,7 @@ const Data: React.FC<DataProps> = ({
     euroRate,
     flippedCard,
     selectedImage,
+    selectedImageCode,
     loading,
     hasMore,
     error,
@@ -891,8 +892,8 @@ const Data: React.FC<DataProps> = ({
       return;
     }
     if (typeof document === "undefined") return;
-    document.getElementById("catalog-results")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [clampedDisplayedPage, catalogQuerySignature]);
+    document.getElementById("catalog-results")?.scrollIntoView({ behavior: preferredScrollBehavior(), block: "start" });
+  }, [clampedDisplayedPage, filterSignature]);
 
   // Changing "На сторінці" reshuffles what a "page" means (different window
   // size), so any page position from before the change is meaningless — back
@@ -1264,21 +1265,6 @@ const Data: React.FC<DataProps> = ({
     prefetchVisibleCatalogImages,
     visibleCatalogImageCandidates,
   ]);
-
-  // New catalog/filter states should start from the top of the result list.
-  useEffect(() => {
-    const previousFilterSignature = lastFilterSignatureRef.current;
-    lastFilterSignatureRef.current = filterSignature;
-
-    if (!previousFilterSignature || previousFilterSignature === filterSignature) {
-      return;
-    }
-    if (typeof window === "undefined") return;
-
-    window.requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-    });
-  }, [filterSignature]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -2050,7 +2036,7 @@ const Data: React.FC<DataProps> = ({
       </div>
 
       <AnimatePresence>
-        {selectedImage && <ImageModal src={selectedImage} onClose={handleImageClose} />}
+        {selectedImage && <ImageModal src={selectedImage} productCode={selectedImageCode || undefined} onClose={handleImageClose} />}
       </AnimatePresence>
     </>
   );

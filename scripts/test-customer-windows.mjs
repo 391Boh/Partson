@@ -27,7 +27,7 @@ const bundle = await build({
     const p=new URLSearchParams(location.search);const view=p.get('view')||'cart';
     const close=()=>{window.dialogClosed=true};
     createRoot(document.getElementById('root')).render(view.startsWith('contact')?<Contact onClose={close}/>:<Order onClose={close}/>);` },
-  bundle: true, write: false, platform: 'browser', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, banner: { js: 'var process={env:{}};' },
+  bundle: true, write: false, outfile: 'customer-windows.js', platform: 'browser', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, banner: { js: 'var process={env:{}};' },
   plugins: [{ name: 'offline-windows', setup(b) {
     b.onResolve({ filter: /^(firebase\/(auth|firestore)|\.\.\/\.\.\/firebase|app\/context\/CartContext|app\/lib\/firebase-firestore)$/ }, a => ({ path: a.path, namespace: 'mock' }));
     b.onLoad({ filter: /.*/, namespace: 'mock' }, ({ path }) => ({ resolveDir: process.cwd(), contents:
@@ -45,8 +45,8 @@ const bundle = await build({
   } }],
 });
 const server = http.createServer((req, res) => {
-  if (req.url === '/bundle.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(bundle.outputFiles[0].text); }
-  else if (req.url === '/style.css') { res.setHeader('Content-Type', 'text/css'); res.end(readFileSync('public/styles/dev.css')); }
+  if (req.url === '/bundle.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(bundle.outputFiles.find(file => file.path.endsWith('.js')).text); }
+  else if (req.url === '/style.css') { res.setHeader('Content-Type', 'text/css'); res.end(readFileSync('public/styles/dev.css', 'utf8') + '\n' + (bundle.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? '')); }
   else if (req.url.startsWith('/profile-covers/')) { res.setHeader('Content-Type', 'image/svg+xml'); res.end(readFileSync(`public${req.url}`)); }
   else if (req.url.startsWith('/api/partner-status')) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ isPartner: true, totalSpent: 17030 })); }
   else if (req.url.startsWith('/?')) { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><body><div id="root"></div><script src="/bundle.js"></script></body></html>'); }

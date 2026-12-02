@@ -16,6 +16,6 @@ export const suites = {
   ].map((name) => `scripts/test-${name}.mjs`),
   browser: ["home-auth-layout", "home-scroll-paint", "home-deferred-loading", "home-reveal-stability", "home-search-loading", "footer-loading", "store-embed-loading", "partnership-layout", "auth-window", "profile-appearance", "order-rewards", "customer-windows", "admin-window-drag", "admin-overview", "product-edit-modal", "order-tracking", "deferred-stylesheet", "catalog-rendering", "catalog-price-visibility", "catalog-layout-stability", "catalog-image-paint", "product-card-responsive", "product-card-back-tabs", "recommendation-layout", "directory-hero", "directory-collections", "navigation-progress"]
     .map((name) => `scripts/test-${name}.mjs`),
-  smoke: ["page-navigation", "page-startup-economy", "product-navigation-stability", "catalog-pagination", "catalog-filters", "responsive-layout", "home-mobile-pickers", "home-picker-layout", "page-loading-stability", "directory-pages", "catalog-content-pages"]
+  smoke: ["page-navigation", "scroll-continuity", "page-startup-economy", "product-navigation-stability", "catalog-pagination", "catalog-filters", "responsive-layout", "home-mobile-pickers", "home-picker-layout", "page-loading-stability", "directory-pages", "catalog-content-pages"]
     .map((name) => `scripts/test-${name}.mjs`),
 };

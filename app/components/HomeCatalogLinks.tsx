@@ -1,17 +1,14 @@
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowRight, CarFront, Car, Factory, Layers3, type LucideIcon } from "lucide-react";
 
 import HomeHeading from "./HomeHeading";
 import { buildAutoBrandPath, buildGroupPath, buildManufacturerPathFromLabel } from "app/lib/catalog-links";
 import { CAR_BRANDS, GROUPS, PRODUCERS } from "app/lib/home-popular-links";
 
-// Plain server-rendered links from the homepage into the catalog's main
-// sections: part groups, car brands, the model pages that already draw search
-// impressions, and producers. Without them the homepage HTML linked only to
-// the three directory roots, so its weight never reached the pages people
-// search for ("запчастини форд фокус 2"). Also carries the store's "Автозапчастини
-// для вашого авто" heading and the catalog / delivery actions. Four ruled sections of dot-separated text links;
-// no JS, skipped offscreen via content-visibility.
+// Crawlable server-rendered catalogue links: each group shows a short,
+// open set of its most-used destinations and one "all" link to the full
+// directory. The backdrop is a composition of real catalogue parts.
 
 const POPULAR_MODELS: Array<[path: string, label: string]> = [
   ["/auto/ford/focus-ii", "Ford Focus II"],
@@ -31,56 +28,37 @@ const POPULAR_MODELS: Array<[path: string, label: string]> = [
   ["/auto/skoda/octavia-iii", "Škoda Octavia III"],
 ];
 
-// Beyond the shared homepage lists, so each section fills three lines on
-// desktop. Every page was checked to exist.
-const MORE_CAR_BRANDS: Array<[name: string, label: string]> = [
-  ["FIAT", "Fiat"], ["MAZDA", "Mazda"], ["HONDA", "Honda"], ["DACIA", "Dacia"], ["VOLVO", "Volvo"],
-  ["SEAT", "Seat"], ["SUZUKI", "Suzuki"], ["DAEWOO", "Daewoo"], ["SUBARU", "Subaru"], ["LEXUS", "Lexus"], ["CHERY", "Chery"], ["JEEP", "Jeep"],
-];
-const MORE_PRODUCERS: Array<[name: string, label: string]> = [
-  ["VALEO", "Valeo"], ["NGK", "NGK"], ["MANN-FILTER", "Mann-Filter"], ["GATES", "Gates"], ["CONTITECH", "ContiTech"],
-  ["INA", "INA"], ["LUK", "LuK"], ["MONROE", "Monroe"], ["MAHLE", "Mahle"], ["HELLA", "Hella"], ["BREMBO", "Brembo"], ["DENSO", "Denso"],
-  ["MEYLE", "Meyle"], ["DAYCO", "Dayco"], ["FILTRON", "Filtron"], ["SWAG", "Swag"],
-];
-
-// Real catalog parts in the side gutters (wide screens only).
-const BACKDROP_PARTS: Array<{ code: string; className: string }> = [
-  // Only in the side gutters, and only once they are wide enough (1536px+):
-  // each part is sized to its gutter minus a margin, so it never reaches
-  // the text. Kept faint so it reads as texture, not content.
-  { code: "00-00001414", className: "left-2 top-[120px] rotate-[8deg] opacity-45" }, // радіатор
-  { code: "00-00001350", className: "left-2 bottom-10 -rotate-[6deg] opacity-40" }, // комплект ГРМ
-  { code: "00-00004279", className: "right-2 top-[100px] -rotate-[10deg] opacity-50" }, // гальмівний диск Bosch
-  { code: "00-00003450", className: "right-2 bottom-10 rotate-[14deg] opacity-45" }, // важіль підвіски
-];
-const EMPTY_IMAGE = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
 
 const CARDS: Array<{
   title: string;
   icon: LucideIcon;
   allHref: string;
   allLabel: string;
+  visible: number;
   links: Array<[string, string]>;
 }> = [
   {
     title: "Групи запчастин",
     icon: Layers3,
     allHref: "/groups",
-    allLabel: "Усі групи",
+    allLabel: "Усі групи запчастин",
+    visible: 10,
     links: GROUPS.map((label) => [buildGroupPath(label), label]),
   },
   {
     title: "Запчастини за маркою",
     icon: Car,
     allHref: "/auto",
-    allLabel: "Усі марки",
-    links: [...CAR_BRANDS, ...MORE_CAR_BRANDS].map(([name, label]) => [buildAutoBrandPath(name), label]),
+    allLabel: "Усі марки авто",
+    visible: 11,
+    links: CAR_BRANDS.map(([name, label]) => [buildAutoBrandPath(name), label]),
   },
   {
     title: "Популярні моделі",
     icon: CarFront,
     allHref: "/auto",
-    allLabel: "Підібрати авто",
+    allLabel: "Усі моделі авто",
+    visible: 8,
     links: POPULAR_MODELS,
   },
   {
@@ -88,151 +66,65 @@ const CARDS: Array<{
     icon: Factory,
     allHref: "/manufacturers",
     allLabel: "Усі виробники",
-    links: [...PRODUCERS, ...MORE_PRODUCERS].map(([name, label]) => [buildManufacturerPathFromLabel(name), label]),
+    visible: 12,
+    links: PRODUCERS.map(([name, label]) => [buildManufacturerPathFromLabel(name), label]),
   },
 ];
 
-// Decorative separators for section `index` of the 2×2 grid (gap 64 × 48).
-function SectionRules({ index }: { index: number }) {
+function CatalogLinkList({ links }: { links: Array<[string, string]> }) {
   return (
-    <span aria-hidden="true" className="pointer-events-none">
-      {/* Horizontal: under every section on phones but the last; from md
-          under the top row only, running to the centre line. */}
-      {index < 3 && (
-        <span
-          className={`absolute -bottom-6 h-px ${
-            index === 0
-              ? `inset-x-0 bg-[linear-gradient(90deg,transparent,rgb(8_119_131/28%)_30%,rgb(8_119_131/28%)_70%,transparent)] md:-right-8 md:bg-[linear-gradient(90deg,transparent,rgb(8_119_131/28%)_55%)]`
-              : index === 1
-                ? `inset-x-0 bg-[linear-gradient(90deg,transparent,rgb(8_119_131/28%)_30%,rgb(8_119_131/28%)_70%,transparent)] md:-left-8 md:bg-[linear-gradient(90deg,rgb(8_119_131/28%)_45%,transparent)]`
-                : `inset-x-0 bg-[linear-gradient(90deg,transparent,rgb(8_119_131/28%)_30%,rgb(8_119_131/28%)_70%,transparent)] md:hidden`
-          }`}
-        />
-      )}
-      {/* Vertical, md+: between the columns, fading towards top and bottom. */}
-      {index === 0 && <span className="absolute -bottom-6 -right-8 top-2 hidden w-px bg-[linear-gradient(180deg,transparent,rgb(8_119_131/28%)_70%)] md:block" />}
-      {index === 2 && <span className="absolute -right-8 -top-6 bottom-2 hidden w-px bg-[linear-gradient(180deg,rgb(8_119_131/28%)_30%,transparent)] md:block" />}
-      {/* The crossing: a small teal diamond on the page ground. */}
-      {index === 0 && (
-        <span className="absolute -bottom-6 -right-8 hidden h-2 w-2 translate-x-1/2 translate-y-1/2 rotate-45 rounded-[2px] border border-[#087783]/50 bg-[#eef6f8] shadow-[0_0_0_4px_#eef6f8] md:block" />
-      )}
-      {/* Phones: a diamond in the middle of each rule, echoing the centre. */}
-      {index < 3 && (
-        <span className="absolute -bottom-6 left-1/2 h-1.5 w-1.5 -translate-x-1/2 translate-y-1/2 rotate-45 rounded-[1px] bg-[#087783]/45 shadow-[0_0_0_4px_#eef6f8] md:hidden" />
-      )}
-    </span>
+    <ul className="home-catalog-link-list">
+      {links.map(([href, label]) => (
+        <li key={href}>
+          <Link href={href} prefetch={false}>{label}</Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 export default function HomeCatalogLinks() {
   return (
-    <section
-      aria-labelledby="home-catalog-links-title"
-      className="font-ui relative isolate overflow-hidden py-9 text-[#0f2b3d] [contain-intrinsic-size:auto_820px] [content-visibility:auto] sm:py-12"
-    >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(180deg,#f4f9fa_0%,#eaf3f6_100%)]"
-      >
-        <div className="absolute inset-x-0 top-0 h-px bg-[linear-gradient(90deg,transparent,rgb(8_119_131/30%),transparent)]" />
-        <div className="absolute -right-[10%] -top-[40%] h-[420px] w-[520px] rounded-full bg-[radial-gradient(circle,rgb(45_212_191/14%)_0%,transparent_68%)]" />
-        {BACKDROP_PARTS.map((part) => (
-          // Desktop only: the <source> is the sole real URL, so phones never
-          // download these. White photo grounds vanish under multiply, and
-          // the translucent cards let the parts show through faintly.
-          <picture key={part.code} className={`absolute hidden aspect-square w-[min(150px,calc((100vw-var(--page-shell-max))/2+var(--page-shell-gutter)-36px))] mix-blend-multiply [filter:saturate(.8)] min-[1536px]:block ${part.className}`}>
-            <source media="(min-width: 1536px)" srcSet={`/product-image/${encodeURIComponent(part.code)}`} />
-            <img
-              src={EMPTY_IMAGE}
-              alt=""
-              width={500}
-              height={500}
-              loading="lazy"
-              decoding="async"
-              fetchPriority="low"
-              className="h-full w-full object-contain"
-            />
-          </picture>
-        ))}
+    <section aria-labelledby="home-catalog-links-title" className="home-catalog-hub font-ui">
+      {/* Real catalogue parts, cut out of their product photos, framing the
+          section: one cluster on each side edge and a few small parts along
+          the bottom. Decorative, lazy, low priority. */}
+      <div className="home-catalog-backdrop" aria-hidden="true">
+        <Image className="home-catalog-parts home-catalog-parts--left" src="/images/home/catalog-parts-left-v1.webp" alt="" width={440} height={720} loading="lazy" decoding="async" fetchPriority="low" unoptimized />
+        <Image className="home-catalog-parts home-catalog-parts--right" src="/images/home/catalog-parts-right-v1.webp" alt="" width={440} height={720} loading="lazy" decoding="async" fetchPriority="low" unoptimized />
+        <Image className="home-catalog-parts home-catalog-parts--bottom" src="/images/home/catalog-parts-bottom-v1.webp" alt="" width={1000} height={200} loading="lazy" decoding="async" fetchPriority="low" unoptimized />
       </div>
-
-      <div className="mx-auto w-full max-w-[var(--page-shell-max)] px-[var(--page-shell-gutter)]">
-        {/* Heading and lead on the left, the two actions on the right. */}
-        <header className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end lg:gap-12">
-          <div>
-            <HomeHeading id="home-catalog-links-title">
-              Автозапчастини <span>для вашого авто</span>
-            </HomeHeading>
-            <p className="!mb-0 !mt-4 max-w-[48ch] text-[15px] font-medium leading-[1.65] text-[#2b4f63] sm:!mt-5 sm:text-[16.5px]">
-              Шукайте за авто, групою або виробником — самовивіз у Львові й доставка по Україні.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-            <Link
-              href="/katalog"
-              prefetch={false}
-              className="group/cta inline-flex min-h-11 items-center gap-2.5 rounded-full bg-[#0f2b3d] py-1.5 pl-5 pr-1.5 text-[14px] font-bold text-white shadow-[0_12px_26px_-14px_rgb(15_43_61/70%)] transition-[transform,background-color] duration-200 hover:-translate-y-px hover:bg-[#0b3a4f] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#087783] motion-reduce:transition-none motion-reduce:hover:translate-y-0"
-            >
+      <div className="home-catalog-layout">
+        <header className="home-catalog-intro">
+          <HomeHeading id="home-catalog-links-title">
+            Знайдіть потрібну <span>автозапчастину</span>
+          </HomeHeading>
+          <p className="home-description home-catalog-lead">
+            <strong>Оригінали й аналоги для ремонту та ТО.</strong>{" "}
+            Обирайте деталі за маркою, моделлю або категорією.
+            Сумісність уточнюємо за VIN.
+          </p>
+          <div className="home-catalog-actions">
+            <Link href="/katalog" prefetch={false} className="home-catalog-primary">
               Перейти до каталогу
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[linear-gradient(135deg,#5eead4,#38bdf8)] text-[#062033] transition-transform duration-200 group-hover/cta:translate-x-0.5">
-                <ArrowRight size={16} aria-hidden="true" />
-              </span>
+              <span><ArrowRight size={17} aria-hidden="true" /></span>
             </Link>
-            <Link
-              href="/inform/delivery"
-              prefetch={false}
-              className="inline-flex min-h-11 items-center text-[14px] font-bold text-[#087783] underline decoration-[#087783]/30 decoration-2 underline-offset-[6px] transition-colors hover:decoration-[#087783] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087783]"
-            >
-              Доставка й самовивіз
+            <Link href="/inform/delivery" prefetch={false} className="home-catalog-delivery">
+              Самовивіз у Львові й доставка по Україні
+              <ArrowRight size={14} aria-hidden="true" />
             </Link>
           </div>
         </header>
-
-
-        {/* No boxes: four sections on one ground, 2×2 from md. Light hairlines
-            fade in from the outer edges and meet at a small diamond in the
-            centre; phones get a faded rule between stacked sections. */}
-        <div className="mt-10 grid gap-x-16 gap-y-12 sm:mt-12 md:grid-cols-2">
-          {CARDS.map(({ title, icon: Icon, allHref, allLabel, links }, index) => (
-            <nav key={title} aria-label={title} className="relative min-w-0">
-              <SectionRules index={index} />
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="flex items-center gap-2.5 text-[16px] font-extrabold leading-tight tracking-[-.01em] text-[#0b2233]">
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#087783] text-white shadow-[0_6px_14px_-8px_rgb(8_119_131/80%)]">
-                    <Icon size={16} aria-hidden="true" />
-                  </span>
-                  {title}
-                </h3>
-                <Link
-                  href={allHref}
-                  prefetch={false}
-                  className="group/all -mr-2 inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full px-2 text-[13px] font-bold text-[#087783] hover:bg-[#087783]/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087783]"
-                >
-                  {allLabel}
-                  <ArrowRight size={14} aria-hidden="true" className="transition-transform duration-200 group-hover/all:translate-x-0.5" />
+        <div className="home-catalog-directories">
+          {CARDS.map(({ title, icon: Icon, allHref, allLabel, links, visible }) => (
+            <nav key={title} aria-label={title} className="home-catalog-directory">
+              <div className="home-catalog-directory-heading">
+                <h3><span className="home-catalog-directory-icon"><Icon size={18} strokeWidth={1.9} aria-hidden="true" /></span>{title}</h3>
+                <Link href={allHref} prefetch={false} className="home-catalog-all">
+                  {allLabel}<ArrowRight size={15} aria-hidden="true" />
                 </Link>
               </div>
-              {/* Plain text links in a flowing line, dot-separated; an
-                  underline grows in on hover. Every link carries a leading
-                  dot; the list is pulled left by one dot's width and clipped,
-                  so a dot that lands at the start of a line is hidden and
-                  every line starts flush with the text. */}
-              <div className="-mx-1 mt-3.5 overflow-hidden px-1">
-              <ul className="-ml-6 flex flex-wrap items-center gap-y-0.5 sm:gap-y-1">
-                {links.map(([href, label]) => (
-                  <li key={href} className="flex items-center">
-                    <span aria-hidden="true" className="mx-2.5 h-1 w-1 shrink-0 rounded-full bg-[#087783]/35" />
-                    <Link
-                      href={href}
-                      prefetch={false}
-                      className="inline-flex min-h-8 items-center bg-[linear-gradient(currentColor,currentColor)] bg-[length:0%_1.5px] bg-[position:0_calc(100%-5px)] bg-no-repeat text-[14px] sm:text-[14.5px] font-semibold leading-tight tracking-[-.005em] text-[#1d4257] transition-[color,background-size] duration-300 ease-[cubic-bezier(.16,1,.3,1)] hover:bg-[length:100%_1.5px] hover:text-[#087783] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087783] motion-reduce:transition-none sm:bg-[position:0_calc(100%-4px)]"
-                    >
-                      {label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-              </div>
+              <CatalogLinkList links={links.slice(0, visible)} />
             </nav>
           ))}
         </div>

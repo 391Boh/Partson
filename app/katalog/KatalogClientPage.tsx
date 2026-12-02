@@ -3,6 +3,7 @@
 import { createPortal } from 'react-dom';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { consumeHistoryScroll, preferredScrollBehavior } from 'app/lib/scroll-behavior';
 import type { User } from 'firebase/auth';
 import type { PersistedCarSelection } from 'app/components/Auto';
 import { encodeVehicleSelection, readVehicleSelection } from 'app/lib/vehicle-fitment';
@@ -356,20 +357,11 @@ const Katalog: React.FC<KatalogProps> = ({
     sortOrder,
   ]);
 
-  // Catalog entry, reload and history navigation always begin at the top.
-  // Disable native restoration only while this route is mounted.
+  const firstScrollEntry = useRef(true);
   useLayoutEffect(() => {
-    const previous = window.history.scrollRestoration;
-    window.history.scrollRestoration = 'manual';
-    const resetTop = () => window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    window.addEventListener('pageshow', resetTop);
-    return () => {
-      window.history.scrollRestoration = previous;
-      window.removeEventListener('pageshow', resetTop);
-    };
-  }, []);
-
-  useLayoutEffect(() => {
+    const firstEntry = firstScrollEntry.current;
+    firstScrollEntry.current = false;
+    if (consumeHistoryScroll() || window.location.hash) return;
     let scrollTarget: string | null = null;
     try {
       scrollTarget = window.sessionStorage.getItem('catalogScrollTarget');
@@ -378,13 +370,16 @@ const Katalog: React.FC<KatalogProps> = ({
     if (scrollTarget === 'results') {
       const frame = window.requestAnimationFrame(() => {
         document.getElementById('catalog-results')?.scrollIntoView({
-          behavior: 'smooth',
+          behavior: preferredScrollBehavior(),
           block: 'start',
         });
       });
       return () => window.cancelAnimationFrame(frame);
     }
 
+    // Filter changes have one scroll owner in CatalogResults. Resetting here
+    // as well interrupted its smooth movement with a second jump to the hero.
+    if (!firstEntry) return;
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     const frame = window.requestAnimationFrame(() => {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });

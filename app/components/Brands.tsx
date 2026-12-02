@@ -782,9 +782,8 @@ export default function BrandCarousel({
               <span className="text-blue-600">автозапчастин</span>
             </HomePickerHeading>
             <p className="home-description mt-4 max-w-[46ch] text-[15px] font-medium leading-[1.68] text-slate-700 [text-shadow:0_1px_0_#fff] sm:text-[16px]">
-              У каталозі — <span className="font-semibold text-slate-800">{visibleBrandCount} {pluralizeManufacturers(visibleBrandCount)}</span>.
-              Оберіть бренд, щоб переглянути <span className="font-semibold text-blue-700">оригінальні запчастини й аналоги</span>{" "}
-              для ремонту та техобслуговування автомобіля.
+              <strong>{visibleBrandCount} {pluralizeManufacturers(visibleBrandCount)}</strong> в одному каталозі.
+              Оберіть бренд, щоб переглянути товари, ціни та наявність.
             </p>
 
             {/* Search — collapse-to-button, same pattern as Auto.tsx's

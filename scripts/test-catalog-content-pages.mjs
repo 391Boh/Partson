@@ -34,6 +34,7 @@ try {
           title: document.title,
           h1: [...document.querySelectorAll("h1")].filter(x => x.getClientRects().length).map(x => x.textContent.trim()),
           canonical: document.querySelector('link[rel="canonical"]')?.href,
+          pathname: location.pathname,
           robots: document.querySelector('meta[name="robots"]')?.content,
           scrollWidth: document.documentElement.scrollWidth,
           text: guide.textContent.trim(),
@@ -48,7 +49,7 @@ try {
       assert(data.scrollWidth <= width + 1, `${route} horizontal fit`);
       assert.equal(data.overflow.length, 0, `${route} text fit`);
       assert(Number.parseFloat(data.fontSize) >= 14);
-      assert(data.canonical?.endsWith(route));
+      assert.equal(new URL(data.canonical).pathname, data.pathname, `${route}: canonical follows the resolved directory URL`);
       assert(!data.robots?.includes("noindex"));
       assert(!data.text.includes("VIN"), `${route} relevant selection advice`);
       if (name === "product") {

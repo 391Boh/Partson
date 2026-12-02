@@ -69,6 +69,7 @@ export default function ManufacturerCatalogProducts({
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [flippedCard, setFlippedCard] = useState<string | null>(null);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [selectedImageCode, setSelectedImageCode] = useState<string | null>(null);
   const cartMap = useMemo(() => buildCartMap(cartItems), [cartItems]);
 
   // Batch image state — merges server pre-fetch with client batch results
@@ -256,7 +257,9 @@ export default function ManufacturerCatalogProducts({
 
   const handleImageOpen = useCallback((code: string, article?: string) => {
     const src = buildProductImagePath(code, article);
-    if (src) setSelectedImage(src);
+    if (!src) return;
+    setSelectedImageCode(code);
+    setSelectedImage(src);
   }, []);
 
   if (products.length === 0) return null;
@@ -331,7 +334,7 @@ export default function ManufacturerCatalogProducts({
       </div>
 
       {selectedImage ? (
-        <ImageModal src={selectedImage} onClose={() => setSelectedImage(null)} />
+        <ImageModal src={selectedImage} productCode={selectedImageCode || undefined} onClose={() => setSelectedImage(null)} />
       ) : null}
     </>
   );

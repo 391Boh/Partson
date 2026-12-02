@@ -33,8 +33,8 @@ const text = (element: Element | null | undefined) => {
 };
 
 /**
- * Short desktop screens (globals.css, max-height: 899px) let the product
- * overview scroll away instead of pinning ~350px of it. Once it has, the
+ * From tablet width up (globals.css) the product overview scrolls with the
+ * page instead of pinning ~350px of it. Once it has, the
  * pinned navigation row swaps its breadcrumbs for this strip: photo, name,
  * price and the cart action. The strip only mirrors the overview's own offer
  * panel and presses its cart button, so quantity, partner prices and cart
@@ -52,9 +52,9 @@ export default function ProductNavBuyStrip({ name }: { name: string }) {
     const overview = page?.querySelector<HTMLElement>(".product-identity-sticky");
     if (!strip || !row || !page || !overview) return;
 
-    // Only where the strip is shown at all (globals.css): on phones and tall
-    // screens nothing is measured or written while scrolling.
-    const shortDesktop = window.matchMedia("(min-width: 768px) and (max-height: 899px)");
+    // Only where the strip is shown at all (globals.css): on phones nothing
+    // is measured or written while scrolling.
+    const tabletUp = window.matchMedia("(min-width: 768px)");
     let frame = 0;
     let listening = false;
     const update = () => {
@@ -69,12 +69,12 @@ export default function ProductNavBuyStrip({ name }: { name: string }) {
       if (!frame) frame = window.requestAnimationFrame(update);
     };
     const sync = () => {
-      if (shortDesktop.matches && !listening) {
+      if (tabletUp.matches && !listening) {
         listening = true;
         window.addEventListener("scroll", schedule, { passive: true });
         window.addEventListener("resize", schedule);
         update();
-      } else if (!shortDesktop.matches && listening) {
+      } else if (!tabletUp.matches && listening) {
         listening = false;
         window.removeEventListener("scroll", schedule);
         window.removeEventListener("resize", schedule);
@@ -83,10 +83,10 @@ export default function ProductNavBuyStrip({ name }: { name: string }) {
       }
     };
     sync();
-    shortDesktop.addEventListener("change", sync);
+    tabletUp.addEventListener("change", sync);
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
-      shortDesktop.removeEventListener("change", sync);
+      tabletUp.removeEventListener("change", sync);
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
       row.removeAttribute("data-condensed");

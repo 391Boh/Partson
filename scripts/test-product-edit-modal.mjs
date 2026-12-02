@@ -14,8 +14,8 @@ const result = await build({
   plugins: [{ name: 'offline-auth-router', setup(build) {
     build.onResolve({filter:/^app\/lib\/product-image-upload-client$/},()=>({path:'slow-image-preparation',namespace:'slow-image'}));
     build.onLoad({filter:/.*/,namespace:'slow-image'},()=>({contents:`export * from ${JSON.stringify(process.cwd()+'/app/lib/product-image-upload-client.ts')};import{prepareProductImage as prepare}from ${JSON.stringify(process.cwd()+'/app/lib/product-image-upload-client.ts')};export const prepareProductImage=async(file)=>{await new Promise(r=>setTimeout(r,1800));return prepare(file)};`,loader:'ts',resolveDir:process.cwd()}));
-    build.onResolve({filter:/^(next\/navigation|app\/lib\/get-admin-token)$/}, args => ({path:args.path,namespace:'mock'}));
-    build.onLoad({filter:/.*/,namespace:'mock'}, args => ({contents:args.path==='next/navigation' ? 'export const useRouter = () => ({refresh:()=>{window.refreshCalls=(window.refreshCalls||0)+1}});' : 'export const getAdminIdToken = async () => "offline-token";'}));
+    build.onResolve({filter:/^(next\/navigation|app\/lib\/get-admin-token|app\/components\/Data)$/}, args => ({path:args.path,namespace:'mock'}));
+    build.onLoad({filter:/.*/,namespace:'mock'}, args => ({contents:args.path==='app/components/Data' ? 'export const clearBrowserCatalogCache = () => {};' : args.path==='next/navigation' ? 'export const useRouter = () => ({refresh:()=>{window.refreshCalls=(window.refreshCalls||0)+1},push:()=>{}}); export const usePathname = () => "/";' : 'export const getAdminIdToken = async () => "offline-token";'}));
   }}],
 });
 const bundle = result.outputFiles[0].text;

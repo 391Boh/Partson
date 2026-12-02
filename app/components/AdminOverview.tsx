@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useIsomorphicLayoutEffect } from 'app/lib/use-isomorphic-layout-effect';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -215,6 +216,7 @@ function SalesSection({
   const [selection, setSelection] = useState<OrderAnalysisSelection | null>(null);
   const originRef = useRef<HTMLElement | null>(null);
   const scrollPositionRef = useRef(0);
+  const restoreOverviewRef = useRef(false);
   const openAnalysis = (next: OrderAnalysisSelection, origin: HTMLElement) => {
     originRef.current = origin;
     const scroll = origin.closest<HTMLElement>('.admin-overview-scroll');
@@ -223,15 +225,19 @@ function SalesSection({
     if (scroll) scroll.scrollTop = 0;
   };
   const backToOverview = () => {
+    restoreOverviewRef.current = true;
     setSelection(null);
-    requestAnimationFrame(() => {
-      const origin = originRef.current;
-      const scroll = document.querySelector<HTMLElement>('.admin-overview-scroll');
-      if (scroll) scroll.scrollTop = scrollPositionRef.current;
-      // Sales overview remounts its controls; restore focus by the stable target id.
-      if (origin?.isConnected) origin.focus({ preventScroll: true });
-    });
   };
+  useIsomorphicLayoutEffect(() => {
+    if (selection !== null || !restoreOverviewRef.current) return;
+    restoreOverviewRef.current = false;
+    const origin = originRef.current;
+    const scroll = document.querySelector<HTMLElement>('.admin-overview-scroll');
+    if (scroll) scroll.scrollTop = scrollPositionRef.current;
+    // Focus only after React has removed hidden from the overview.
+    const target = origin?.isConnected ? origin : origin?.id ? document.getElementById(origin.id) : null;
+    target?.focus({ preventScroll: true });
+  }, [selection]);
 
 
   const load = useCallback(async (refresh = false) => {

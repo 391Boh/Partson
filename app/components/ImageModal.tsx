@@ -1,370 +1,510 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Minus, Plus, RotateCcw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react";
 import { createPortal } from "react-dom";
 
+import ProductGalleryThumbnail from "app/components/ProductGalleryThumbnail";
+
 interface ImageModalProps {
+  /** The photo that was clicked. */
   src: string;
+  /** Every photo of the product, in gallery order. Defaults to [src]. */
+  images?: string[];
+  /** Index of `src` within `images`. */
+  startIndex?: number;
+  /** Fetches the product's extra photos when `images` is not given. */
+  productCode?: string;
+  /** Product name for the header and image alt text. */
+  title?: string;
   onClose: () => void;
 }
 
-type TransformState = {
-  scale: number;
-  x: number;
-  y: number;
-};
-
-type Point = {
-  x: number;
-  y: number;
-};
+type TransformState = { scale: number; x: number; y: number };
+type Point = { x: number; y: number };
+type LoadState = "loading" | "loaded" | "failed";
 
 const INITIAL_TRANSFORM: TransformState = { scale: 1, x: 0, y: 0 };
 const MIN_SCALE = 1;
 const MAX_SCALE = 4.5;
+const ZOOM_STEP = 0.5;
 
-const clamp = (value: number, min: number, max: number) =>
-  Math.min(Math.max(value, min), max);
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
 const withRetryToken = (value: string, retryToken: number) => {
   const trimmed = (value || "").trim();
-  if (!trimmed) return "";
-
+  if (!trimmed || trimmed.startsWith("data:")) return trimmed;
   try {
     const url = new URL(trimmed, "http://localhost");
     url.searchParams.set("retry", String(retryToken));
-    return `${url.pathname}${url.search}`;
+    return url.origin === "http://localhost" ? `${url.pathname}${url.search}` : url.toString();
   } catch {
     return trimmed;
   }
 };
 
-export default function ImageModal({ src, onClose }: ImageModalProps) {
+const uniquePhotos = (list: string[]) => {
+  const seen = new Set<string>();
+  return list.filter((value) => {
+    const key = (value || "").trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
+/**
+ * Product photo viewer: every photo of the product on one light stage, with
+ * arrows, swipe, keyboard (← → + − Esc) and a thumbnail strip to move between
+ * them, plus wheel / double-click / pinch zoom with drag-to-pan.
+ */
+export default function ImageModal({
+  src,
+  images,
+  startIndex = 0,
+  productCode,
+  title,
+  onClose,
+}: ImageModalProps) {
+  const [extraPhotos, setExtraPhotos] = useState<string[]>([]);
+  const photos = useMemo(
+    () => uniquePhotos(images && images.length ? images : [src, ...extraPhotos]),
+    [extraPhotos, images, src]
+  );
+  const [index, setIndex] = useState(() =>
+    images && images.length ? clamp(startIndex, 0, images.length - 1) : 0
+  );
+  const [direction, setDirection] = useState<1 | -1>(1);
   const [transform, setTransform] = useState<TransformState>(INITIAL_TRANSFORM);
   const [isDragging, setIsDragging] = useState(false);
-  const [displaySrc, setDisplaySrc] = useState(src);
-  const [loadState, setLoadState] = useState<"loading" | "loaded" | "failed">(
-    "loading"
-  );
-  const [retryAttempted, setRetryAttempted] = useState(false);
+  const [loadStates, setLoadStates] = useState<Record<string, LoadState>>({});
+  const [retried, setRetried] = useState<Record<string, string>>({});
+
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const dragStateRef = useRef<{
-    pointerId: number;
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const thumbsRef = useRef<HTMLDivElement | null>(null);
+  const pointersRef = useRef(new Map<number, Point>());
+  const gestureRef = useRef<{
+    mode: "pan" | "pinch" | "swipe";
     startX: number;
     startY: number;
     originX: number;
     originY: number;
+    startDistance: number;
+    startScale: number;
   } | null>(null);
 
-  const clampOffset = useCallback((offset: Point, nextScale: number) => {
-    if (nextScale <= 1) return { x: 0, y: 0 };
+  const count = photos.length;
+  const current = photos[clamp(index, 0, Math.max(0, count - 1))] || src;
+  const displaySrc = retried[current] || current;
+  const loadState = loadStates[displaySrc] || "loading";
 
+  // Catalogue cards only know the main photo: the product's extra photos are
+  // fetched once here, so the viewer can still show all of them.
+  useEffect(() => {
+    if ((images && images.length) || !productCode) return;
+    const controller = new AbortController();
+    void fetch(`/api/product-gallery?code=${encodeURIComponent(productCode)}`, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : { images: [] }))
+      .then((payload: { images?: Array<{ url?: string }> }) => {
+        const urls = (payload.images || []).map((image) => image?.url || "").filter(Boolean);
+        if (urls.length) setExtraPhotos(urls);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [images, productCode]);
+
+  const clampOffset = useCallback((offset: Point, scale: number) => {
+    if (scale <= 1) return { x: 0, y: 0 };
     const stage = stageRef.current;
     if (!stage) return offset;
-
     const rect = stage.getBoundingClientRect();
-    const maxX = Math.max(0, ((rect.width * nextScale) - rect.width) / 2);
-    const maxY = Math.max(0, ((rect.height * nextScale) - rect.height) / 2);
-
-    return {
-      x: clamp(offset.x, -maxX, maxX),
-      y: clamp(offset.y, -maxY, maxY),
-    };
+    const maxX = Math.max(0, (rect.width * scale - rect.width) / 2);
+    const maxY = Math.max(0, (rect.height * scale - rect.height) / 2);
+    return { x: clamp(offset.x, -maxX, maxX), y: clamp(offset.y, -maxY, maxY) };
   }, []);
 
   const resetTransform = useCallback(() => {
-    dragStateRef.current = null;
+    gestureRef.current = null;
     setIsDragging(false);
     setTransform(INITIAL_TRANSFORM);
   }, []);
 
   const applyScale = useCallback(
-    (nextScaleValue: number, focalPoint?: Point) => {
-      setTransform((current) => {
-        const nextScale = clamp(nextScaleValue, MIN_SCALE, MAX_SCALE);
-        if (nextScale === MIN_SCALE) {
-          return INITIAL_TRANSFORM;
+    (nextValue: number, focal?: Point) => {
+      setTransform((state) => {
+        const scale = clamp(nextValue, MIN_SCALE, MAX_SCALE);
+        if (scale === MIN_SCALE) return INITIAL_TRANSFORM;
+        if (!focal || state.scale === scale) {
+          return { scale, ...clampOffset({ x: state.x, y: state.y }, scale) };
         }
-
-        if (!focalPoint || current.scale === nextScale) {
-          const bounded = clampOffset({ x: current.x, y: current.y }, nextScale);
-          return { scale: nextScale, x: bounded.x, y: bounded.y };
-        }
-
-        const nextOffset = {
-          x: focalPoint.x - ((focalPoint.x - current.x) * nextScale) / current.scale,
-          y: focalPoint.y - ((focalPoint.y - current.y) * nextScale) / current.scale,
+        const offset = {
+          x: focal.x - ((focal.x - state.x) * scale) / state.scale,
+          y: focal.y - ((focal.y - state.y) * scale) / state.scale,
         };
-        const bounded = clampOffset(nextOffset, nextScale);
-        return { scale: nextScale, x: bounded.x, y: bounded.y };
+        return { scale, ...clampOffset(offset, scale) };
       });
     },
     [clampOffset]
   );
 
-  const stepZoomIn = useCallback(() => {
-    setTransform((current) => {
-      const nextScale = clamp(current.scale + 0.35, MIN_SCALE, MAX_SCALE);
-      const bounded = clampOffset({ x: current.x, y: current.y }, nextScale);
-      return { scale: nextScale, x: bounded.x, y: bounded.y };
-    });
-  }, [clampOffset]);
-
-  const stepZoomOut = useCallback(() => {
-    setTransform((current) => {
-      const nextScale = clamp(current.scale - 0.35, MIN_SCALE, MAX_SCALE);
-      if (nextScale === MIN_SCALE) return INITIAL_TRANSFORM;
-      const bounded = clampOffset({ x: current.x, y: current.y }, nextScale);
-      return { scale: nextScale, x: bounded.x, y: bounded.y };
-    });
-  }, [clampOffset]);
-
-  const getFocalPoint = useCallback((clientX: number, clientY: number) => {
+  const focalPoint = useCallback((clientX: number, clientY: number) => {
     const stage = stageRef.current;
     if (!stage) return undefined;
     const rect = stage.getBoundingClientRect();
-    return {
-      x: clientX - rect.left - rect.width / 2,
-      y: clientY - rect.top - rect.height / 2,
-    };
+    return { x: clientX - rect.left - rect.width / 2, y: clientY - rect.top - rect.height / 2 };
   }, []);
+
+  const go = useCallback(
+    (step: 1 | -1) => {
+      if (count < 2) return;
+      setDirection(step);
+      setIndex((value) => (value + step + count) % count);
+      resetTransform();
+    },
+    [count, resetTransform]
+  );
+
+  const select = useCallback(
+    (next: number) => {
+      if (next === index) return;
+      setDirection(next > index ? 1 : -1);
+      setIndex(next);
+      resetTransform();
+    },
+    [index, resetTransform]
+  );
+
+  // Keep the active thumbnail in view.
+  useEffect(() => {
+    const active = thumbsRef.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    active?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [index]);
+
+  // Warm the neighbours so arrows and swipes switch without a wait.
+  useEffect(() => {
+    if (count < 2) return;
+    [photos[(index + 1) % count], photos[(index - 1 + count) % count]].forEach((url) => {
+      if (!url || url.startsWith("data:")) return;
+      const image = new window.Image();
+      image.decoding = "async";
+      image.src = url;
+    });
+  }, [count, index, photos]);
 
   const handleWheel = useCallback(
     (event: React.WheelEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      const focalPoint = getFocalPoint(event.clientX, event.clientY);
-      const delta = event.deltaY < 0 ? 0.28 : -0.24;
-      applyScale(transform.scale + delta, focalPoint);
+      const delta = event.deltaY < 0 ? 0.3 : -0.26;
+      applyScale(transform.scale + delta, focalPoint(event.clientX, event.clientY));
     },
-    [applyScale, getFocalPoint, transform.scale]
+    [applyScale, focalPoint, transform.scale]
   );
 
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      if (transform.scale <= 1) return;
-
-      dragStateRef.current = {
-        pointerId: event.pointerId,
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const points = [...pointersRef.current.values()];
+      if (points.length === 2) {
+        gestureRef.current = {
+          mode: "pinch",
+          startX: 0,
+          startY: 0,
+          originX: transform.x,
+          originY: transform.y,
+          startDistance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) || 1,
+          startScale: transform.scale,
+        };
+        return;
+      }
+      gestureRef.current = {
+        mode: transform.scale > 1 ? "pan" : "swipe",
         startX: event.clientX,
         startY: event.clientY,
         originX: transform.x,
         originY: transform.y,
+        startDistance: 0,
+        startScale: transform.scale,
       };
-      setIsDragging(true);
-      event.currentTarget.setPointerCapture(event.pointerId);
+      if (transform.scale > 1) setIsDragging(true);
     },
     [transform.scale, transform.x, transform.y]
   );
 
   const handlePointerMove = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      const dragState = dragStateRef.current;
-      if (!dragState || dragState.pointerId !== event.pointerId) return;
-
-      const nextOffset = {
-        x: dragState.originX + (event.clientX - dragState.startX),
-        y: dragState.originY + (event.clientY - dragState.startY),
-      };
-      const bounded = clampOffset(nextOffset, transform.scale);
-      setTransform((current) => ({ ...current, x: bounded.x, y: bounded.y }));
+      if (!pointersRef.current.has(event.pointerId)) return;
+      pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const gesture = gestureRef.current;
+      if (!gesture) return;
+      if (gesture.mode === "pinch") {
+        const points = [...pointersRef.current.values()];
+        if (points.length < 2) return;
+        const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+        const middle = focalPoint((points[0].x + points[1].x) / 2, (points[0].y + points[1].y) / 2);
+        applyScale(gesture.startScale * (distance / gesture.startDistance), middle);
+        return;
+      }
+      if (gesture.mode === "pan") {
+        const offset = {
+          x: gesture.originX + (event.clientX - gesture.startX),
+          y: gesture.originY + (event.clientY - gesture.startY),
+        };
+        setTransform((state) => ({ ...state, ...clampOffset(offset, state.scale) }));
+      }
     },
-    [clampOffset, transform.scale]
+    [applyScale, clampOffset, focalPoint]
   );
 
-  const handlePointerEnd = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    const dragState = dragStateRef.current;
-    if (dragState?.pointerId !== event.pointerId) return;
-
-    dragStateRef.current = null;
-    setIsDragging(false);
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  }, []);
+  const handlePointerEnd = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const gesture = gestureRef.current;
+      pointersRef.current.delete(event.pointerId);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      if (gesture?.mode === "swipe" && event.type === "pointerup") {
+        const dx = event.clientX - gesture.startX;
+        const dy = event.clientY - gesture.startY;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) go(dx < 0 ? 1 : -1);
+      }
+      if (pointersRef.current.size === 0) {
+        gestureRef.current = null;
+        setIsDragging(false);
+      } else if (gesture?.mode === "pinch") {
+        // One finger left after a pinch: continue as a pan from here.
+        const [rest] = [...pointersRef.current.values()];
+        gestureRef.current = {
+          mode: "pan",
+          startX: rest.x,
+          startY: rest.y,
+          originX: transform.x,
+          originY: transform.y,
+          startDistance: 0,
+          startScale: transform.scale,
+        };
+      }
+    },
+    [go, transform.scale, transform.x, transform.y]
+  );
 
   const handleDoubleClick = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
-      const focalPoint = getFocalPoint(event.clientX, event.clientY);
       if (transform.scale > 1.05) {
         resetTransform();
         return;
       }
-
-      applyScale(2.2, focalPoint);
+      applyScale(2.4, focalPoint(event.clientX, event.clientY));
     },
-    [applyScale, getFocalPoint, resetTransform, transform.scale]
+    [applyScale, focalPoint, resetTransform, transform.scale]
   );
 
+  // Wheel zoom needs a non-passive listener to keep the page from scrolling.
   useEffect(() => {
-    resetTransform();
-  }, [resetTransform, src]);
+    const stage = stageRef.current;
+    if (!stage) return;
+    const block = (event: WheelEvent) => event.preventDefault();
+    stage.addEventListener("wheel", block, { passive: false });
+    return () => stage.removeEventListener("wheel", block);
+  }, []);
 
-  useEffect(() => {
-    setDisplaySrc(src);
-    setLoadState("loading");
-    setRetryAttempted(false);
-  }, [src]);
-
+  // Keyboard: Esc, arrows, zoom keys; Tab stays inside the dialog.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        go(1);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        go(-1);
+      } else if (event.key === "+" || event.key === "=") {
+        applyScale(transform.scale + ZOOM_STEP);
+      } else if (event.key === "-") {
+        applyScale(transform.scale - ZOOM_STEP);
+      } else if (event.key === "Tab" && panelRef.current) {
+        const focusable = [...panelRef.current.querySelectorAll<HTMLElement>("button:not([disabled])")];
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     };
-
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [applyScale, go, onClose, transform.scale]);
 
+  // Lock page scroll; move focus in, and back to the opener on close.
   useEffect(() => {
-    if (typeof document === "undefined") return;
-
     const { body } = document;
     const previousOverflow = body.style.overflow;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     body.classList.add("catalog-image-modal-open");
     body.style.overflow = "hidden";
-
+    closeRef.current?.focus({ preventScroll: true });
     return () => {
       body.classList.remove("catalog-image-modal-open");
       body.style.overflow = previousOverflow;
+      opener?.focus({ preventScroll: true });
     };
   }, []);
 
+  const markLoaded = (url: string) => setLoadStates((states) => ({ ...states, [url]: "loaded" }));
+  const handleError = () => {
+    if (!retried[current]) {
+      const retry = withRetryToken(current, 1);
+      if (retry && retry !== current) {
+        setRetried((map) => ({ ...map, [current]: retry }));
+        return;
+      }
+    }
+    setLoadStates((states) => ({ ...states, [displaySrc]: "failed" }));
+  };
+
+  const zoomPercent = Math.round(transform.scale * 100);
+  const label = title ? `Фото товару: ${title}` : "Фото товару";
+
   const modalNode = (
     <motion.div
-      className="fixed inset-0 z-[1600] flex items-center justify-center bg-black/72 p-3 backdrop-blur-md sm:p-5"
+      className="image-viewer"
       onClick={onClose}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
     >
       <motion.div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Фото товару"
-        className="relative flex h-[min(88dvh,980px)] w-full max-w-6xl flex-col overflow-hidden rounded-[16px] border border-white/10 bg-[image:linear-gradient(180deg,rgba(2,6,23,0.98)_0%,rgba(15,23,42,0.98)_100%)] shadow-[0_36px_90px_rgba(2,6,23,0.58)]"
+        aria-label={label}
+        className="image-viewer-panel"
         onClick={(event) => event.stopPropagation()}
-        initial={{ scale: 0.94, y: 28, opacity: 0 }}
+        initial={{ scale: 0.96, y: 18, opacity: 0 }}
         animate={{ scale: 1, y: 0, opacity: 1 }}
-        exit={{ scale: 0.96, y: 20, opacity: 0 }}
-        transition={{ type: "spring", damping: 22, stiffness: 220 }}
+        transition={{ type: "spring", damping: 26, stiffness: 260 }}
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 px-3 py-3 text-white sm:px-4">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold tracking-[-0.02em] text-white/92">
-              Фото товару
-            </p>
-            <p className="text-[11px] text-white/55">
-              Збільшуйте кнопками або подвійним дотиком
-            </p>
+        <header className="image-viewer-bar">
+          <div className="image-viewer-heading">
+            {count > 1 ? (
+              <span className="image-viewer-counter" aria-live="polite">
+                {index + 1} <span aria-hidden="true">/</span>
+                <span className="sr-only"> з </span> {count}
+              </span>
+            ) : null}
+            <p className="image-viewer-title">{title || "Фото товару"}</p>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={stepZoomOut}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/12 bg-white/8 text-white/84 transition hover:border-white/24 hover:bg-white/14"
-              title="Зменшити"
-              aria-label="Зменшити фото"
-            >
-              <Minus size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={resetTransform}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/12 bg-white/8 text-white/84 transition hover:border-white/24 hover:bg-white/14"
-              title="Скинути"
-              aria-label="Скинути масштаб"
-            >
-              <RotateCcw size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={stepZoomIn}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/12 bg-white/8 text-white/84 transition hover:border-white/24 hover:bg-white/14"
-              title="Збільшити"
-              aria-label="Збільшити фото"
-            >
-              <Plus size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/12 bg-white/8 text-white/84 transition hover:border-white/24 hover:bg-white/14"
-              title="Закрити"
-              aria-label="Закрити фото"
-            >
-              <X size={16} />
+          <div className="image-viewer-tools">
+            <div className="image-viewer-zoom" role="group" aria-label="Масштаб">
+              <button type="button" onClick={() => applyScale(transform.scale - ZOOM_STEP)} disabled={transform.scale <= MIN_SCALE} aria-label="Зменшити фото" title="Зменшити (−)">
+                <Minus size={16} aria-hidden="true" />
+              </button>
+              <button type="button" className="image-viewer-zoom-value" onClick={resetTransform} disabled={transform.scale <= MIN_SCALE} aria-label="Скинути масштаб" title="Скинути масштаб">
+                {zoomPercent}%
+              </button>
+              <button type="button" onClick={() => applyScale(transform.scale + ZOOM_STEP)} disabled={transform.scale >= MAX_SCALE} aria-label="Збільшити фото" title="Збільшити (+)">
+                <Plus size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <button ref={closeRef} type="button" className="image-viewer-close" onClick={onClose} aria-label="Закрити перегляд фото" title="Закрити (Esc)">
+              <X size={18} aria-hidden="true" />
             </button>
           </div>
-        </div>
+        </header>
 
         <div
           ref={stageRef}
-          className="relative min-h-0 flex-1 overflow-hidden bg-[radial-gradient(circle_at_center,rgba(30,41,59,0.88)_0%,rgba(2,6,23,0.98)_78%)]"
+          className="image-viewer-stage"
+          data-zoomed={transform.scale > 1 ? "" : undefined}
+          data-dragging={isDragging ? "" : undefined}
           onWheel={handleWheel}
           onDoubleClick={handleDoubleClick}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerEnd}
           onPointerCancel={handlePointerEnd}
-          style={{
-            touchAction: transform.scale > 1 ? "none" : "manipulation",
-            cursor:
-              transform.scale > 1 ? (isDragging ? "grabbing" : "grab") : "zoom-in",
-          }}
         >
           {loadState !== "loaded" ? (
-            <div className="absolute inset-0 z-[1] flex items-center justify-center bg-[radial-gradient(circle_at_center,rgba(30,41,59,0.88)_0%,rgba(2,6,23,0.98)_78%)]">
+            <div className="image-viewer-status" aria-live="polite">
               {loadState === "failed" ? (
-                <div className="flex flex-col items-center gap-2 text-center text-white/78">
-                  <span className="text-sm font-semibold">Фото не вдалося завантажити</span>
-                  <span className="text-xs text-white/55">
-                    Спробуйте відкрити товар ще раз трохи пізніше
-                  </span>
-                </div>
+                <>
+                  <strong>Фото не вдалося завантажити</strong>
+                  <span>Спробуйте відкрити його ще раз трохи пізніше</span>
+                </>
               ) : (
-                <div className="h-10 w-10 animate-pulse rounded-full border border-white/18 bg-white/10" />
+                <span className="image-viewer-spinner" aria-label="Завантаження фото" />
               )}
             </div>
           ) : null}
 
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
+            key={displaySrc}
             src={displaySrc}
-            alt="Збільшене зображення товару"
+            alt={title ? `${title} — фото ${index + 1}` : `Фото товару ${index + 1}`}
             draggable={false}
-            onLoad={() => setLoadState("loaded")}
-            onError={() => {
-              if (!retryAttempted) {
-                const retrySrc = withRetryToken(displaySrc, 1);
-                if (retrySrc && retrySrc !== displaySrc) {
-                  setRetryAttempted(true);
-                  setLoadState("loading");
-                  setDisplaySrc(retrySrc);
-                  return;
-                }
-              }
-
-              setLoadState("failed");
-            }}
-            className="h-full w-full select-none object-contain"
+            onLoad={() => markLoaded(displaySrc)}
+            onError={handleError}
+            className="image-viewer-image"
+            data-direction={direction > 0 ? "next" : "prev"}
+            data-loaded={loadState === "loaded" ? "" : undefined}
             style={{
               transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
-              transformOrigin: "center center",
-              transition: isDragging ? "none" : "transform 180ms ease-out",
-              opacity: loadState === "loaded" ? 1 : 0,
+              transition: isDragging ? "none" : undefined,
             }}
           />
 
-          <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-white/12 bg-black/28 px-3 py-1 text-[11px] font-medium text-white/78 backdrop-blur-md">
-            Масштаб: {transform.scale.toFixed(1)}x
-          </div>
+          {count > 1 ? (
+            <>
+              <button type="button" className="image-viewer-arrow" data-side="prev" onClick={(event) => { event.stopPropagation(); go(-1); }} onPointerDown={(event) => event.stopPropagation()} aria-label="Попереднє фото" title="Попереднє (←)">
+                <ChevronLeft size={22} aria-hidden="true" />
+              </button>
+              <button type="button" className="image-viewer-arrow" data-side="next" onClick={(event) => { event.stopPropagation(); go(1); }} onPointerDown={(event) => event.stopPropagation()} aria-label="Наступне фото" title="Наступне (→)">
+                <ChevronRight size={22} aria-hidden="true" />
+              </button>
+            </>
+          ) : null}
+
+          <p className="image-viewer-hint" aria-hidden="true">
+            {transform.scale > 1 ? "Перетягуйте, щоб роздивитися" : "Подвійний клік — збільшити"}
+          </p>
         </div>
+
+        {count > 1 ? (
+          <div ref={thumbsRef} className="image-viewer-thumbs" role="group" aria-label="Усі фото товару">
+            {photos.map((photo, photoIndex) => (
+              <button
+                key={photo}
+                type="button"
+                className="image-viewer-thumb"
+                aria-current={photoIndex === index ? "true" : undefined}
+                aria-label={`Фото ${photoIndex + 1} з ${count}`}
+                onClick={() => select(photoIndex)}
+              >
+                {photo.startsWith("data:") ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={photo} alt="" className="product-gallery-thumbnail-image" />
+                ) : (
+                  <ProductGalleryThumbnail src={photo} alt="" />
+                )}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </motion.div>
     </motion.div>
   );
 
   if (typeof document === "undefined") return null;
-
   return createPortal(modalNode, document.body);
 }

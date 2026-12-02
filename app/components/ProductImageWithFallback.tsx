@@ -19,6 +19,7 @@ import {
 } from "app/lib/product-image-client";
 import {
   PRODUCT_GALLERY_SELECTION_EVENT,
+  readProductGalleryPhotos,
   type ProductGallerySelectionDetail,
 } from "app/lib/product-gallery-events";
 
@@ -368,6 +369,18 @@ export default function ProductImageWithFallback({
   const showSkeleton = !showPlaceholder && !isLoaded && !showCachedPreview && !preferImmediateDecode;
   const canOpen = zoomEnabled && isLoaded;
 
+  // On the product page the viewer pages through the gallery's photos,
+  // starting at the one on screen; elsewhere it fetches the extras itself.
+  const viewerGallery = useMemo(() => {
+    if (!lightboxOpen || !syncWithProductGallery || !normalizedProductCode) return {};
+    const photos = readProductGalleryPhotos(normalizedProductCode);
+    if (photos.length < 2) return {};
+    const shown = selectedGallerySrc ? photos.indexOf(selectedGallerySrc) : 0;
+    const list = [...photos];
+    if (shown <= 0 && requestSrc) list[0] = requestSrc;
+    return { images: list, startIndex: Math.max(0, shown) };
+  }, [lightboxOpen, normalizedProductCode, requestSrc, selectedGallerySrc, syncWithProductGallery]);
+
   const openLightbox = useCallback(() => {
     if (!canOpen) return;
     setLightboxOpen(true);
@@ -488,7 +501,13 @@ export default function ProductImageWithFallback({
       </div>
 
       {lightboxOpen && canOpen ? (
-        <ImageModal src={requestSrc} onClose={() => setLightboxOpen(false)} />
+        <ImageModal
+          src={requestSrc}
+          {...viewerGallery}
+          productCode={viewerGallery.images ? undefined : normalizedProductCode || undefined}
+          title={alt}
+          onClose={() => setLightboxOpen(false)}
+        />
       ) : null}
     </>
   );

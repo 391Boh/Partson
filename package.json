@@ -102,13 +102,13 @@
     },
     "@grpc/grpc-js": "^1.14.5",
     "@sentry/bundler-plugins": {
-      "glob": "^14.0.2"
+      "glob": "^14.0.6"
     },
     "rimraf": {
-      "glob": "^14.0.2"
+      "glob": "^14.0.6"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "^11.0.1"
+      "minimatch": "^11.0.8"
     }
   },
   "browserslist": [

@@ -6,6 +6,7 @@ import { ArrowUpRight, Clock3, Mail, MapPin, Phone } from "lucide-react";
 import SmartLink from "app/components/SmartLink";
 import AnalyticsConsentSettingsButton from "app/components/AnalyticsConsentSettingsButton";
 import { observeViewportEntrance } from "app/lib/viewport-entrance";
+import { preferredScrollBehavior } from "app/lib/scroll-behavior";
 import { SELLER_NAME, SELLER_TAX_ID } from "app/lib/seo-metadata";
 import { SiFacebook, SiTelegram, SiViber } from "./FooterSocialIcons";
 import { FACEBOOK_PAGE_URL } from "app/lib/social-links";
@@ -75,7 +76,7 @@ export default function Footer() {
   const handleBrandClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (window.location.pathname !== "/" || window.scrollY <= 0) return;
     event.preventDefault();
-    window.scrollTo({ top: 0, behavior: "auto" });
+    window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
   };
 
   return (

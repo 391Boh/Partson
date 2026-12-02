@@ -198,6 +198,8 @@ function useCatalogData(params: {
   const [euroRateReady, setEuroRateReady] = useState(initialEuroRate != null);
   const [flippedCard, setFlippedCard] = useState<string | null>(null);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  // The opened photo's product, so the viewer can show its extra photos too.
+  const [selectedImageCode, setSelectedImageCode] = useState<string | null>(null);
 
   const [page, setPage] = useState(1);
   const [directMode, setDirectMode] = useState(false);
@@ -2999,6 +3001,7 @@ function useCatalogData(params: {
   const handleImageOpen = useCallback(async (code: string, article?: string) => {
     const src = await fetchImageBase64(code, article);
     if (!src) return;
+    setSelectedImageCode(code);
     setSelectedImage(src);
   }, []);
 
@@ -3353,6 +3356,7 @@ function useCatalogData(params: {
     euroRate,
     flippedCard,
     selectedImage,
+    selectedImageCode,
     loading,
     hasMore,
     error,
