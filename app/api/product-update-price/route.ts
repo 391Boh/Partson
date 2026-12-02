@@ -6,6 +6,7 @@ import { checkRateLimit, setRateLimitHeaders } from "app/api/_lib/rateLimit";
 import { isNonEmptyString, readJsonObject } from "app/api/_lib/requestValidation";
 import { verifyAdminRequest } from "app/api/_lib/admin-auth";
 import { recordCatalogChange } from "app/lib/catalog-change-log";
+import { recordPriceHistory } from "app/lib/pricing-store";
 import { clearCatalogPageRouteCache } from "app/lib/catalog-page-route-cache";
 import { invalidateFullCatalogSnapshot } from "app/lib/catalog-server";
 import { setProductPromoPriceOverride } from "app/lib/product-promo-overrides";
@@ -201,6 +202,23 @@ export async function POST(request: NextRequest) {
       confirmedPromoPriceEuro !== undefined ? (confirmedPromoPriceEuro > 0 ? `акція ${eur(confirmedPromoPriceEuro)}` : "акцію знято") : "",
     ].filter(Boolean).join(" · ") || undefined,
   });
+
+  // 1C returns the previous values next to the written ones (price_result).
+  const written = parsed.price_result;
+  if (written && typeof written.ЦінаПрод === "number" && typeof written.ПопЦінаПрод === "number") {
+    void recordPriceHistory([{
+      code,
+      article: typeof written.Артикул === "string" ? written.Артикул : article || code,
+      price: written.ЦінаПрод,
+      purchase: Number(written.ЦінаЗакуп) || 0,
+      promo: Number(written.Акція) || 0,
+      previousPrice: Number(written.ПопЦінаПрод) || 0,
+      previousPurchase: Number(written.ПопЦінаЗакуп) || 0,
+      previousPromo: Number(written.ПопАкція) || 0,
+      source: "Сайт",
+      user: adminEmail,
+    }]);
+  }
 
   const hasUpdatedPrice =
     (typeof priceEuro === "number" && Number.isFinite(priceEuro) && priceEuro > 0) ||

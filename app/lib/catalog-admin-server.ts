@@ -299,11 +299,7 @@ export const markCatalogProductsDeleted = async (codes: string[], mark: boolean)
 // ОбщегоНазначения). Reports scan sales/stock registers, so they get a
 // longer timeout than the catalog edits.
 export const PRICING_ONEC_ACTIONS = [
-  "ПравилаНацінки",
-  "ЗаписатиПравилоНацінки",
-  "ВидалитиПравилоНацінки",
   "РозрахуватиЦіни",
-  "ІсторіяЦін",
   "АналітикаПродажів",
   "Неліквід",
   "ЯкістьКаталогу",

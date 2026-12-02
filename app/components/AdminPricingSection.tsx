@@ -829,10 +829,10 @@ function HistoryView() {
           </ul>
           {data.items.length === 0 && (
             <p className="analytics-note">
-              {applied ? 'Для цього товару змін ціни ще не записано.' : 'За 30 днів змін ціни не записано.'} Історія ведеться з моменту оновлення 1С.
+              {applied ? 'Для цього товару змін ціни ще не записано.' : 'За 30 днів змін ціни не записано.'} Історія ведеться з 2 грудня 2026.
             </p>
           )}
-          <p className="analytics-note"><ExternalLink size={12} className="inline" aria-hidden="true" /> Кожна зміна ціни — з сайту, з 1С чи правилами націнки — записується автоматично.</p>
+          <p className="analytics-note"><ExternalLink size={12} className="inline" aria-hidden="true" /> Записуються зміни ціни з сайту (редактор товару) і перерахунки за правилами. Ручні зміни в програмі 1С сюди не потрапляють.</p>
         </>
       )}
     </div>

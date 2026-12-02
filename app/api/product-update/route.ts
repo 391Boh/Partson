@@ -15,6 +15,7 @@ import { setProductEditOverride } from "app/lib/product-edit-overrides";
 import { buildProductPath } from "app/lib/product-url";
 import { verifyAdminRequest } from "app/api/_lib/admin-auth";
 import { recordCatalogChange } from "app/lib/catalog-change-log";
+import { recordPriceHistory } from "app/lib/pricing-store";
 import { clearProductImageCacheForProduct, seedProductImageBase64Cache } from "app/lib/product-image";
 import { clearRouteImageCacheForProduct } from "app/lib/product-image-route-cache";
 import { clearCatalogPageRouteCache } from "app/lib/catalog-page-route-cache";
@@ -547,6 +548,22 @@ export async function POST(request: NextRequest) {
       confirmedQuantity !== undefined ? `залишок ${confirmedQuantity}` : "",
       image.fileName ? "фото" : "",
     ].filter(Boolean);
+    // 1C returns the previous values next to the written ones (price_result).
+    const written = parsed.price_result;
+    if (priceOk && written && typeof written.ЦінаПрод === "number" && typeof written.ПопЦінаПрод === "number") {
+      void recordPriceHistory([{
+        code,
+        article: typeof written.Артикул === "string" ? written.Артикул : article || code,
+        price: written.ЦінаПрод,
+        purchase: Number(written.ЦінаЗакуп) || 0,
+        promo: Number(written.Акція) || 0,
+        previousPrice: Number(written.ПопЦінаПрод) || 0,
+        previousPurchase: Number(written.ПопЦінаЗакуп) || 0,
+        previousPromo: Number(written.ПопАкція) || 0,
+        source: "Сайт",
+        user: adminEmail,
+      }]);
+    }
     void recordCatalogChange({
       action: "product.update",
       actor: adminEmail,
