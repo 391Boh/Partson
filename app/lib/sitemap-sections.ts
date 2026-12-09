@@ -521,7 +521,7 @@ const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
 
 const getAutoSitemapEntriesCached = unstable_cache(
   buildAutoSitemapEntries,
-  ["auto-sitemap-v2-verified"],
+  ["auto-sitemap-v3-empty-models"],
   {
     revalidate: SITEMAP_REVALIDATE_SECONDS,
     tags: ["auto-sitemap"],

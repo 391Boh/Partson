@@ -90,6 +90,12 @@ type GroupPageData = {
     }>;
   }>;
   topProducers: Array<{ label: string; slug: string }>;
+  /**
+   * Set when the slug names a lower tier (Група/Підгрупа) of the 3-level
+   * tree: that page lives at /groups/<section>/<item>, so the flat URL
+   * redirects there instead of rendering a second indexable copy.
+   */
+  redirectPath?: string;
 };
 
 const parsePositiveInt = (value: string | undefined, fallbackValue: number) => {
@@ -103,6 +109,36 @@ const normalizeValue = (value: string | null | undefined) =>
 
 const formatCount = (value: number) =>
   Number.isFinite(value) && value > 0 ? value.toLocaleString("uk-UA") : "0";
+
+const sameLabel = (left: string, right: string) =>
+  normalizeValue(left).localeCompare(normalizeValue(right), "uk", { sensitivity: "accent" }) === 0;
+
+// /groups/<slug> used to render every catalog group flat ("akumulyatory-6q4qkj").
+// Since the tree became Розділ → Група → Підгрупа, groups below the top tier
+// have their page at /groups/<section>/<item>; find it by slug or label.
+const findNestedGroupPath = (
+  dataset: Awaited<ReturnType<typeof getProductTreeDataset>> | null,
+  slug: string,
+  label?: string
+) => {
+  if (!dataset) return null;
+  const matches = (entry: { label: string; slug: string; legacySlug?: string }) =>
+    entry.slug === slug ||
+    entry.legacySlug === slug ||
+    buildPlainSeoSlug(entry.label) === slug ||
+    Boolean(label && sameLabel(entry.label, label));
+  for (const section of dataset.groups) {
+    const subgroup = section.subgroups.find(matches);
+    if (subgroup) return buildGroupItemPath(section.slug, subgroup.slug);
+  }
+  for (const section of dataset.groups) {
+    for (const subgroup of section.subgroups) {
+      const child = subgroup.children.find(matches);
+      if (child) return buildGroupItemPath(section.slug, child.slug);
+    }
+  }
+  return null;
+};
 
 const getGroupBySlug = cache(async (slug: string): Promise<GroupPageData | null> => {
   // Same independent dataset/facets shape as the sibling [itemSlug] page —
@@ -148,7 +184,10 @@ const getGroupBySlug = cache(async (slug: string): Promise<GroupPageData | null>
     );
     if (!seoGroup) return null;
 
+    const redirectPath = findNestedGroupPath(dataset, slug, seoGroup.label) ?? undefined;
+
     return {
+      redirectPath,
       label: seoGroup.label,
       slug: seoGroup.slug,
       legacySlug: undefined,
@@ -367,6 +406,13 @@ export async function generateMetadata({ params }: GroupPageProps): Promise<Meta
   const { slug } = await params;
   const group = await getGroupBySlug(slug);
 
+  if (group?.redirectPath) {
+    return {
+      alternates: { canonical: group.redirectPath },
+      robots: { index: false, follow: true },
+    };
+  }
+
   if (!group) {
     return {
       title: "Групу не знайдено",
@@ -420,6 +466,9 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
     const renamedPath = await resolveRenamedGroupRedirect([slug]);
     if (renamedPath) permanentRedirect(renamedPath);
     notFound();
+  }
+  if (group.redirectPath) {
+    permanentRedirect(group.redirectPath);
   }
   if (slug !== group.slug) {
     permanentRedirect(buildGroupPagePath(group.slug));

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { cache } from "react";
@@ -610,6 +610,32 @@ const modelBreakdownSnapshotPath = (brand: string, model: string) =>
     `${createHash("sha1").update(buildAutoModelKey(normalizeValue(brand), normalizeValue(model))).digest("hex")}.json`
   );
 
+// A complete 1C scan that found no products leaves no breakdown snapshot (an
+// empty one must never be served over a later good scan), so the auto sitemap
+// could not tell such a model from one never scanned and kept submitting a
+// page that answers noindex. This marker records just that answer; a later
+// scan with products deletes it.
+const modelEmptyMarkerPath = (brand: string, model: string) =>
+  modelBreakdownSnapshotPath(brand, model).replace(/\.json$/, ".empty");
+
+const writeModelEmptyMarker = async (brand: string, model: string) => {
+  try {
+    await mkdir(/* turbopackIgnore: true */ MODEL_BREAKDOWN_SNAPSHOT_DIR, { recursive: true });
+    await writeFile(/* turbopackIgnore: true */ modelEmptyMarkerPath(brand, model), new Date().toISOString());
+  } catch {
+    // Only the sitemap's thin-page filter misses it.
+  }
+};
+
+const hasRecentModelEmptyMarker = async (brand: string, model: string) => {
+  try {
+    const info = await stat(/* turbopackIgnore: true */ modelEmptyMarkerPath(brand, model));
+    return Date.now() - info.mtimeMs <= MODEL_BREAKDOWN_SNAPSHOT_MAX_AGE_MS;
+  } catch {
+    return false;
+  }
+};
+
 export const readModelBreakdownSnapshot = async (
   brand: string,
   model: string,
@@ -695,6 +721,7 @@ const writeModelBreakdownSnapshot = async (brand: string, model: string, data: B
     const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
     await writeFile(temp, JSON.stringify({ savedAt: new Date().toISOString(), brand, model, data }));
     await rename(temp, target);
+    await unlink(/* turbopackIgnore: true */ modelEmptyMarkerPath(brand, model)).catch(() => undefined);
   } catch {
     // A read-only or full disk only costs the fallback, never the page.
   }
@@ -794,7 +821,8 @@ export const isThinModelBySnapshot = async (brand: string, model: string): Promi
     const total = parsed.data?.totalProducts;
     return typeof total === "number" ? total < MIN_INDEXABLE_MODEL_PRODUCTS : null;
   } catch {
-    return null;
+    // No breakdown saved: thin when the last complete scan found nothing.
+    return (await hasRecentModelEmptyMarker(brand, model)) ? true : null;
   }
 };
 
@@ -829,7 +857,10 @@ export const getModelGroupBreakdown = cache(
       await writeModelBreakdownSnapshot(brand, model, lookup.data);
       return { ...lookup.data, status: "ok" };
     }
-    if (lookup?.complete) return { ...lookup.data, status: "empty" };
+    if (lookup?.complete) {
+      await writeModelEmptyMarker(brand, model);
+      return { ...lookup.data, status: "empty" };
+    }
 
     // Timed out, or some 1C page failed: prefer the last complete scan.
     const snapshot = await readModelBreakdownSnapshot(brand, model);

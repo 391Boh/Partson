@@ -10,6 +10,19 @@ const contains = (text: string, value: string) => {
   const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, "iu").test(text);
 };
+// "KYB" next to "KYB335808" reads as a stutter in titles and snippets: a
+// maker the article already starts with is left out (the article is what
+// people search, and the maker stays in the H1 and Product schema).
+const articleCarriesMaker = (article: string, maker: string) => {
+  const code = article.toLocaleUpperCase("uk-UA").replace(/[^\p{L}\p{N}]/gu, "");
+  const brand = maker.toLocaleUpperCase("uk-UA").replace(/[^\p{L}\p{N}]/gu, "");
+  return brand.length >= 2 && code.length > brand.length && code.startsWith(brand);
+};
+const identityParts = (producer?: string, article?: string) => {
+  const maker = clean(producer);
+  const code = clean(article);
+  return [maker && code && articleCarriesMaker(code, maker) ? "" : maker, code];
+};
 const short = (value: string, length: number) => {
   if (value.length <= length) return value;
   const slice = value.slice(0, length);
@@ -30,8 +43,7 @@ const SEO_TITLE_MAX_LENGTH = 65;
 
 export function buildProductSeoTitle({ name, producer, article }: { name: string; producer?: string; article?: string }) {
   const label = fixCatalogSpelling(clean(buildVisibleProductName(name))) || "Автозапчастина";
-  const maker = clean(producer);
-  const code = clean(article);
+  const [maker, code] = identityParts(producer, article);
   const makerPart = maker && !contains(label, maker) ? short(maker, 18) : "";
   const codePart = code && !contains(label, code) ? short(code, 24) : "";
   // Most product impressions come from article searches ("1987945328",
@@ -204,7 +216,7 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
   // boilerplate for the accessory catalog.
   if (getCatalogSelectionGuide(options.subGroup, options.group) || isAccessoriesCatalogGroup(options.category || "")) {
     const label = name || clean(options.subGroup || options.group) || "Автотовар";
-    const identity = [clean(options.producer), clean(options.article)]
+    const identity = identityParts(options.producer, options.article)
       .filter(value => value && !contains(label, value)).join(" — ");
     const identitySuffix = identity ? ` — ${identity}` : "";
     const budget = DESCRIPTION_MAX_LENGTH - DESCRIPTION_ENDING.length - identitySuffix.length - 1;
@@ -216,7 +228,7 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
     )))
     .find(value => value && value.toLocaleLowerCase("uk-UA") !== name.toLocaleLowerCase("uk-UA")) || "Автозапчастини";
   const kind = (name && productKind(name)) || category;
-  const identity = [clean(options.producer), clean(options.article)]
+  const identity = identityParts(options.producer, options.article)
     .filter(value => value && !contains(kind, value)).join(" ");
   // The maker and article always stay; a long name gives way.
   const subject = [short(kind, Math.max(24, 70 - identity.length - 1)), identity].filter(Boolean).join(" ");
