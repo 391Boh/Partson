@@ -61,6 +61,7 @@ import { buildVisibleCatalogGroupName } from "app/lib/catalog-group-label";
 const buildVisibleGroupName = buildVisibleCatalogGroupName;
 import { isPublicCatalogProduct, withoutCostPrice } from "app/lib/public-catalog-product";
 import { getGroupItemSeoCopy } from "app/lib/seo-copy";
+import { getGroupBlogLinks } from "app/lib/group-blog-links";
 import {
   appendSeoContactLast,
   buildFirstFittingSeoTitle,
@@ -1310,6 +1311,31 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
               ))}
             </ul>
           </details>
+        </section>
+      )}
+
+      {getGroupBlogLinks(item.label).length > 0 && (
+        <section className={`${directoryPanelClass} mt-6`} aria-labelledby="group-guides-title">
+          <div className={directoryHeaderClass}>
+            <p className="directory-kicker text-[11px] uppercase text-teal-800">Корисні статті</p>
+            <h2 id="group-guides-title" className="directory-heading mt-1 text-xl text-slate-900 sm:text-2xl">
+              Перед покупкою: {visibleLabel}
+            </h2>
+          </div>
+          <ul className="grid gap-2 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-3">
+            {getGroupBlogLinks(item.label).map((guide) => (
+              <li key={guide.slug}>
+                <Link
+                  href={`/blog/${guide.slug}`}
+                  prefetch={false}
+                  className="flex min-h-[48px] items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold leading-5 text-slate-800 transition-colors hover:border-teal-300 hover:text-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
+                >
+                  <span>{guide.title}</span>
+                  <span aria-hidden="true" className="text-teal-700">→</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

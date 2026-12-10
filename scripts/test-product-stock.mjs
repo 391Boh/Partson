@@ -33,7 +33,7 @@ const mocks = {
   "app/api/_lib/admin-auth": { verifyAdminRequest: async () => ({ email: "test@example.com" }) },
   "app/api/_lib/onec-price-result": priceResult,
   "app/lib/catalog-image-result-cache": { clearCatalogImageResultCacheForProduct: noop },
-  "app/lib/product-image": { clearProductImageCacheForProduct: noop },
+  "app/lib/product-image": { clearProductImageCacheForProduct: noop, seedProductImageBase64Cache: noop },
   "app/lib/product-image-route-cache": { clearRouteImageCacheForProduct: noop },
   "app/lib/catalog-page-route-cache": { clearCatalogPageRouteCache: noop },
   "app/lib/catalog-server": {
@@ -55,6 +55,7 @@ const mocks = {
   },
   "app/lib/product-promo-overrides": { setProductPromoPriceOverride: noop },
   "app/lib/product-edit-overrides": { setProductEditOverride: noop },
+  "app/lib/pricing-store": { recordPriceHistory: async () => {} },
   "app/lib/catalog-change-log": { recordCatalogChange: async () => {} },
   "app/lib/product-url": { buildProductPath: (product) => `/product/${product.name}--${product.article}` },
 };

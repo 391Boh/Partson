@@ -22,6 +22,8 @@ export default function HomeArrivalsBackdrop() {
     };
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting && entry.intersectionRatio >= .05;
+      // Hover contours are requested only once the block is on screen.
+      if (entry.isIntersecting) section.dataset.seen = "";
       sync();
     }, { threshold: [0, .05] });
 

@@ -46,6 +46,7 @@ import {
   type VitolFeedItem,
 } from "../app/lib/vitol-feed";
 import { VITOL_GROUP_SECTION, vitolGroupFor, type VitolGroup } from "../app/lib/vitol-groups";
+import { VITOL_PINNED_PRICE_CODES } from "../app/lib/vitol-pinned-prices";
 
 type StateEntry = {
   code: string;
@@ -458,6 +459,12 @@ async function main() {
       const shownUah = known.priceEuro > 0 ? Math.round(known.priceEuro * euroRate) : 0;
       const drift = Math.abs(shownUah - retailUah) / retailUah;
       const costChanged = known.costPriceEuro !== undefined && Math.abs(known.costPriceEuro - costEuro) >= 0.01;
+      if (VITOL_PINNED_PRICE_CODES.has(known.code)) {
+        // Our own stock from another supplier (ELEGANT): VITOL must not touch
+        // its price, group or description.
+        report.unchanged += 1;
+        continue;
+      }
       if (known.priceEuro > 0 && known.costUah === item.costUah && drift <= PRICE_DRIFT_RATIO && !costChanged) {
         report.unchanged += 1;
       } else {
@@ -559,7 +566,7 @@ async function main() {
   const inFeed = new Set(feed.items.map((item) => item.supplierCode));
   report.goneFromFeed = Object.keys(state.items).filter((supplierCode) => !inFeed.has(supplierCode));
   const availableCodes = Object.entries(state.items)
-    .filter(([supplierCode, entry]) => inFeed.has(supplierCode) && entry.code)
+    .filter(([supplierCode, entry]) => inFeed.has(supplierCode) && entry.code && !VITOL_PINNED_PRICE_CODES.has(entry.code))
     .map(([, entry]) => entry.code);
   // Written on every run, dry ones included: it only mirrors the feed. An empty
   // feed (download failure) never gets here — the parser throws first.

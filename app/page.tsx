@@ -11,6 +11,8 @@ import HomeDeferredStack from "./components/HomeDeferredStack";
 import HomeHighlightsSection from "./components/HomeHighlightsSection";
 import HomeNewArrivalsBanner from "./components/HomeNewArrivalsBanner";
 import HomeCatalogLinks from "./components/HomeCatalogLinks";
+import HomeWinterSection from "./components/HomeWinterSection";
+import { isWinterSeason } from "app/lib/home-winter";
 
 // The root page shares the root layout's segment, so the layout's
 // "%s | PartsON" title template doesn't apply here — name the brand directly.
@@ -73,7 +75,7 @@ export default function HomePage() {
         dangerouslySetInnerHTML={{ __html: safeJsonLd(buildStorePhotosJsonLd(getSiteUrl())) }}
       />
       <HomeHighlightsSection />
-      <HomeNewArrivalsBanner />
+      {isWinterSeason() ? <HomeWinterSection /> : <HomeNewArrivalsBanner />}
       <HomeDeferredStack />
       <div className="home-section-stage home-section-stage-static">
         <AdvantagesSection />

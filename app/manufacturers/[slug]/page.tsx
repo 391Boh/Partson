@@ -35,6 +35,7 @@ import {
   resolveProducerLogo,
   resolveProducerSocialImage,
 } from "app/lib/brand-logo";
+import { darkLogoFor } from "app/lib/dark-logo";
 import {
   findSeoProducerByPlainSlug,
   findSeoProducerBySlug,
@@ -1693,10 +1694,10 @@ export default async function ManufacturerDetailPage({
 
           <div className="relative grid max-w-4xl gap-5">
             <div className="directory-detail-identity grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
-              <div className="manufacturer-logo-frame flex h-28 w-28 items-center justify-center rounded-[24px] border border-white/90 bg-white/86 p-4 shadow-[0_18px_42px_rgba(15,23,42,0.09),0_0_0_6px_rgba(14,165,233,0.06)] ring-1 ring-sky-100/80 sm:h-32 sm:w-32 lg:h-36 lg:w-36">
+              <div className="manufacturer-logo-frame directory-hub-tile">
                 {producer.logoPath ? (
                   <Image
-                    src={producer.logoPath}
+                    src={darkLogoFor(producer.logoPath) ?? producer.logoPath}
                     alt={`Логотип виробника автозапчастин ${producer.label}`}
                     width={128}
                     height={128}
@@ -1705,7 +1706,7 @@ export default async function ManufacturerDetailPage({
                     priority
                   />
                 ) : (
-                  <span className="directory-card-title text-3xl text-slate-700">
+                  <span className="directory-hub-tile-initials">
                     {producer.initials}
                   </span>
                 )}

@@ -325,6 +325,228 @@ html.is-scrolling .home-scroll-decor {
   box-shadow: none !important;
 }
 
+/* Homepage seasonal block (HomeWinterSection + HomeSeasonTabs): two tabs,
+   "Готуємо до зими" and "Нові надходження", each one row of open cards on a
+   light frost gradient. Motion: CSS snow (HomeWinterBackdrop plays it only
+   on screen) and a card entrance that runs only after a tab switch. Nothing
+   moves with prefers-reduced-motion. */
+.home-winter {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-block: 30px 26px;
+  color: #ffffff;
+  background:
+    radial-gradient(ellipse 60% 70% at 8% -10%, #ffffff40, transparent 62%),
+    radial-gradient(ellipse 55% 60% at 96% 110%, #ffffff8c, transparent 64%),
+    linear-gradient(172deg, #2a6c9e 0%, #3a82b6 45%, #4a91c3 78%, #86bfe2 100%);
+  border-block: 1px solid #9fcbe6;
+}
+.home-winter ::selection { color: #0a2038; background: #bfe6fa; }
+.home-winter-shell { width: 100%; max-width: var(--page-shell-max); margin-inline: auto; padding-inline: var(--page-shell-gutter); }
+
+.home-winter-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.home-winter-backdrop::after {
+  content: ""; position: absolute; inset: auto -10% -70px; height: 150px;
+  background: radial-gradient(ellipse at 50% 100%, #ffffffa6, transparent 70%);
+}
+.home-winter-snow {
+  position: absolute;
+  inset: -240px 0 0;
+  background-repeat: repeat;
+  animation: home-winter-fall 26s linear infinite;
+  animation-play-state: paused;
+  will-change: transform;
+}
+.home-winter-snow-near {
+  background-image:
+    radial-gradient(circle at 20px 30px, #ffffff 0 2.2px, transparent 2.8px),
+    radial-gradient(circle at 130px 90px, #ffffffe6 0 1.7px, transparent 2.3px),
+    radial-gradient(circle at 75px 170px, #fffffff0 0 2.6px, transparent 3.2px),
+    radial-gradient(circle at 190px 205px, #ffffffcc 0 1.5px, transparent 2.1px);
+  background-size: 240px 240px;
+  opacity: .75;
+}
+.home-winter-snow-far {
+  background-image:
+    radial-gradient(circle at 40px 60px, #ffffffcc 0 1.1px, transparent 1.6px),
+    radial-gradient(circle at 150px 20px, #ffffffb3 0 1.3px, transparent 1.8px),
+    radial-gradient(circle at 100px 140px, #ffffffa6 0 1px, transparent 1.5px);
+  background-size: 160px 120px;
+  opacity: .65;
+  animation-duration: 40s;
+}
+.home-winter-backdrop[data-flow="running"] .home-winter-snow { animation-play-state: running; }
+@keyframes home-winter-fall { to { transform: translate3d(-40px, 240px, 0); } }
+
+/* Top bar: small heading + segmented tab switch with a sliding thumb. */
+.home-winter-shell { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 18px; }
+.home-season { display: contents; }
+.home-winter-eyebrow {
+  display: inline-flex; align-items: center; justify-self: start; gap: 6px; margin: 0; padding: 6px 13px;
+  border: 1px solid #ffffff59; border-radius: 999px; background: #ffffff26;
+  font-size: 12.5px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: #ffffff;
+}
+.home-season-tabs {
+  position: relative; display: grid; grid-template-columns: repeat(var(--season-tabs), minmax(0, 1fr));
+  padding: 4px; border: 1px solid #ffffff66; border-radius: 999px; background: #0b3a6140;
+  box-shadow: inset 0 1px 2px #0b3a6133;
+}
+.home-season-tabs-thumb {
+  position: absolute; top: 4px; bottom: 4px; left: 4px;
+  width: calc((100% - 8px) / var(--season-tabs));
+  border-radius: 999px; background: #ffffff; box-shadow: 0 4px 14px #0b3a6140;
+  transform: translateX(calc(var(--season-tab) * 100%));
+  transition: transform 420ms cubic-bezier(.16, 1, .3, 1);
+}
+.home-season-tab {
+  position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 42px; padding: 6px 18px; border: 0; border-radius: 999px; background: transparent; cursor: pointer;
+  font: inherit; font-size: 14.5px; font-weight: 700; white-space: nowrap; color: #ffffff;
+  transition: color 260ms ease;
+}
+.home-season-tab[aria-selected="true"] { color: #12507d; }
+.home-season-tab:not([aria-selected="true"]):hover { color: #dff4ff; }
+.home-season-tab:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
+
+.home-season-panel {
+  grid-row: 2; grid-column: 1 / -1; min-width: 0;
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity 180ms ease, visibility 0s linear 180ms;
+}
+.home-season-panel[data-active] { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 240ms ease, visibility 0s; }
+@media (max-width: 699px) { .home-season-panel { grid-row: 3; } }
+
+.home-season-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 28px; }
+/* Outranks the homepage-wide `.home-static h3:not(.uppercase)…` rule. */
+.home-winter .home-season-head h3.home-winter-title:not(.uppercase) {
+  margin: 0;
+  font-family: var(--font-display-stack);
+  font-size: clamp(28px, 2.8vw, 40px);
+  font-weight: 780;
+  font-variation-settings: "wght" 780;
+  line-height: 1.1;
+  letter-spacing: -.026em;
+  text-wrap: balance;
+  color: #ffffff;
+}
+.home-winter-title span { color: #cdeeff; }
+.home-winter-lead { margin: 8px 0 0; max-width: 46rem; font-size: 15.5px; font-weight: 550; line-height: 1.5; color: #ffffff; }
+.home-winter-cta {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 46px; padding: 8px 8px 8px 18px;
+  border-radius: 999px; font-size: 15px; font-weight: 700; color: #0d2c44; background: #ffffff;
+  box-shadow: 0 10px 28px #0b3a6133; transition: background-color .2s ease, box-shadow .2s ease;
+}
+.home-winter-cta span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 999px; color: #ffffff; background: #1f6fa6; }
+.home-winter-cta svg { transition: transform .24s cubic-bezier(.16, 1, .3, 1); }
+.home-winter-cta:hover { background: #eef8fe; box-shadow: 0 12px 32px #0b3a6140; }
+.home-winter-cta:hover svg { transform: translateX(3px); }
+.home-winter :is(.home-winter-cta, .home-winter-links a):focus-visible { outline: 3px solid #ffffff; outline-offset: 3px; }
+
+/* One row: six columns on desktop, a snap-scrolling strip below that. */
+.home-season-grid {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(148px, 42%); gap: 14px;
+  margin: 24px calc(var(--page-shell-gutter) * -1) 0; padding: 6px var(--page-shell-gutter) 4px;
+  list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--page-shell-gutter); scrollbar-width: none;
+}
+.home-season-grid::-webkit-scrollbar { display: none; }
+.home-season-grid > li { scroll-snap-align: start; min-width: 0; }
+@media (min-width: 700px) { .home-season-grid { grid-auto-columns: minmax(170px, 28%); gap: 18px; } }
+@media (min-width: 1100px) {
+  .home-season-grid { grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-inline: 0; padding-inline: 0; overflow: visible; }
+}
+
+/* Open cards: no surface, the cut-out product floats on the gradient over a
+   soft ice shadow; hover/focus lifts it and draws the silhouette contour. */
+.home-winter-card {
+  display: flex; flex-direction: column; align-items: center; height: 100%; padding: 4px 6px;
+  color: inherit; background: transparent; text-align: center;
+  -webkit-tap-highlight-color: transparent;
+}
+.home-winter-card:focus-visible { outline: none; }
+.home-winter-visual {
+  position: relative; display: block; width: min(100%, 150px); aspect-ratio: 1; flex: none; margin-bottom: 12px;
+  transition: transform 240ms cubic-bezier(.16, 1, .3, 1);
+}
+.home-winter-visual::before {
+  content: ""; position: absolute; inset: auto 8% -4px; height: 16%; z-index: -1;
+  border-radius: 50%; background: radial-gradient(ellipse at center, #0b3a6159, transparent 70%);
+  transition: transform 240ms cubic-bezier(.16, 1, .3, 1), opacity 240ms;
+}
+.home-winter-visual img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 6px 10px #0b3a612e); }
+.home-winter-visual::after {
+  content: ""; position: absolute; inset: 0;
+  background-position: center; background-size: contain; background-repeat: no-repeat;
+  opacity: 0; transition: opacity 140ms; pointer-events: none;
+}
+.home-winter[data-seen] .home-winter-visual::after { background-image: var(--winter-outline); }
+.home-winter-card:focus-visible .home-winter-visual::after { opacity: 1; }
+.home-winter-card:focus-visible .home-winter-card-title > span { outline: 2px solid #ffffff; outline-offset: 4px; border-radius: 2px; }
+.home-winter-card-copy { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
+.home-winter-card-title {
+  display: flex; justify-content: center; align-items: baseline; gap: 5px; max-width: 100%;
+  font-size: 16px; font-weight: 760; line-height: 1.28; letter-spacing: -.01em; color: #ffffff;
+}
+.home-winter-card-title > span { text-wrap: balance; }
+.home-winter-card-title svg { flex: none; align-self: flex-start; width: 15px; height: 15px; margin-top: 3px; color: #cdeeff; transition: transform 200ms cubic-bezier(.16, 1, .3, 1); }
+.home-winter-card-about { max-width: 24ch; font-size: 13.5px; font-weight: 550; line-height: 1.45; color: #e6f5ff; text-wrap: pretty; }
+@media (hover: hover) and (pointer: fine) {
+  .home-winter-card:hover .home-winter-visual { transform: translateY(-4px); }
+  .home-winter-card:hover .home-winter-visual::before { transform: scale(.88); opacity: .7; }
+  .home-winter-card:hover .home-winter-visual::after { opacity: 1; }
+  .home-winter-card:hover .home-winter-card-title svg { transform: translate(2px, -2px); }
+}
+
+.home-winter-links {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px; margin-top: 18px;
+  font-size: 14px; font-weight: 650; color: #ffffff;
+}
+.home-winter-links a {
+  display: inline-flex; align-items: center; min-height: 38px; padding: 4px 15px; border-radius: 999px;
+  color: #0d2c44; border: 1px solid #ffffffcc; background: #ffffffd9;
+  transition: background-color .2s ease;
+}
+.home-winter-links a:hover { background: #ffffff; }
+.home-winter-order-note {
+  display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; margin: 18px 0 0;
+  font-size: 14px; font-weight: 550; line-height: 1.5; color: #ffffff;
+}
+.home-winter-order-note svg { flex: none; color: #cdeeff; }
+.home-winter-order-note strong { font-weight: 750; }
+
+/* Tab switch entrance: head fades up, cards rise in one after another. */
+@keyframes home-season-head-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes home-season-card-in { from { opacity: 0; transform: translateY(22px) scale(.92); } }
+@media (prefers-reduced-motion: no-preference) {
+  .home-season[data-animate] .home-season-panel[data-active] .home-season-head { animation: home-season-head-in 420ms cubic-bezier(.16, 1, .3, 1) both; }
+  .home-season[data-animate] .home-season-panel[data-active] .home-season-grid > li {
+    animation: home-season-card-in 560ms cubic-bezier(.16, 1, .3, 1) both;
+    animation-delay: calc(var(--i, 0) * 55ms + 80ms);
+  }
+  .home-season[data-animate] .home-season-panel[data-active] :is(.home-winter-links, .home-winter-order-note) {
+    animation: home-season-head-in 420ms 360ms cubic-bezier(.16, 1, .3, 1) both;
+  }
+}
+
+@media (max-width: 699px) {
+  .home-winter { padding-block: 24px 22px; }
+  .home-winter-shell { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+  .home-season-tabs { width: 100%; }
+  .home-season-tab { padding-inline: 10px; font-size: 14px; }
+  .home-season-head { flex-direction: column; align-items: flex-start; }
+  .home-winter-visual { width: min(100%, 120px); margin-bottom: 8px; }
+  .home-winter-card-title { font-size: 15px; }
+  .home-winter-card-about { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-winter-snow { animation: none; }
+  .home-winter :is(a, svg), .home-season-tabs-thumb, .home-season-tab,
+  .home-winter-visual, .home-winter-visual::before, .home-winter-visual::after { transition: none; }
+  .home-winter :is(.home-winter-cta, .home-winter-card):hover svg,
+  .home-winter-card:hover .home-winter-visual { transform: none; }
+}
+
 /* An open category grid with contours traced from the product silhouettes.
    The original photographs stay unchanged; no card surfaces or scroll rail. */
 .home-arrivals-banner {
@@ -534,11 +756,11 @@ html.is-scrolling .home-scroll-decor {
 
 .home-arrivals-visual img { display: block; width: 100%; height: 100%; object-fit: contain; }
 
+.home-arrivals-banner[data-seen] .home-arrivals-visual::after { background-image: var(--arrival-outline); }
 .home-arrivals-visual::after {
   content: "";
   position: absolute;
   inset: 0;
-  background-image: var(--arrival-outline);
   background-position: center;
   background-size: contain;
   background-repeat: no-repeat;
@@ -21553,6 +21775,26 @@ html:active-view-transition-type(dir-nav)::view-transition-new(root) { animation
   .dcard__meta { font-size:12px; }
 }
 
+/* Parts-brand cards: producer logos are wide wordmarks, so the tile is a
+   landscape plate and the card stays one compact row. */
+.dcard--brand { grid-template-columns:76px minmax(0,1fr) 30px; gap:12px; min-height:74px; padding:11px 12px 11px 11px; border-radius:14px; }
+.dcard--brand .dcard__media { width:76px; height:50px; padding:6px 8px; border-radius:10px; box-shadow:inset 0 1px 0 #fff,0 6px 14px -12px #0a3c4c80; }
+.dcard--brand .dcard__title { font-size:15.5px; -webkit-line-clamp:1; }
+.dcard--brand .dcard__body { gap:3px; }
+.dcard--brand .dcard__go { width:30px; height:30px; border-radius:9px; }
+.dcard--brand .dcard__go svg { width:15px; height:15px; }
+.dcard--brand .dcard__go::after { inset:2px; }
+.dcard--brand .dcard__initials { font-size:11px; letter-spacing:.02em; }
+.mfr-dir-letters button { white-space:nowrap; }
+@media (hover:hover) and (pointer:fine) {
+  .dcard--brand:hover { transform:translateY(-2px); }
+  .dcard--brand:hover .dcard__media { transform:none; border-color:#9fcfdc; }
+}
+@container (max-width:240px) {
+  .dcard--brand { grid-template-columns:minmax(0,1fr) auto; padding:10px; gap:8px; }
+  .dcard--brand .dcard__media { width:72px; height:46px; }
+}
+
 /* ── Model page: systems and groups in the /groups language ──────────────
    Each system row carries its own hue (inline --cat-h); its groups are hued
    cards with a white media tile; generations read like the control bar. */
@@ -21640,21 +21882,46 @@ html:active-view-transition-type(dir-nav)::view-transition-new(root) { animation
    icon or brand logo) beside the two-tier title. Model years drop to the
    title's quiet second tier too. */
 .directory-hub-identity { display:grid; grid-template-columns:120px minmax(0,1fr); align-items:start; gap:26px; }
-.directory-hub-tile {
-  display:grid; place-items:center; width:120px; height:120px; padding:14px; border-radius:24px; color:#0e8aa3;
-  border:1px solid #ffffffd9; background:radial-gradient(circle at 50% 38%,#fff 0%,#f1f8fa 70%,#e3f1f5 100%);
-  box-shadow:inset 0 1px 0 #fff,0 22px 40px -20px #000000b3,0 0 0 6px #ffffff14,0 0 0 1px #ffffff26;
+/* Hero tile (section icon or brand logo) on the dark photo backdrop: smoked
+   glass with a teal rim light, no white plate. Logos use their dark-surface
+   variants (scripts/generate-dark-logos.ts). The doubled class outranks the
+   older detail-page `> div:first-child` white-tile rules. */
+.directory-hub-tile { display:grid; place-items:center; width:120px; height:120px; padding:16px; border-radius:28px; }
+:is(.directory-hub-identity, .directory-detail-identity) > .directory-hub-tile.directory-hub-tile.directory-hub-tile {
+  position:relative; isolation:isolate; overflow:hidden; color:#c9f4f7;
+  border:1px solid #ffffff2b; border-radius:28px;
+  background:
+    radial-gradient(120% 90% at 50% 0%, #5fd6e238 0%, transparent 58%),
+    radial-gradient(90% 70% at 50% 110%, #0e8aa342 0%, transparent 70%),
+    linear-gradient(160deg, #ffffff1c 0%, #ffffff0a 48%, #04121d4d 100%);
+  box-shadow:
+    inset 0 1px 0 #ffffff3d,
+    inset 0 0 0 1px #ffffff0d,
+    0 26px 48px -24px #000000d9,
+    0 0 42px -14px #2cc6d566;
+  backdrop-filter:blur(12px) saturate(1.25);
+  -webkit-backdrop-filter:blur(12px) saturate(1.25);
 }
-.directory-hub-tile img { width:100%; height:100%; object-fit:contain; }
-.directory-hub-tile svg { width:58px; height:58px; filter:drop-shadow(0 6px 10px #0e8aa340); }
+:is(.directory-hub-identity, .directory-detail-identity) > .directory-hub-tile.directory-hub-tile.directory-hub-tile::before {
+  /* rim light: a gradient hairline along the top-left edge */
+  content:""; position:absolute; inset:0; z-index:-1; padding:1px; border-radius:inherit; pointer-events:none;
+  background:linear-gradient(140deg, #8ff0f5b3 0%, #8ff0f500 38%, #8ff0f500 70%, #5fd6e24d 100%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.directory-hub-tile img { width:100%; height:100%; max-width:100%; max-height:100%; object-fit:contain; filter:drop-shadow(0 6px 14px #00000066); }
+.directory-hub-tile svg { width:56px; height:56px; stroke-width:1.6; filter:drop-shadow(0 0 14px #45d3df8c) drop-shadow(0 6px 10px #00000059); }
+.directory-hub-tile-initials { font-family:var(--font-display-stack); font-size:34px; font-weight:800; letter-spacing:-.02em; color:#e9fbfd; text-shadow:0 0 18px #45d3df80; }
 .catalog-directory-page .catalog-hub-stage > .directory-intro .directory-hub-identity h1.directory-heading-hero,
 .catalog-directory-page .catalog-hub-stage > .directory-intro .directory-hub-identity .directory-heading-hero { margin:0; font-size:clamp(30px,3.3vw,48px); font-weight:820; font-variation-settings:"wght" 820; line-height:1.06; letter-spacing:-.03em; max-width:22ch; }
 .catalog-directory-page .directory-detail-hero .model-hero-years { display:block; margin-top:8px; font-size:.5em; font-weight:620; line-height:1.2; letter-spacing:0; background:none; -webkit-text-fill-color:#9fd8e2; color:#9fd8e2; animation:none !important; }
 @media (max-width:639px) {
   .directory-hub-identity { grid-template-columns:80px minmax(0,1fr); gap:16px; }
   .directory-hub-identity > :not(.directory-hub-tile) { grid-column:1 / -1; }
-  .directory-hub-tile { width:80px; height:80px; padding:9px; border-radius:18px; }
+  .directory-hub-tile { width:80px; height:80px; padding:10px; }
+  :is(.directory-hub-identity, .directory-detail-identity) > .directory-hub-tile.directory-hub-tile.directory-hub-tile { border-radius:20px; }
   .directory-hub-tile svg { width:40px; height:40px; }
+  .directory-hub-tile-initials { font-size:24px; }
   .catalog-directory-page .catalog-hub-stage > .directory-intro .directory-hub-identity .directory-heading-hero { font-size:clamp(25px,7vw,30px); }
 }
 
