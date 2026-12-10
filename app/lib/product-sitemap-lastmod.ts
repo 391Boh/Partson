@@ -37,7 +37,28 @@ const loadStore = () => {
   return loading;
 };
 
-const fingerprint = (entry: ProductSitemapEntry, priceUah: number | null, gallery: string[]) =>
+// The UAH price follows the daily EUR rate, so it is not part of the
+// fingerprint: with it every product's lastmod moved to "today" on every rate
+// change (10.12.2026: all ~10k products carried the same lastmod), and Google
+// learns to ignore a lastmod that always says "today". The UAH price only
+// counts as a change when it moves by more than PRICE_UAH_CHANGE_RATIO.
+const PRICE_UAH_CHANGE_RATIO = 0.03;
+const PRICE_SLOT = 10;
+
+/** Stored fingerprints written before 10.12.2026 still carry the UAH price. */
+const withoutUahPrice = (value: string) => {
+  const parts = value.split("|");
+  if (parts.length === 12) parts[PRICE_SLOT] = "";
+  return parts.join("|");
+};
+
+const uahPriceMoved = (previous: number | null | undefined, next: number | null) => {
+  if (next == null || previous == null) return (next == null) !== (previous == null);
+  if (previous <= 0) return next !== previous;
+  return Math.abs(next - previous) / previous > PRICE_UAH_CHANGE_RATIO;
+};
+
+const fingerprint = (entry: ProductSitemapEntry, _priceUah: number | null, gallery: string[]) =>
   [
     entry.name,
     entry.article,
@@ -50,7 +71,7 @@ const fingerprint = (entry: ProductSitemapEntry, priceUah: number | null, galler
     entry.quantity > 0 ? 1 : 0,
     // The fitment line feeds the meta description and the vehicle picker.
     entry.fitment ?? "",
-    priceUah ?? "",
+    "",
     gallery.join(","),
   ].join("|");
 
@@ -71,8 +92,12 @@ export async function getProductSitemapLastModified(
     const priceUah = options?.euroRate != null
       ? toPriceUah(resolvePublicProductPriceEuro(entry), options.euroRate) : known?.priceUah ?? null;
     const f = fingerprint(entry, priceUah, options?.galleryImages?.get(code) ?? []);
-    if (!known || known.f !== f) {
+    if (!known || withoutUahPrice(known.f) !== f || uahPriceMoved(known.priceUah, priceUah)) {
       records[code] = { f, d: now, priceUah };
+      changed = true;
+    } else if (known.f !== f) {
+      // Old-format record: rewrite it without moving its date.
+      records[code] = { ...known, f };
       changed = true;
     }
     const date = records[code].d;

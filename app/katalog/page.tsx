@@ -35,7 +35,9 @@ import {
   fetchConfirmedEuroRate,
   fetchPromoCatalogProducts,
   listCatalogFromSnapshot,
+  searchCatalogIndex,
 } from "app/lib/catalog-server";
+import { encodeSearchCursor } from "app/lib/catalog-search";
 import { buildManufacturersDirectoryData } from "app/lib/manufacturers-directory-data";
 import { buildProductImagePath } from "app/lib/product-image-path";
 import { buildProductPath, buildVisibleProductName } from "app/lib/product-url";
@@ -174,6 +176,46 @@ const fetchCatalogSeoSnapshotPayload = async (
 ): Promise<InitialCatalogPagePayload | null> => {
   const query = toCatalogSeoSnapshotQuery(JSON.parse(serializedQuery));
   if (!query) return null;
+  const searchFilter =
+    query.searchFilter === "article" ||
+    query.searchFilter === "name" ||
+    query.searchFilter === "code" ||
+    query.searchFilter === "producer" ||
+    query.searchFilter === "description"
+      ? query.searchFilter
+      : "all";
+
+  // A plain text search is answered from the in-memory search index, exactly
+  // as /api/catalog-page answers it (same items, cursor and total), instead
+  // of 5-6 live 1C text scans per query. 10.12.2026: crawlers walking
+  // /katalog?search=… made ~45k mostly empty 1C scans a night (1.1-2.5 s
+  // each), which kept every 1C worker busy. The live path below stays as the
+  // fallback while the index is cold (right after a restart).
+  if (query.searchQuery && !query.group && !query.subcategory && !query.producer && !query.expandHierarchy) {
+    const indexResult = await searchCatalogIndex(query.searchQuery, {
+      filter: searchFilter,
+      articleQuery: query.searchQuery,
+      limit: INITIAL_CATALOG_PAGE_LIMIT,
+    }).catch(() => null);
+    if (indexResult) {
+      const usedQuery = indexResult.correctedQuery || query.searchQuery;
+      const hasMore = indexResult.hasMore ?? indexResult.items.length < indexResult.totalCount;
+      return {
+        items: indexResult.items,
+        prices: buildInlinePrices(indexResult.items),
+        images: {},
+        hasMore,
+        nextCursor:
+          hasMore && indexResult.items.length
+            ? encodeSearchCursor(usedQuery, indexResult.items[indexResult.items.length - 1].code)
+            : "",
+        cursorField: "search",
+        totalCount: indexResult.totalCount,
+        correctedQuery: indexResult.correctedQuery,
+      };
+    }
+  }
+
   const result = await fetchCatalogProductsByQuery({
     page: 1,
     limit: INITIAL_CATALOG_PAGE_LIMIT,

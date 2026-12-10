@@ -9,7 +9,17 @@ export default function robots(): MetadataRoute.Robots {
     // Blog images (og:image, JSON-LD image, inline article photos) are
     // served from /api/blog/og-image — the longer Allow wins over /api/.
     allow: ["/", "/api/blog/og-image/"],
-    disallow: ["/api/", "/__health"],
+    // Catalog search results are noindex and each one is a full-catalog
+    // search; crawlers walked ~14.5k of them on 10.12.2026 alone.
+    disallow: ["/api/", "/__health", "/*?search=", "/*&search="],
+  };
+  // AI training crawlers don't need product photos (ClaudeBot fetched ~9k
+  // /product-image/ URLs in a morning, many of them cold misses) and accept
+  // a Crawl-delay; Google ignores Crawl-delay, so search crawling is unaffected.
+  const aiTrainingRules = {
+    allow: publicContentRules.allow,
+    disallow: [...publicContentRules.disallow, "/product-image/", "/price-photo/"],
+    crawlDelay: 3,
   };
 
   return {
@@ -36,6 +46,10 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "PerplexityBot",
         ...publicContentRules,
+      },
+      {
+        userAgent: ["ClaudeBot", "Amazonbot", "CCBot"],
+        ...aiTrainingRules,
       },
       // SEO-tool crawlers walk every product URL back to back, and each cold
       // product render queries the single-threaded 1C — their bursts slowed

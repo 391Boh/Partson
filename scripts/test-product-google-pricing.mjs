@@ -61,9 +61,10 @@ const dates=await lastmod.getProductSitemapLastModified([entry],{euroRate:51.37}
 lastmodTime+=3_600_000;
 assert.equal((await lastmod.getProductSitemapLastModified([entry],{euroRate:51.37})).get(source.code),date,'Unchanged product retains its lastmod');
 assert.equal((await lastmod.getProductSitemapLastModified([entry],{euroRate:null})).get(source.code),date,'A rate outage does not pretend the public price changed');
-const repricedDate=(await lastmod.getProductSitemapLastModified([entry],{euroRate:52})).get(source.code);assert.notEqual(repricedDate,date,'Visible UAH changes update lastmod');
+assert.equal((await lastmod.getProductSitemapLastModified([entry],{euroRate:52})).get(source.code),date,'A daily EUR rate drift under 3% keeps lastmod');
+const repricedDate=(await lastmod.getProductSitemapLastModified([entry],{euroRate:54})).get(source.code);assert.notEqual(repricedDate,date,'A visible UAH change over 3% updates lastmod');
 lastmodTime+=3_600_000;
-assert.notEqual((await lastmod.getProductSitemapLastModified([entry],{euroRate:52,galleryImages:new Map([[source.code,['/product-gallery/new.webp']]])})).get(source.code),repricedDate,'A changed gallery updates lastmod');
+assert.notEqual((await lastmod.getProductSitemapLastModified([entry],{euroRate:54,galleryImages:new Map([[source.code,['/product-gallery/new.webp']]])})).get(source.code),repricedDate,'A changed gallery updates lastmod');
 
 let rate=51.37,prepared=snapshot,generations=0,clock=Date.now();class Clock extends Date{static now(){return clock;}}
 const route=load('app/google-merchant-feed.xml/route.ts',{
