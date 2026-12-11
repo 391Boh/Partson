@@ -21,7 +21,7 @@ const modules = {
   "app/lib/catalog-server": { searchCatalogIndex: async () => {
     if (failIndex) throw new Error("controlled search outage");
     return { items: [product], totalCount: 12, facets };
-  } },
+  }, peekSnapshotPromoTeaser: () => null },
   "app/lib/catalog-search": { normalizeSearchQuery: value => value.trim(), encodeSearchCursor: (query, code) => JSON.stringify({ query, code }) },
   "app/lib/catalog-links": { buildCatalogCategoryPath: () => "/katalog?group=filters", buildManufacturerPathFromLabel: () => "/manufacturers/knecht" },
   "app/lib/catalog-params-server": {},

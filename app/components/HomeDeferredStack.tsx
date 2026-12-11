@@ -36,14 +36,41 @@ const ProductFetcher = dynamic(loadProductSection, {
   ssr: false,
   loading: () => null,
 });
-const Auto = dynamic(loadAutoSection, {
-  ssr: false,
-  loading: () => null,
-});
 const BrandCarousel = dynamic(loadBrandsSection, {
   ssr: false,
   loading: () => null,
 });
+// Server-rendered variants: the homepage passes the category tree and the
+// maker list, so these arrive in the HTML with no loading preview at all.
+const ServerAuto = dynamic(loadAutoSection);
+const ServerProductFetcher = dynamic(loadProductSection);
+const ServerBrandCarousel = dynamic(loadBrandsSection);
+
+const noop = () => {};
+
+function ServerHomeSection({
+  children,
+  className,
+  id,
+  label,
+}: {
+  children: ReactNode;
+  className: string;
+  id?: string;
+  label: string;
+}) {
+  return (
+    <section
+      id={id}
+      tabIndex={id ? -1 : undefined}
+      className={`section-reveal home-section-stage ${className} relative w-full home-slot-ready`}
+      aria-label={label}
+    >
+      <span className="home-scroll-seam" aria-hidden="true" />
+      <div className="home-deferred-content is-ready">{children}</div>
+    </section>
+  );
+}
 
 type DeferredHomeSectionProps = {
   children: (onReady: () => void, loadError: unknown) => ReactNode;
@@ -308,58 +335,79 @@ function DeferredHomeSection({
   );
 }
 
-type LegacyInitialDataProps = {
-  initialSyncedBrands?: unknown;
-  initialProductTree?: unknown;
+type HomeDeferredStackProps = {
+  /** Category tree ({name, children}) rendered on the server when present. */
+  initialProductTree?: unknown[] | null;
+  /** Maker tiles rendered on the server when present. */
+  initialSyncedBrands?: Array<{
+    name: string;
+    logo: string | null;
+    description: string;
+    productCount?: number;
+    groupsCount?: number;
+  }> | null;
 };
 
-export default function HomeDeferredStack(_legacyInitialData: LegacyInitialDataProps = {}) {
-  // Kept temporarily for the older HomeBelowFoldClient call site; the data is
-  // no longer serialized into the active homepage route.
-  void _legacyInitialData;
-
+export default function HomeDeferredStack({ initialProductTree, initialSyncedBrands }: HomeDeferredStackProps = {}) {
   return (
     <>
-      <DeferredHomeSection
+      {/* The car picker needs no server data: always in the HTML. */}
+      <ServerHomeSection
         className="home-slot-auto"
         id={HOME_SECTION_IDS.auto}
         label="Підбір запчастин за автомобілем"
-        preload={loadAutoSection}
-        tone="auto"
       >
-        {(onReady, error) => (
-          <SectionBoundary title="Модуль підбору авто тимчасово недоступний" onError={onReady} loadError={error}>
-            <Auto playEntranceAnimations={false} showSummary onReady={onReady} />
-          </SectionBoundary>
-        )}
-      </DeferredHomeSection>
+        <SectionBoundary title="Модуль підбору авто тимчасово недоступний" onError={noop}>
+          <ServerAuto playEntranceAnimations={false} showSummary />
+        </SectionBoundary>
+      </ServerHomeSection>
 
-      <DeferredHomeSection
-        className="home-slot-product"
-        id={HOME_SECTION_IDS.categories}
-        label="Каталог груп товарів"
-        preload={loadProductSection}
-        tone="product"
-      >
-        {(onReady, error) => (
-          <SectionBoundary title="Модуль товарів тимчасово недоступний" onError={onReady} loadError={error}>
-            <ProductFetcher playEntranceAnimations={false} onReady={onReady} />
+      {initialProductTree && initialProductTree.length > 0 ? (
+        <ServerHomeSection
+          className="home-slot-product"
+          id={HOME_SECTION_IDS.categories}
+          label="Каталог груп товарів"
+        >
+          <SectionBoundary title="Модуль товарів тимчасово недоступний" onError={noop}>
+            <ServerProductFetcher products={initialProductTree} playEntranceAnimations={false} />
           </SectionBoundary>
-        )}
-      </DeferredHomeSection>
+        </ServerHomeSection>
+      ) : (
+        <DeferredHomeSection
+          className="home-slot-product"
+          id={HOME_SECTION_IDS.categories}
+          label="Каталог груп товарів"
+          preload={loadProductSection}
+          tone="product"
+        >
+          {(onReady, error) => (
+            <SectionBoundary title="Модуль товарів тимчасово недоступний" onError={onReady} loadError={error}>
+              <ProductFetcher playEntranceAnimations={false} onReady={onReady} />
+            </SectionBoundary>
+          )}
+        </DeferredHomeSection>
+      )}
 
-      <DeferredHomeSection
-        className="home-slot-brands"
-        label="Виробники автозапчастин"
-        preload={preloadBrandsSection}
-        tone="brands"
-      >
-        {(onReady, error) => (
-          <SectionBoundary title="Модуль брендів тимчасово недоступний" onError={onReady} loadError={error}>
-            <BrandCarousel playEntranceAnimations={false} onReady={onReady} />
+      {initialSyncedBrands && initialSyncedBrands.length > 0 ? (
+        <ServerHomeSection className="home-slot-brands" label="Виробники автозапчастин">
+          <SectionBoundary title="Модуль брендів тимчасово недоступний" onError={noop}>
+            <ServerBrandCarousel initialSyncedBrands={initialSyncedBrands} playEntranceAnimations={false} />
           </SectionBoundary>
-        )}
-      </DeferredHomeSection>
+        </ServerHomeSection>
+      ) : (
+        <DeferredHomeSection
+          className="home-slot-brands"
+          label="Виробники автозапчастин"
+          preload={preloadBrandsSection}
+          tone="brands"
+        >
+          {(onReady, error) => (
+            <SectionBoundary title="Модуль брендів тимчасово недоступний" onError={onReady} loadError={error}>
+              <BrandCarousel playEntranceAnimations={false} onReady={onReady} />
+            </SectionBoundary>
+          )}
+        </DeferredHomeSection>
+      )}
     </>
   );
 }

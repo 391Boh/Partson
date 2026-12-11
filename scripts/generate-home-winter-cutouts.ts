@@ -11,6 +11,10 @@ import { HOME_ARRIVAL_CARDS } from "../app/lib/home-arrivals";
 
 type Point = [number, number];
 
+// Photos whose studio background also shows through a closed opening
+// (the washer canister's handle).
+const ENCLOSED_BACKGROUND_CODES = new Set(["РТ-00005643"]);
+
 function simplify(points: Point[], tolerance = 1.1): Point[] {
   if (points.length <= 2) return points;
   const [ax, ay] = points[0], [bx, by] = points.at(-1)!;
@@ -27,23 +31,23 @@ function simplify(points: Point[], tolerance = 1.1): Point[] {
     : [points[0], points.at(-1)!];
 }
 
-function contourPath(points: Point[]): string {
-  const vertices = points.slice(0, -1);
-  const coordinate = (point: Point) => point.map((value) => Number(value.toFixed(2))).join(",");
-  const approach = (point: Point, neighbor: Point, radius: number): Point => {
-    const distance = Math.hypot(neighbor[0] - point[0], neighbor[1] - point[1]);
-    const t = distance ? radius / distance : 0;
-    return [point[0] + (neighbor[0] - point[0]) * t, point[1] + (neighbor[1] - point[1]) * t];
-  };
-  return vertices.map((point, index) => {
-    const previous = vertices[(index + vertices.length - 1) % vertices.length];
-    const next = vertices[(index + 1) % vertices.length];
-    const radius = Math.min(1.6, Math.hypot(previous[0] - point[0], previous[1] - point[1]) / 3, Math.hypot(next[0] - point[0], next[1] - point[1]) / 3);
-    return `${index ? "L" : "M"}${coordinate(approach(point, previous, radius))}Q${coordinate(point)} ${coordinate(approach(point, next, radius))}`;
-  }).join("") + "Z";
+// Closed Catmull-Rom spline through the simplified vertices, in source-pixel
+// units: the traced mask is 4x the photo, so the curve has no pixel steps.
+function contourPath(points: Point[], scale: number): string {
+  const v = points.slice(0, -1).map(([x, y]) => [x / scale, y / scale] as Point);
+  const n = v.length;
+  const c = (point: Point) => point.map((value) => Number(value.toFixed(2))).join(",");
+  let d = `M${c(v[0])}`;
+  for (let i = 0; i < n; i++) {
+    const p0 = v[(i - 1 + n) % n], p1 = v[i], p2 = v[(i + 1) % n], p3 = v[(i + 2) % n];
+    const c1: Point = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2: Point = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += `C${c(c1)} ${c(c2)} ${c(p2)}`;
+  }
+  return `${d}Z`;
 }
 
-function traceMask(mask: Uint8Array, width: number, height: number): string[] {
+function traceMask(mask: Uint8Array, width: number, height: number, scale = 1): string[] {
   const edges = new Map<number, number[]>();
   const stride = width + 1;
   const key = (x: number, y: number) => y * stride + x;
@@ -76,8 +80,8 @@ function traceMask(mask: Uint8Array, width: number, height: number): string[] {
       const [nx, ny] = points[(i + 1) % points.length]; return sum + x * ny - nx * y;
     }, 0) / 2;
     // Small islands are printed text and specks, not the product silhouette.
-    if (area < 400) continue;
-    paths.push(contourPath(simplify([...points, points[0]])));
+    if (Math.abs(area) < 400 * scale * scale * 4) continue;
+    paths.push(contourPath(simplify([...points, points[0]], 0.45 * scale), scale));
   }
   return paths;
 }
@@ -110,10 +114,33 @@ async function main() {
       if (y > 0) seed(i - width);
       if (y < height - 1) seed(i + width);
     }
-    // Drop specks: foreground islands under 40 px become background.
+    // Enclosed background: the washer canister's handle opening is studio
+    // white the border flood cannot reach. Only for listed photos — white
+    // labels on other products must stay opaque.
+    if (ENCLOSED_BACKGROUND_CODES.has(code)) {
+      const visited = new Uint8Array(size);
+      for (let i = 0; i < size; i++) {
+        if (!light[i] || background[i] || visited[i]) continue;
+        const region = [i]; visited[i] = 1;
+        let white = 0;
+        for (let cursor = 0; cursor < region.length; cursor++) {
+          const p = region[cursor], x = p % width, y = (p - x) / width;
+          if (Math.min(...data.subarray(p * channels, p * channels + 3)) >= 244) white++;
+          for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, y > 0 ? p - width : -1, y < height - 1 ? p + width : -1]) {
+            if (q < 0 || !light[q] || background[q] || visited[q]) continue;
+            visited[q] = 1; region.push(q);
+          }
+        }
+        if (region.length >= size * 0.002 && white >= region.length * 0.85) for (const p of region) background[p] = 1;
+      }
+    }
+
+    // Drop specks: foreground islands under ~0.07% of the photo become background.
+    const speck = Math.max(40, Math.round(size * 0.0007));
     const foreground = new Uint8Array(size);
     for (let i = 0; i < size; i++) foreground[i] = background[i] ? 0 : 1;
     const seen = new Uint8Array(size);
+    const components: number[][] = [];
     for (let i = 0; i < size; i++) {
       if (!foreground[i] || seen[i]) continue;
       const component = [i]; seen[i] = 1;
@@ -124,30 +151,80 @@ async function main() {
           seen[n] = 1; component.push(n);
         }
       }
-      if (component.length < 40) component.forEach((p) => { foreground[p] = 0; });
+      if (component.length < speck) component.forEach((p) => { foreground[p] = 0; });
+      else components.push(component);
+    }
+    // Inset thumbnails and loose captions in supplier photos (a small copy of
+    // the wiper in its corner) are not the product: islands under 2.5% of
+    // the largest piece go.
+    const largest = Math.max(0, ...components.map((component) => component.length));
+    const bounds = (component: number[]) => {
+      let minX = width, minY = height, maxX = 0, maxY = 0;
+      for (const p of component) {
+        const x = p % width, y = (p - x) / width;
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      }
+      return { minX, minY, maxX, maxY };
+    };
+    // A framed inset view drawn into a corner: its frame touches the photo's
+    // edge and stays within a quarter of it; whatever sits inside goes too.
+    const insets = components.filter((component) => component.length !== largest).map(bounds).filter((box) =>
+      (box.minX === 0 || box.minY === 0 || box.maxX === width - 1 || box.maxY === height - 1)
+      && box.maxX - box.minX < width * 0.25 && box.maxY - box.minY < height * 0.25);
+    for (const component of components) {
+      const box = bounds(component);
+      const inInset = insets.some((inset) => box.minX >= inset.minX && box.maxX <= inset.maxX && box.minY >= inset.minY && box.maxY <= inset.maxY);
+      if (component.length < largest * 0.025 || (component.length !== largest && inInset)) component.forEach((p) => { foreground[p] = 0; });
     }
 
-    // Feathered alpha (3x3 box blur) keeps anti-aliased edges soft against the gradient.
-    const alpha = new Uint8Array(size);
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      let sum = 0, count = 0;
+    // Soft, anti-aliased alpha: the binary mask blurred by under a pixel.
+    const mask = Buffer.alloc(size);
+    for (let i = 0; i < size; i++) mask[i] = foreground[i] ? 255 : 0;
+    const alpha = await sharp(mask, { raw: { width, height, channels: 1 } }).blur(0.6).extractChannel(0).raw().toBuffer();
+
+    // Edge pixels carry the studio white blended in: take their colour from
+    // the solid product pixels next to them, so no pale fringe shows on the
+    // blue gradient.
+    const isEdge = (i: number) => {
+      const x = i % width, y = (i - x) / width;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-        sum += foreground[ny * width + nx]; count++;
+        if (foreground[ny * width + nx] !== foreground[i]) return true;
       }
-      alpha[y * width + x] = foreground[y * width + x] ? Math.round((255 * sum) / count) : Math.round((128 * sum) / count);
-    }
+      return false;
+    };
+    const edge = new Uint8Array(size);
+    for (let i = 0; i < size; i++) if (alpha[i] > 0 && isEdge(i)) edge[i] = 1;
     const rgba = Buffer.alloc(size * 4);
     for (let i = 0; i < size; i++) {
-      rgba[i * 4] = data[i * channels]; rgba[i * 4 + 1] = data[i * channels + 1]; rgba[i * 4 + 2] = data[i * channels + 2];
-      rgba[i * 4 + 3] = alpha[i];
+      let r = data[i * channels], g = data[i * channels + 1], b = data[i * channels + 2];
+      if (edge[i]) {
+        const x = i % width, y = (i - x) / width;
+        let sr = 0, sg = 0, sb = 0, count = 0;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const n = ny * width + nx;
+          if (!foreground[n] || edge[n]) continue;
+          sr += data[n * channels]; sg += data[n * channels + 1]; sb += data[n * channels + 2]; count++;
+        }
+        if (count) { r = Math.round(sr / count); g = Math.round(sg / count); b = Math.round(sb / count); }
+      }
+      rgba[i * 4] = r; rgba[i * 4 + 1] = g; rgba[i * 4 + 2] = b; rgba[i * 4 + 3] = alpha[i];
     }
     const cut = image.src.replace(/\.webp$/, ".cut.webp");
-    await sharp(rgba, { raw: { width, height, channels: 4 } }).webp({ quality: 82, alphaQuality: 90, effort: 6 })
+    await sharp(rgba, { raw: { width, height, channels: 4 } }).webp({ quality: 86, alphaQuality: 100, effort: 6 })
       .toFile(path.join(process.cwd(), "public", cut));
 
-    const paths = traceMask(foreground, width, height);
+    // The contour is traced on a 4x, smoothed copy of the mask, then drawn
+    // as a spline: no pixel stairs at any screen density.
+    const scale = 4;
+    const big = await sharp(mask, { raw: { width, height, channels: 1 } })
+      .resize(width * scale, height * scale, { kernel: "cubic" }).blur(scale * 0.6).threshold(128).extractChannel(0).raw().toBuffer();
+    const bigMask = new Uint8Array(big.length);
+    for (let i = 0; i < big.length; i++) bigMask[i] = big[i] > 127 ? 1 : 0;
+    const paths = traceMask(bigMask, width * scale, height * scale, scale);
     // White halo + deep blue line: readable over the blue gradient and over
     // both dark (battery, heater) and pale (washer) products.
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" fill="none" stroke-linejoin="round" stroke-linecap="round"><defs><path id="contour" d="${paths.join("")}" vector-effect="non-scaling-stroke"/></defs><use href="#contour" stroke="#ffffff" stroke-width="4"/><use href="#contour" stroke="#1f6fa6" stroke-width="1.8"/></svg>\n`;

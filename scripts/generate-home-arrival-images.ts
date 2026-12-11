@@ -21,7 +21,7 @@ async function main() {
 
   // Complete every download before updating the manifest. An unavailable image
   // must fail the generation, never replace a known product with a placeholder.
-  for (const [items, size] of [[HOME_ARRIVAL_CARDS, 224], [HOME_ARRIVAL_FLOATING, 360]] as const) {
+  for (const [items, size] of [[HOME_ARRIVAL_CARDS, 448], [HOME_ARRIVAL_FLOATING, 360]] as const) {
     for (const { code } of items) {
       const response = await fetch(new URL(buildProductImagePath(code, undefined, { noFallback: true }), origin), {
         redirect: "error", signal: AbortSignal.timeout(15_000),

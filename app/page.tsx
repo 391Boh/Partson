@@ -13,6 +13,7 @@ import HomeNewArrivalsBanner from "./components/HomeNewArrivalsBanner";
 import HomeCatalogLinks from "./components/HomeCatalogLinks";
 import HomeWinterSection from "./components/HomeWinterSection";
 import { isWinterSeason } from "app/lib/home-winter";
+import { getHomePickerData } from "app/lib/home-picker-data";
 
 // The root page shares the root layout's segment, so the layout's
 // "%s | PartsON" title template doesn't apply here — name the brand directly.
@@ -52,12 +53,13 @@ export const metadata: Metadata = {
   }),
 };
 
-export default function HomePage() {
-  // The interactive catalogue modules are intentionally not hydrated from a
-  // page-sized server payload. HomeDeferredStack reserves their responsive
-  // geometry and loads each module shortly before it reaches the viewport.
-  // This keeps the hero response small and removes catalogue/brand lookups
-  // from the homepage's critical rendering path.
+export default async function HomePage() {
+  // The car, category and maker pickers render on the server: the page is
+  // static (ISR), so the category tree and a trimmed maker list (~50 KB in
+  // all) are read once per regeneration and the pickers arrive in the HTML
+  // with no loading preview. If either source fails, that picker falls back
+  // to loading in the browser (HomeDeferredStack).
+  const pickerData = await getHomePickerData();
   // Only the page's critical stylesheet blocks first paint:
   // React hoists this render-blocking <link> into <head>, and the root
   // layout's stylesheet loader sees it and fetches the full stylesheet
@@ -76,7 +78,7 @@ export default function HomePage() {
       />
       <HomeHighlightsSection />
       {isWinterSeason() ? <HomeWinterSection /> : <HomeNewArrivalsBanner />}
-      <HomeDeferredStack />
+      <HomeDeferredStack initialProductTree={pickerData.productTree} initialSyncedBrands={pickerData.syncedBrands} />
       <div className="home-section-stage home-section-stage-static">
         <AdvantagesSection />
       </div>

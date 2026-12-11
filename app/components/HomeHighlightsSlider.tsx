@@ -243,24 +243,31 @@ export default function HomeHighlightsSlider({ services, initialArticles = [], s
               </article>
             );
           })}
-          {/* One dot per article; the current one is a pill that fills over
-              the autoplay interval. Keyboard arrows (stage handler) and
-              swipes still step through the articles. */}
+          {/* Story-style pager: one segment per article (read ones filled, the
+              current one fills over the autoplay interval), a "3 / 9" count
+              and arrows. Keyboard arrows (stage handler) and swipes still
+              step through the articles. */}
           {hasSlides && <div className={`home-highlights-dots${rotating ? " is-playing" : ""}`} role="group" aria-label="Вибір статті" style={{ "--dot-interval": `${interval}ms` } as CSSProperties}>
             <button type="button" className="home-highlights-arrow" aria-label="Попередня стаття" onClick={() => select(selectedIndex - 1)}>
               <ChevronLeft size={18} strokeWidth={2.4} aria-hidden="true" />
             </button>
-            {items.map((item, index) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-label={`Стаття ${index + 1} з ${items.length}: ${item.title}`}
-                aria-current={index === selectedIndex ? "true" : undefined}
-                onClick={() => select(index)}
-              >
-                <span key={index === selectedIndex ? `on:${selected.id}` : "off"} />
-              </button>
-            ))}
+            <span className="home-highlights-count" aria-hidden="true">
+              <b>{selectedIndex + 1}</b> / {items.length}
+            </span>
+            <span className="home-highlights-track">
+              {items.map((item, index) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-label={`Стаття ${index + 1} з ${items.length}: ${item.title}`}
+                  aria-current={index === selectedIndex ? "true" : undefined}
+                  data-done={index < selectedIndex || undefined}
+                  onClick={() => select(index)}
+                >
+                  <span key={index === selectedIndex ? `on:${selected.id}` : "off"} />
+                </button>
+              ))}
+            </span>
             <button type="button" className="home-highlights-arrow" aria-label="Наступна стаття" onClick={() => select(selectedIndex + 1)}>
               <ChevronRight size={18} strokeWidth={2.4} aria-hidden="true" />
             </button>

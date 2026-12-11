@@ -11,6 +11,7 @@ import {
 } from "app/lib/product-related";
 import { resolveWithTimeout } from "app/lib/resolve-with-timeout";
 import { getProductRegisterAnalogs, type RegisterAnalog } from "app/lib/product-register-analogs";
+import { filterOwnRegisterAnalogs } from "app/lib/catalog-server";
 import ProductCrossReferences from "app/components/ProductCrossReferences";
 import ProductRelatedItemsClientSection from "app/components/ProductRelatedItemsClientSection";
 import { buildProductPath, buildVisibleProductName } from "app/lib/product-url";
@@ -123,7 +124,7 @@ export default async function ProductRelatedItemsSection({
           RELATED_SSR_TIMEOUT_MS
         ),
         resolveWithTimeout<RegisterAnalog[]>(
-          () => getProductRegisterAnalogs(code),
+          () => getProductRegisterAnalogs(code).then((analogs) => filterOwnRegisterAnalogs({ code, article, name }, analogs)),
           [],
           REGISTER_ANALOGS_TIMEOUT_MS
         ),

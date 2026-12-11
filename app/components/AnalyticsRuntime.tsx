@@ -495,29 +495,48 @@ export default function AnalyticsRuntime({
     // Google Ads model the conversions of visitors who ignored the banner.
     // Keep third party downloads behind the page's own resources; page
     // views/events remain queued in dataLayer until the loader is ready.
+    // Staged so the three vendors never parse in the same frame: the Google
+    // tag first (page views and conversions are queued for it), the Meta
+    // pixel one idle slot later, Plerdy last.
+    const isOrderPage = window.location.pathname.startsWith("/success");
+    const cancels: Array<() => void> = [];
+    let started = false;
     const load = () => {
+      if (started) return;
+      started = true;
       loadAnalyticsScript(mode, googleTagManagerId, googleAnalyticsId);
-      if (metaPixelAllowed) loadMetaPixelScript();
-      if (analyticsGranted) {
-        loadPlerdyScript(plerdySiteHash, plerdySuid);
-      }
+      cancels.push(
+        scheduleBackgroundTask(
+          () => {
+            if (metaPixelAllowed) loadMetaPixelScript();
+            if (analyticsGranted) {
+              cancels.push(
+                scheduleBackgroundTask(() => loadPlerdyScript(plerdySiteHash, plerdySuid), {
+                  delayMs: isOrderPage ? 0 : 2_500,
+                })
+              );
+            }
+          },
+          { delayMs: isOrderPage ? 0 : 1_200 }
+        )
+      );
     };
     // The tag's ~350 KB of script is the largest main-thread cost of a first
-    // visit: start it a few seconds after load or at the first interaction,
-    // whichever comes first. The order page loads it at once so the purchase
-    // conversion can't be lost to a quickly closed tab.
-    const cancel = scheduleBackgroundTask(load, {
-      delayMs: window.location.pathname.startsWith("/success") ? 0 : 3_000,
-    });
+    // visit: start it a few seconds after load or soon after the first
+    // interaction, whichever comes first. The interaction only queues it for
+    // the next idle moment (never inside the tap/scroll itself, which would
+    // hurt INP). The order page loads it at once so the purchase conversion
+    // can't be lost to a quickly closed tab.
+    cancels.push(scheduleBackgroundTask(load, { delayMs: isOrderPage ? 0 : 4_000 }));
     const interactionEvents = ["pointerdown", "keydown", "touchstart"] as const;
-    const loadNow = () => {
-      cancel();
-      load();
+    const loadSoon = () => {
+      for (const type of interactionEvents) window.removeEventListener(type, loadSoon);
+      cancels.push(scheduleBackgroundTask(load, { delayMs: 400, idleTimeoutMs: 1_500 }));
     };
-    for (const type of interactionEvents) window.addEventListener(type, loadNow, { once: true, passive: true });
+    for (const type of interactionEvents) window.addEventListener(type, loadSoon, { passive: true });
     return () => {
-      cancel();
-      for (const type of interactionEvents) window.removeEventListener(type, loadNow);
+      for (const cancel of cancels) cancel();
+      for (const type of interactionEvents) window.removeEventListener(type, loadSoon);
     };
   }, [
     enabled,

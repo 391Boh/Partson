@@ -2,33 +2,33 @@
 // Provenance: real 1C product photos, keyed by their exact product codes.
 export const HOME_WINTER_IMAGES: Record<string, { src: string; width: number; height: number }> = {
   "РТ-00002067": {
-    "src": "/images/home/winter/00002067-12b9afe4b743.webp",
-    "width": 240,
-    "height": 240
+    "src": "/images/home/winter/00002067-505d219bb589.webp",
+    "width": 480,
+    "height": 480
   },
   "РТ-00006517": {
-    "src": "/images/home/winter/00006517-fa003ae85176.webp",
-    "width": 240,
-    "height": 240
+    "src": "/images/home/winter/00006517-f4a74466297b.webp",
+    "width": 480,
+    "height": 480
   },
   "РТ-00004134": {
-    "src": "/images/home/winter/00004134-9fbad19f41a8.webp",
-    "width": 240,
-    "height": 240
+    "src": "/images/home/winter/00004134-d3de331f0e07.webp",
+    "width": 480,
+    "height": 480
   },
   "РТ-00005643": {
-    "src": "/images/home/winter/00005643-3cc210e7c83a.webp",
-    "width": 240,
-    "height": 240
+    "src": "/images/home/winter/00005643-c4beb99ac394.webp",
+    "width": 480,
+    "height": 480
   },
   "00-00005113": {
-    "src": "/images/home/winter/00-00005113-b0b75d032f50.webp",
-    "width": 240,
-    "height": 159
+    "src": "/images/home/winter/00-00005113-747e9d62d989.webp",
+    "width": 480,
+    "height": 318
   },
   "РТ-00002372": {
-    "src": "/images/home/winter/00002372-6c9e11a8aad2.webp",
-    "width": 240,
-    "height": 240
+    "src": "/images/home/winter/00002372-bd957efe7169.webp",
+    "width": 480,
+    "height": 480
   }
 };

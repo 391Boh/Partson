@@ -6,6 +6,7 @@ import { getProductPromoPriceOverride } from "./product-promo-overrides";
 import { isPublicCatalogProduct } from "./public-catalog-product";
 import { getProductTreeDataset } from "app/lib/product-tree";
 import { buildAnalogIndex, compactAnalogKey, findAnalogsOfMatches, type AnalogIndex } from "app/lib/catalog-analog-index";
+import { parseAnalogCodesFromName } from "app/lib/product-url";
 import { articleRelaxations, buildSearchVocabulary, compareProductNames, correctSearchSpelling, decodeSearchCursor, encodeSearchCursor, compactSearchCode, isSearchArticleAllowed, layoutAlternatives, matchesCrossNumbers, matchesSearchField, rankSearchMatches, searchAlternatives, stemVariants, searchProductFields, WEAK_LITERAL_HITS, type SearchField, type SearchSortOrder } from "app/lib/catalog-search";
 
 export interface CatalogProduct {
@@ -4382,6 +4383,37 @@ export const getFreshSnapshotProduct = (codeOrArticle: string): CatalogProduct |
   return key ? getSnapshotProductIndex()?.get(key) ?? null : null;
 };
 
+// Every active promo price (EUR) keyed by the snapshot's product key (code,
+// lower-cased), with admin promo edits applied. Partner/admin-only: the only
+// caller is /api/partner-promos, which checks the token first. Lets a partner
+// see promo prices on product pages and recommendation cards at once instead
+// of after a per-product live lookup.
+export const listSnapshotPromoPrices = async (): Promise<Record<string, number>> => {
+  await getFullCatalogSnapshot();
+  const snapshot = fullCatalogState.cache;
+  if (!snapshot) return {};
+  const out: Record<string, number> = {};
+  for (const key of snapshot.promoKeys) {
+    const offer = readSnapshotPromoOffer(key, snapshot);
+    if (offer.hasPromo && typeof offer.promoPriceEuro === "number" && offer.promoPriceEuro > 0) out[key] = offer.promoPriceEuro;
+  }
+  return out;
+};
+
+// Public promo teaser (flag + whole percent, never the amount) for a product
+// already in the warm snapshot — e.g. header search suggestions. Null when the
+// snapshot is cold.
+export const peekSnapshotPromoTeaser = (
+  product: Pick<CatalogProduct, "code" | "article" | "priceEuro">
+): { hasPromo: boolean; promoPercent: number | null } | null => {
+  const snapshot = fullCatalogState.cache;
+  if (!snapshot) return null;
+  const key = catalogItemKey(product);
+  if (!key) return null;
+  const offer = readSnapshotPromoOffer(key, snapshot, product.priceEuro);
+  return { hasPromo: offer.hasPromo, promoPercent: offer.hasPromo ? offer.promoPercent : null };
+};
+
 function readSnapshotPromoOffer(key: string, snapshot: FullCatalogSnapshot & { fetchedAt: number }, regularPrice?: number | null): PromoOffer {
   const override = getProductPromoPriceOverride(key, snapshot.fetchedAt);
   if (override === undefined) {
@@ -5248,3 +5280,139 @@ export const fetchCatalogProductsByHeaderSearchQuery = async (
   const fallback = await run(lookupFields, compactQuery);
   return fallback.slice(0, limit);
 };
+
+// ---------------------------------------------------------------------------
+// Analog numbers that belong to this product only.
+//
+// 1C's analog register merges number lists into groups: the "auto-…" groups
+// join the "(…)" lists of product names by any shared number, and supplier
+// (BM) groups can lump a part with the assembly it belongs to. A clutch-cable
+// end (03878) lists its bracket (212822), the bracket's name lists a cable
+// (AD070168), and every cable number ended up among the cable end's
+// "аналоги". Here a number is kept only when:
+// - a statement naming this product carries it (its own "(…)" list, or the
+//   list of a product that names this article — no chains, as in
+//   catalog-analog-index.ts), or
+// - it comes from a register group whose other catalog products are all the
+//   same kind of part as this one (a filter group of filters only).
+// ---------------------------------------------------------------------------
+
+const ANALOG_KIND_SKIP = /^(комплект|к-т|к-кт|набір|ремкомплект|р\/к|рем\.?)$/u;
+// Ukrainian adjectives ("масляний", "гальмівних", "задні") lead many 1C
+// names; the part itself is the first noun.
+const ANALOG_KIND_ADJECTIVE = /(ий|ій|ні|них|ного|ної|ові|ове|ька|ькі|ські|ська|дня|ая|ый|ой|ие|ые|ых)$/u;
+const analogPartKind = (name: string | undefined) => {
+  const words = (name || "")
+    .toLocaleLowerCase("uk-UA")
+    .replace(/\([^)]*\)?/gu, " ")
+    .split(/[^\p{L}/-]+/u)
+    .filter((word) => word.length >= 3 && /\p{L}/u.test(word));
+  for (const word of words) {
+    if (ANALOG_KIND_SKIP.test(word)) continue;
+    if (ANALOG_KIND_ADJECTIVE.test(word) && word.length > 4) continue;
+    return analogKindStem(word);
+  }
+  return words[0] ? analogKindStem(words[0]) : "";
+};
+// Russian and short spellings 1C names mix with the Ukrainian ones.
+const ANALOG_KIND_SYNONYMS: Record<string, string> = {
+  "стойк": "стійк", "шрус": "шарні", "с/бло": "сайле", "сайлн": "сайле", "опорн": "опора",
+  "подшп": "підши", "подши": "підши", "тяга": "тяга", "амарт": "аморт", "пыльн": "пилов", "пильн": "пилов",
+};
+const analogKindStem = (word: string) => {
+  const stem = word.slice(0, 5);
+  return ANALOG_KIND_SYNONYMS[stem] ?? ANALOG_KIND_SYNONYMS[word.slice(0, 4)] ?? stem;
+};
+
+const MAX_DIRECT_ANALOG_STATEMENTS = 40;
+let analogStatementIndex: {
+  products: CatalogProduct[];
+  statements: string[][];
+  withKey: Map<string, number[]>;
+  byArticle: Map<string, CatalogProduct[]>;
+} | null = null;
+const getAnalogStatementIndex = (snapshot: FullCatalogSnapshot) => {
+  if (analogStatementIndex?.products === snapshot.products) return analogStatementIndex;
+  const withKey = new Map<string, number[]>();
+  const byArticle = new Map<string, CatalogProduct[]>();
+  const statements = snapshot.products.map((product, index) => {
+    const article = compactAnalogKey(product.article);
+    if (article.length >= 4) {
+      const list = byArticle.get(article);
+      if (list) list.push(product);
+      else byArticle.set(article, [product]);
+    }
+    const keys = [...new Set([article, ...parseAnalogCodesFromName(product.name || "").map(compactAnalogKey)])]
+      .filter((key) => key.length >= 4 && /\d/.test(key));
+    for (const key of keys) {
+      const list = withKey.get(key);
+      if (list) list.push(index);
+      else withKey.set(key, [index]);
+    }
+    return keys;
+  });
+  analogStatementIndex = { products: snapshot.products, statements, withKey, byArticle };
+  return analogStatementIndex;
+};
+
+const waitForRegisterNumberGroups = async (timeoutMs: number) => {
+  const groups = getRegisterNumberGroups();
+  if (groups || !registerNumbersState.loading) return groups;
+  await Promise.race([registerNumbersState.loading, new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
+  return registerNumbersState.groups;
+};
+
+export async function filterOwnRegisterAnalogs<T extends { article: string; code?: string }>(
+  product: { code: string; article: string; name: string },
+  analogs: T[]
+): Promise<T[]> {
+  if (analogs.length === 0) return analogs;
+  const ownArticle = compactAnalogKey(product.article);
+  const ownCode = product.code.trim();
+  const ownKind = analogPartKind(product.name);
+  const direct = new Set(
+    [ownArticle, ...parseAnalogCodesFromName(product.name).map(compactAnalogKey)].filter(Boolean)
+  );
+
+  await getFullCatalogSnapshot().catch(() => null);
+  const snapshot = fullCatalogState.cache;
+  const groups = await waitForRegisterNumberGroups(1_000);
+  if (snapshot) {
+    const index = getAnalogStatementIndex(snapshot);
+    const listing = ownArticle.length >= 4 ? index.withKey.get(ownArticle) ?? [] : [];
+    if (listing.length <= MAX_DIRECT_ANALOG_STATEMENTS) {
+      for (const source of listing) for (const key of index.statements[source]) direct.add(key);
+    }
+  }
+
+  // Register groups holding this product whose other parts are all its kind.
+  const pureGroupNumbers = new Set<string>();
+  if (snapshot && groups && ownKind) {
+    const index = getAnalogStatementIndex(snapshot);
+    const byCode = getSnapshotProductIndex();
+    for (const group of groups) {
+      const numbers = group.numbers.map(compactAnalogKey);
+      if (!group.codes.includes(ownCode) && !(ownArticle && numbers.includes(ownArticle))) continue;
+      const members = new Map<string, CatalogProduct>();
+      for (const code of group.codes) {
+        const member = byCode?.get(normalizeFacetValue(code));
+        if (member?.code) members.set(member.code, member);
+      }
+      for (const number of numbers) for (const member of index.byArticle.get(number) ?? []) if (member.code) members.set(member.code, member);
+      members.delete(ownCode);
+      // Mostly this kind of part: supplier lists mix in the odd kit or
+      // spelling; a cable group around a cable end is not this part's.
+      const others = [...members.values()];
+      const sameKind = others.filter((member) => analogPartKind(member.name) === ownKind).length;
+      if (others.length === 0 || sameKind * 2 >= others.length) {
+        for (const number of numbers) pureGroupNumbers.add(number);
+      }
+    }
+  }
+
+  return analogs.filter((analog) => {
+    // "4101705 (FTE (Valeo))" — the brand written into the number.
+    const key = compactAnalogKey(analog.article.replace(/\s*\(.*$/u, ""));
+    return direct.has(key) || pureGroupNumbers.has(key);
+  });
+}

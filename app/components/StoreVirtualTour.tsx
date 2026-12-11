@@ -44,8 +44,8 @@ export default function StoreVirtualTour({ embedUrl, tourUrl }: Props) {
     >
       <div ref={frameRef} className="home-store-tour-frame !h-[clamp(260px,52vw,420px)] overflow-hidden rounded-[20px] lg:!h-auto lg:min-h-[380px] lg:flex-1" aria-busy={state === "loading"}>
         {!interactive && <span className="pointer-events-none absolute left-3 top-3 z-[2] inline-flex items-center gap-1.5 rounded-full bg-[#0b2233]/70 px-3 py-1.5 text-[12px] font-bold text-white ring-1 ring-white/15 backdrop-blur-md"><span className="text-[#5eead4]">360°</span>Тур магазином</span>}
-        {/* eslint-disable-next-line @next/next/no-img-element -- 20KB local facade poster, independent of Google */}
-        <img className="home-store-tour-poster" src="/storefront/photos/bg/store-1.webp" width="600" height="400" alt="Фасад магазину PartsON у Львові" loading="lazy" decoding="async" />
+        {/* eslint-disable-next-line @next/next/no-img-element -- local facade poster (600/1280 w), independent of Google */}
+        <img className="home-store-tour-poster" src="/storefront/photos/bg/store-1.webp" srcSet="/storefront/photos/bg/store-1.webp 600w, /storefront/photos/bg/store-1-1280.webp 1280w" sizes="(min-width: 1024px) 58vw, 100vw" width="600" height="400" alt="Фасад магазину PartsON у Львові" loading="lazy" decoding="async" />
         {interactive && !loaded && <div className="home-store-tour-placeholder">
           <p role="status">{state === "error" ? "Не вдалося завантажити тур 360°." : "Завантажуємо тур 360°…"}</p>
           {state === "error" && <button type="button" onClick={retry}>Спробувати ще раз</button>}

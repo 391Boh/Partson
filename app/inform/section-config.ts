@@ -197,7 +197,7 @@ export const informationSections: InformationSection[] = [
     pageHeading: "Магазин PartsON у Львові: вул. Перфецького, 8",
     // The snippet answers what this page is searched for: the address and
     // the hours ("перфецького 8", "графік роботи"), not a list of sections.
-    seoTitle: "Автозапчастини на Перфецького, 8, Львів: графік роботи",
+    seoTitle: "Перфецького, 8, Львів: магазин автозапчастин, графік роботи",
     seoDescription: appendSeoContact(
       "PartsON у Львові: вул. Перфецького, 8. Працюємо без вихідних: Пн–Пт 08:00–19:00, Сб 08:00–18:00, Нд 08:00–16:00. Карта проїзду, маршрут і самовивіз замовлень."
     ),

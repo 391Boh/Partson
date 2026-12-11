@@ -616,7 +616,7 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
 
           <div className="relative grid max-w-4xl gap-5">
             <div className="directory-detail-identity grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
-              <div className="flex h-24 w-36 items-center justify-center overflow-hidden rounded-[24px] border border-white/90 bg-white/86 p-2 shadow-[0_18px_42px_rgba(15,23,42,0.09),0_0_0_6px_rgba(20,184,166,0.06)] ring-1 ring-teal-100/80 sm:h-28 sm:w-44 sm:p-3">
+              <div className="directory-hub-tile">
                 {/* The system's own illustration reads at a glance; a random
                     product photo from it did not. */}
                 <Image
@@ -625,7 +625,6 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
                   width={160}
                   height={160}
                   sizes="(min-width: 640px) 120px, 80px"
-                  className="h-full w-full object-contain"
                   priority
                 />
               </div>

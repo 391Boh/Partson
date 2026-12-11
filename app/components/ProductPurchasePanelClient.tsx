@@ -8,6 +8,7 @@ import { useProductQuantity } from "app/lib/use-product-quantity";
 import { BACKORDER_LEAD_TIME } from "app/lib/backorder";
 import ProductPageActions from "app/components/ProductPageActions";
 import ProductViewTracking from "app/components/ProductViewTracking";
+import { findPartnerPromo, loadPartnerPromos, readPartnerPromos, type PartnerPromos } from "app/lib/partner-promos-client";
 import { loadPrivateProductPrice } from "app/lib/private-product-price-client";
 
 type ProductPurchasePanelClientProps = {
@@ -458,11 +459,26 @@ export default function ProductPurchasePanelClient(
     }
 
     let cancelled = false;
+    let confirmed = false;
     const cacheKey = partnerPriceCacheKey(partnerRequestUrl);
     const cached = readCachedPartnerPrice(cacheKey);
+    // The partner's promo map (all promo items, fetched once per 10 min)
+    // answers at once, even on a first visit to this product; the live
+    // per-item read below then confirms it.
+    const applyPromoMap = (map: PartnerPromos | null) => {
+      if (cancelled || !map?.isPartner) return false;
+      const promo = findPartnerPromo(map, lookupKeys);
+      setIsPartner(true);
+      setPromoPriceUah(promo?.uah ?? null);
+      return true;
+    };
     if (cached) {
       setIsPartner(cached.isPartner);
       setPromoPriceUah(cached.isPartner ? cached.promoPriceUah : null);
+    } else if (!applyPromoMap(readPartnerPromos())) {
+      void loadPartnerPromos().then((map) => {
+        if (!cancelled && !confirmed) applyPromoMap(map);
+      });
     }
 
     const loadPartnerPrice = async () => {
@@ -479,6 +495,7 @@ export default function ProductPurchasePanelClient(
           : null;
 
       writeCachedPartnerPrice(cacheKey, { isPartner: partnerAccess, promoPriceUah: nextPromoPrice });
+      confirmed = true;
       if (!cancelled) {
         setIsPartner(partnerAccess);
         setPromoPriceUah(nextPromoPrice);

@@ -17,6 +17,7 @@ import { buildSeoSlug } from "app/lib/seo-slug";
 import { pluralizeManufacturers, pluralizeProducts, pluralizeUk } from "app/lib/pluralize-uk";
 import { brands } from "./brandsData";
 import { getManufacturerCounts, type ManufacturerCountsApiPayload } from "app/lib/manufacturer-counts-client";
+import { scheduleBackgroundTask } from "app/lib/schedule-background-task";
 
 // Three columns, two rows per page.
 const ITEMS_PER_PAGE = 6;
@@ -713,27 +714,34 @@ export default function BrandCarousel({
     // real invocation and permanently block the fetch — the counts would
     // just never load. `cancelled` below already makes a stale response's
     // setState a no-op, which is all the de-duplication this needs.
-    if (initialSyncedBrands && initialSyncedBrands.length > 0) {
-      setIsSyncReady(true);
-      return;
-    }
+    // A server-provided list renders at once; the full payload (with the
+    // makers' own descriptions, same order) then refines it in the
+    // background, so the tiles never reorder.
+    const hasInitial = Boolean(initialSyncedBrands && initialSyncedBrands.length > 0);
+    if (hasInitial) setIsSyncReady(true);
 
     let cancelled = false;
 
-    getManufacturerCounts()
+    const sync = () => getManufacturerCounts()
       .then((payload: ManufacturerCountsApiPayload | null) => {
         if (cancelled) return;
         const items = payload?.clientProducers;
         if (!Array.isArray(items) || items.length === 0) return;
-        setSyncedBrands(items.map(normalizeSyncedBrand));
+        startTransition(() => setSyncedBrands(items.map(normalizeSyncedBrand)));
       })
       .catch(() => {})
       .finally(() => {
         if (!cancelled) setIsSyncReady(true);
       });
+    // With a server list nothing waits on this request: keep it off the
+    // page's first load.
+    const cancelSync = hasInitial
+      ? scheduleBackgroundTask(() => { void sync(); }, { delayMs: 2500, waitForLoad: true })
+      : (void sync(), undefined);
 
     return () => {
       cancelled = true;
+      cancelSync?.();
     };
   }, [initialSyncedBrands]);
 

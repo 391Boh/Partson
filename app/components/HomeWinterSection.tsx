@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { ArrowRight, ArrowUpRight, Clock3 } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronRight, Clock3, Snowflake } from "lucide-react";
 import HomeSeasonTabs from "./HomeSeasonTabs";
 import HomeWinterBackdrop from "./HomeWinterBackdrop";
 import { buildCatalogCategoryPath } from "app/lib/catalog-links";
@@ -41,17 +41,19 @@ function SeasonGrid({ cards, label }: { cards: SeasonCard[]; label: string }) {
   );
 }
 
-function SeasonHead({ title, accent, lead, cta }: { title: string; accent: string; lead: string; cta: { href: string; label: string } }) {
+function SeasonHead({ title, accent, lead, cta }: { title: string; accent: string; lead: string; cta?: { href: string; label: string } }) {
   return (
     <div className="home-season-head">
       <div>
         <h3 className="home-winter-title">{title} <span>{accent}</span></h3>
         <p className="home-winter-lead">{lead}</p>
       </div>
-      <Link href={cta.href} prefetch={false} className="home-winter-cta">
-        {cta.label}
-        <span><ArrowRight size={18} aria-hidden="true" /></span>
-      </Link>
+      {cta ? (
+        <Link href={cta.href} prefetch={false} className="home-winter-cta">
+          {cta.label}
+          <span><ArrowRight size={18} aria-hidden="true" /></span>
+        </Link>
+      ) : null}
     </div>
   );
 }
@@ -59,7 +61,6 @@ function SeasonHead({ title, accent, lead, cta }: { title: string; accent: strin
 // Seasonal block, winter months: a "Готуємо до зими" tab (default) and a
 // "Нові надходження" tab. Off-season the page renders HomeNewArrivalsBanner.
 export default function HomeWinterSection() {
-  const [lead] = HOME_WINTER_CARDS;
   const winterCards: SeasonCard[] = HOME_WINTER_CARDS.flatMap((card) => {
     const image = HOME_WINTER_IMAGES[card.code];
     return image ? [{
@@ -94,14 +95,23 @@ export default function HomeWinterSection() {
                     title="Готуємо авто"
                     accent="до зими"
                     lead="Ланцюги, акумулятори, зимовий омивач і все, щоб завестися в мороз та доїхати по снігу."
-                    cta={{ href: lead.href, label: lead.title }}
                   />
                   <SeasonGrid cards={winterCards} label="Зимові товари" />
-                  <nav aria-label="Ще для зими" className="home-winter-links">
-                    <span>Ще для зими:</span>
-                    {HOME_WINTER_LINKS.map((link) => (
-                      <Link key={link.label} href={link.href} prefetch={false}>{link.label}</Link>
-                    ))}
+                  <nav aria-labelledby="home-winter-more" className="home-winter-links">
+                    <p id="home-winter-more" className="home-winter-links-label">
+                      <Snowflake size={16} aria-hidden="true" />
+                      Ще для зими
+                    </p>
+                    <ul>
+                      {HOME_WINTER_LINKS.map((link) => (
+                        <li key={link.label}>
+                          <Link href={link.href} prefetch={false}>
+                            <span>{link.label}</span>
+                            <ChevronRight size={16} aria-hidden="true" />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
                   </nav>
                 </>
               ),

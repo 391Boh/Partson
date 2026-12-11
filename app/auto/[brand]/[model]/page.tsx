@@ -23,6 +23,7 @@ import {
   directoryTitleClass,
 } from "app/components/catalog-directory-styles";
 import { getCategoryIconPath } from "app/lib/category-icons";
+import { darkLogoFor } from "app/lib/dark-logo";
 import { categoryHueStyle } from "app/lib/category-hue";
 import {
   findCarBrandBySlug,
@@ -151,18 +152,36 @@ const displayModel = (model: string) => formatCarModelName(model);
 // " | PartsON" is appended by the layout; Google cuts titles past ~65 chars,
 // so the count and then "ціни" give way before the model and years do.
 const MODEL_TITLE_MAX_LENGTH = 65 - " | PartsON".length;
+// People search generations in digits ("focus 2", "golf 4", "т5" aside):
+// "Focus II" also reads as "Focus 2" in the title and snippet. "I" alone is
+// left out — nobody searches "Mulsanne 1".
+const ROMAN_GENERATIONS: Record<string, number> = { II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 };
+const arabicModelAlias = (display: string) => {
+  const match = display.match(/^(.+?)\s+(II|III|IV|V|VI|VII|VIII|IX|X)(?=\s|$)/u);
+  if (!match || /\d$/u.test(match[1])) return "";
+  return `${match[1]} ${ROMAN_GENERATIONS[match[2]]}`;
+};
+
 const buildModelTitle = (brand: string, model: string, facts: ModelSeoFacts) => {
   const years = formatModelYears(facts.years);
-  const name = `Запчастини ${brand} ${displayModel(model)}${years ? ` ${years}` : ""}`;
-  const candidates = facts.products > 0
-    ? [`${name}: ціни, ${formatCount(facts.products)} ${pluralize(facts.products, "товар", "товари", "товарів")}`, `${name}: ціни`, name]
-    : [`${name}: підбір і ціни`, name];
+  const alias = arabicModelAlias(displayModel(model));
+  const build = (withAlias: boolean) =>
+    `Запчастини ${brand} ${displayModel(model)}${withAlias && alias ? ` (${alias})` : ""}${years ? ` ${years}` : ""}`;
+  const name = build(false);
+  const candidates = [true, false].flatMap((withAlias) => {
+    const head = build(withAlias);
+    return facts.products > 0
+      ? [`${head}: ціни, ${formatCount(facts.products)} ${pluralize(facts.products, "товар", "товари", "товарів")}`, `${head}: ціни`, head]
+      : [`${head}: підбір і ціни`, head];
+  });
   return candidates.find((title) => title.length <= MODEL_TITLE_MAX_LENGTH) ?? name;
 };
 
 const buildModelGroupsDescription = (brand: string, model: string, facts: ModelSeoFacts) => {
   const years = formatModelYears(facts.years);
-  const car = `${formatCarBrandWithCyrillic(brand)} ${displayModel(model)}${years ? ` (${years})` : ""}`;
+  const alias = arabicModelAlias(displayModel(model));
+  const note = [alias, years].filter(Boolean).join(", ");
+  const car = `${formatCarBrandWithCyrillic(brand)} ${displayModel(model)}${note ? ` (${note})` : ""}`;
   if (facts.products === 0) {
     return `Запчастини для ${car}: підбір деталей за моделлю та VIN, оригінали й аналоги з цінами в каталозі PartsON. Доставка по Україні, самовивіз у Львові.`;
   }
@@ -244,6 +263,7 @@ export async function generateMetadata({ params }: AutoModelPageProps): Promise<
       `запчастини ${brandLower} ${modelLower} львів`,
       ...(yearsText ? [`запчастини ${brandLower} ${modelLower} ${yearsText}`] : []),
       ...(cyrillicBrand ? [`запчастини ${cyrillicBrand} ${modelLower}`] : []),
+      ...(arabicModelAlias(displayModel(model)) ? [`запчастини ${brandLower} ${arabicModelAlias(displayModel(model)).toLowerCase()}`] : []),
       "підбір автозапчастин за моделлю",
     ],
     openGraphTitle: `${title} | PartsON`,
@@ -596,16 +616,15 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
               <div className="relative grid items-stretch gap-4">
                 <div className="rounded-[24px] border border-white/85 bg-white/74 p-5 shadow-[0_18px_42px_rgba(15,23,42,0.065)] ring-1 ring-sky-100/65 sm:p-7">
                   <div className="directory-detail-identity grid gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start">
-                    <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-[24px] border border-white/95 bg-white/95 p-4 shadow-[0_16px_36px_rgba(15,23,42,0.09)] ring-1 ring-sky-100/80 sm:h-28 sm:w-28">
+                    <div className="directory-hub-tile">
                       <Image
-                        src={brandEntry.logo}
+                        src={darkLogoFor(brandEntry.logo) ?? brandEntry.logo}
                         alt={`Логотип марки автомобіля ${brand}`}
                         width={96}
                         height={96}
-                        sizes="(min-width: 640px) 76px, 64px"
-                        className="h-full w-full object-contain"
+                        sizes="(min-width: 640px) 120px, 80px"
                         priority
-                        unoptimized={brandEntry.logo.endsWith(".svg")}
+                        unoptimized={brandEntry.logo.endsWith(".svg") && !darkLogoFor(brandEntry.logo)}
                       />
                     </div>
 
@@ -688,6 +707,9 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
     );
   }
 
+  const listedProducts = [...fitmentProducts.items, ...nameMatchProducts]
+    .filter((product) => product.href.startsWith("/product/"))
+    .slice(0, 30);
   const collectionJsonLd = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
@@ -707,17 +729,25 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
       height: 630,
       caption: `Запчастини ${brand} ${displayModel(model)}`,
     },
-    mainEntity: {
-      "@type": "ItemList",
-      name: `Групи запчастин для ${brand} ${displayModel(model)}`,
-      numberOfItems: groups.length,
-      itemListElement: groups.map((group, index) => ({
-        "@type": "ListItem",
-        position: index + 1,
-        name: group.label,
-        url: `${siteUrl}${buildCatalogCarSearchPath(searchTerm, group.filterGroup, group.filterSubcategory)}`,
-      })),
-    },
+    // The group cards open filtered /katalog?search= URLs, which robots.txt
+    // keeps out of the index: the list Google reads names the product pages
+    // shown here instead (verified fitment first), which it can crawl.
+    ...(listedProducts.length > 0
+      ? {
+          mainEntity: {
+            "@type": "ItemList",
+            name: `Запчастини для ${brand} ${displayModel(model)}`,
+            numberOfItems: listedProducts.length,
+            itemListElement: listedProducts.map((product, index) => ({
+              "@type": "ListItem",
+              position: index + 1,
+              name: product.name,
+              url: `${siteUrl}${product.href}`,
+            })),
+          },
+        }
+      : {}),
+    about: groups.slice(0, 20).map((group) => ({ "@type": "Thing", name: group.label })),
   };
 
   return (
@@ -743,16 +773,15 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
 
             <div className="relative max-w-3xl">
               <div className="directory-detail-identity grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
-                <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-[24px] border border-white/90 bg-white/90 p-4 sm:h-28 sm:w-28">
+                <div className="directory-hub-tile">
                   <Image
-                    src={brandEntry.logo}
+                    src={darkLogoFor(brandEntry.logo) ?? brandEntry.logo}
                     alt={`Логотип марки автомобіля ${brand}`}
                     width={96}
                     height={96}
-                    sizes="(min-width: 640px) 76px, 64px"
-                    className="h-full w-full object-contain"
+                    sizes="(min-width: 640px) 120px, 80px"
                     priority
-                    unoptimized={brandEntry.logo.endsWith(".svg")}
+                    unoptimized={brandEntry.logo.endsWith(".svg") && !darkLogoFor(brandEntry.logo)}
                   />
                 </div>
 

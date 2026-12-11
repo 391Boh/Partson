@@ -16,7 +16,7 @@ import GroupItemProducerList from "app/components/GroupItemProducerList";
 // list" component with no manufacturer-specific logic (see its own props:
 // products/images/euroRate) — reused here instead of duplicating its
 // cart/price/image wiring for what was previously a bare text-only list.
-import ManufacturerCatalogProducts from "app/manufacturers/[slug]/ManufacturerCatalogProducts";
+import GroupProductGrid, { type GroupGridItem } from "app/components/GroupProductGrid";
 import {
   directoryCompactMetricAccentClass,
   directoryCompactMetricClass,
@@ -32,8 +32,14 @@ import {
 import {
   fetchCatalogProductsByQuery,
   fetchEuroRate,
+  getSnapshotPriceLookup,
+  peekSnapshotPromoTeaser,
+  toPriceUah,
   type CatalogProduct,
 } from "app/lib/catalog-server";
+import { resolvePublicProductPriceEuro } from "app/lib/public-product-price";
+import { buildProductImagePath } from "app/lib/product-image-path";
+import type { ProductSitemapEntry } from "app/lib/product-sitemap";
 import {
   buildCatalogCategoryPath,
   buildCatalogProducerPath,
@@ -59,7 +65,6 @@ import { buildVisibleCatalogGroupName } from "app/lib/catalog-group-label";
 
 // Display only: slugs and 1C filters keep the raw 1C label.
 const buildVisibleGroupName = buildVisibleCatalogGroupName;
-import { isPublicCatalogProduct, withoutCostPrice } from "app/lib/public-catalog-product";
 import { getGroupItemSeoCopy } from "app/lib/seo-copy";
 import { getGroupBlogLinks } from "app/lib/group-blog-links";
 import {
@@ -86,13 +91,6 @@ const GROUP_ITEM_PAGE_SEO_FACETS_TIMEOUT_MS = 400;
 const GROUP_ITEM_PRODUCER_SPLIT_PAGE_SIZE = 220;
 const GROUP_ITEM_PRODUCER_SPLIT_MAX_PAGES = 2;
 const GROUP_ITEM_PRODUCER_SPLIT_TIMEOUT_MS = 700;
-const CATEGORY_TOP_PRODUCTS_LIMIT = 10;
-// ISR serves the previous HTML while a page regenerates, so this wait is
-// almost never on a visitor's critical path — but too short a wait is what
-// left category pages cached without products (and product photos) for
-// Googlebot.
-const CATEGORY_TOP_PRODUCTS_TIMEOUT_MS = 2600;
-const CATEGORY_TOP_PRODUCTS_FETCH_TIMEOUT_MS = 2400;
 const isProductionBuildPhase =
   process.env.NEXT_PHASE === "phase-production-build" ||
   process.env.NEXT_PRIVATE_BUILD_WORKER === "1" ||
@@ -369,49 +367,25 @@ const collectDirectGroupItemProducerSplit = cache(
   collectDirectGroupItemProducerSplitCached
 );
 
-const fetchCategoryTopProductsUncached = async (
-  groupLabel: string,
-  subcategoryLabel: string
-): Promise<CatalogProduct[]> => {
-  const normalizedGroup = normalizeValue(groupLabel);
-  const normalizedSubcategory = normalizeValue(subcategoryLabel);
-  if (!normalizedSubcategory) return [];
-
-  const result = await fetchCatalogProductsByQuery({
-    page: 1,
-    limit: CATEGORY_TOP_PRODUCTS_LIMIT,
-    group: normalizedGroup || null,
-    subcategory: normalizedSubcategory,
-    sortOrder: "none",
-    includePriceEnrichment: false,
-    preferLegacySource: false,
-    forceAllgoodsSource: true,
-    expandHierarchy: true,
-    timeoutMs: CATEGORY_TOP_PRODUCTS_FETCH_TIMEOUT_MS,
-    retries: 0,
-    retryDelayMs: 100,
-    cacheTtlMs: 1000 * 60 * 30,
-  });
-
-  const items = result.items.filter((item) => Boolean(item.code) && Boolean(item.name));
-  // A 1C timeout surfaces as an empty list. Throwing keeps unstable_cache from
-  // storing it for 30 minutes; the page falls back to [] and retries soon.
-  if (items.length === 0) throw new Error("Category top products unavailable");
-  return items;
-};
-
-// Every public product of the group from the snapshot written at build
-// (generate-seo-counts): plain links so Google can reach all of them — the
-// product block above shows only the top few, live from 1C. No 1C request.
+// Every public product of the group, from the in-memory catalog snapshot
+// (refreshed every 30 minutes) or, if that is cold, the snapshot written at
+// build. No 1C request on the page's path: the grid shows photo, price and
+// stock for the first GROUP_GRID_LIMIT, the rest stay plain links so Google
+// still reaches all of them.
 const GROUP_ALL_PRODUCTS_LINK_LIMIT = 300;
-const getGroupProductLinks = async (groupLabel: string, itemLabel: string, skipCodes: Set<string>) => {
+// Three rows of four on desktop; the rest stay plain links below.
+const GROUP_GRID_LIMIT = 12;
+const GROUP_ENTRIES_TIMEOUT_MS = 2600;
+const getGroupProductEntries = async (groupLabel: string, itemLabel: string): Promise<ProductSitemapEntry[]> => {
   const item = normalizeValue(itemLabel).toLowerCase();
   const group = normalizeValue(groupLabel).toLowerCase();
   if (!item) return [];
-  const entries = await getAllProductSitemapSnapshotEntries().catch(() => []);
+  const live = isProductionBuildPhase
+    ? null
+    : await resolveWithTimeout(() => getAllProductSitemapEntries(), null, GROUP_ENTRIES_TIMEOUT_MS).catch(() => null);
+  const entries = live && live.length > 0 ? live : await getAllProductSitemapSnapshotEntries().catch(() => []);
   return entries
     .filter((entry) => {
-      if (skipCodes.has(entry.code)) return false;
       const labels = [entry.group, entry.subGroup].map((value) => normalizeValue(value).toLowerCase());
       if (!labels.includes(item)) return false;
       const parents = [entry.category, entry.group].map((value) => normalizeValue(value).toLowerCase());
@@ -420,13 +394,6 @@ const getGroupProductLinks = async (groupLabel: string, itemLabel: string, skipC
     .slice(0, GROUP_ALL_PRODUCTS_LINK_LIMIT);
 };
 
-const getCategoryTopProductsCached = unstable_cache(
-  fetchCategoryTopProductsUncached,
-  ["group-item:top-products:v2"],
-  { revalidate: 60 * 30 }
-);
-
-const getCategoryTopProducts = cache(getCategoryTopProductsCached);
 
 const resolveGroupItemProducerSplit = async (options: {
   seoProducers: SeoProducerFacet[];
@@ -897,29 +864,52 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
   // has no dependency on topProducts/euroRate, so it can run alongside them
   // instead of waiting for that chain plus all the sync work in between.
   const brandLogoMapPromise = getBrandLogoMap().catch(() => new Map<string, string>());
-  const topProducts = isProductionBuildPhase
-    ? ([] as CatalogProduct[])
-    : await resolveWithTimeout(
-        () => getCategoryTopProducts(catalogGroupLabel, item.label),
-        [] as CatalogProduct[],
-        CATEGORY_TOP_PRODUCTS_TIMEOUT_MS
-      );
-  const visibleProducts = topProducts.filter((p) => Boolean(p.code) && Boolean(p.name));
-  const groupProductLinks = await getGroupProductLinks(
-    catalogGroupLabel,
-    item.label,
-    new Set(visibleProducts.map((product) => product.code))
-  );
+  const groupEntries = await getGroupProductEntries(catalogGroupLabel, item.label);
   // No productCount guard: during `next build` and on 1C timeouts the count
   // can be missing too, so it can't tell a slow render from an empty category.
-  if (visibleProducts.length === 0) {
+  if (groupEntries.length === 0) {
     await shortenRevalidateForIncompleteRender();
   }
-  const euroRate = visibleProducts.some(
-    (product) => typeof product.priceEuro === "number" && product.priceEuro > 0
-  )
+  const euroRate = groupEntries.length > 0
     ? await resolveWithTimeout(() => fetchEuroRate(), null, 500).catch(() => null)
     : null;
+  const livePrices = getSnapshotPriceLookup(groupEntries.map((entry) => entry.code));
+  const pricedEntries = groupEntries.map((entry) => {
+    const priceEuro = resolvePublicProductPriceEuro(entry, livePrices);
+    return { entry, priceEuro, priceUAH: priceEuro != null && euroRate ? toPriceUah(priceEuro, euroRate) : null };
+  });
+  // In stock first, then with a photo, then priced; the catalog order within.
+  const rank = ({ entry, priceUAH }: (typeof pricedEntries)[number]) =>
+    (entry.quantity > 0 ? 0 : 4) + (entry.hasPhoto === true ? 0 : 2) + (priceUAH != null ? 0 : 1);
+  const sortedEntries = pricedEntries
+    .map((value, index) => ({ value, index }))
+    .sort((a, b) => rank(a.value) - rank(b.value) || a.index - b.index)
+    .map(({ value }) => value);
+  const gridItems: GroupGridItem[] = sortedEntries.slice(0, GROUP_GRID_LIMIT).map(({ entry, priceEuro, priceUAH }) => {
+    const teaser = peekSnapshotPromoTeaser({ code: entry.code, article: entry.article || "", priceEuro });
+    return {
+      code: entry.code,
+      article: entry.article || "",
+      name: fixCatalogSpelling(buildVisibleProductName(entry.name || entry.code)),
+      producer: entry.producer || "",
+      priceEuro,
+      priceUAH,
+      quantity: entry.quantity,
+      hasPhoto: entry.hasPhoto === true,
+      category: entry.category,
+      group: entry.group,
+      subGroup: entry.subGroup,
+      href: buildProductPath({
+        code: entry.code, article: entry.article, name: entry.name, producer: entry.producer,
+        group: entry.group, subGroup: entry.subGroup, category: entry.category,
+      }),
+      imageSrc: entry.hasPhoto === true ? buildProductImagePath(entry.code, entry.article, { catalog: true }) : null,
+      promoPercent: teaser?.hasPromo && priceUAH != null ? teaser.promoPercent : null,
+    };
+  });
+  const groupProductLinks = sortedEntries.slice(GROUP_GRID_LIMIT).map(({ entry }) => entry);
+  const inStockCount = groupEntries.filter((entry) => entry.quantity > 0).length;
+  const gridTotal = item.countsKnown && item.productCount > groupEntries.length ? item.productCount : groupEntries.length;
 
   const siteUrl = getSiteUrl();
   const pagePath = buildGroupItemPath(item.groupSlug, item.itemSlug);
@@ -1002,27 +992,18 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
   // product rich results and merchant listings to single-product pages); this
   // category page lists its products by URL only, and only public products
   // whose pages are indexable.
-  const schemaProducts = visibleProducts.filter(isPublicCatalogProduct);
-  const productItemListJsonLd = schemaProducts.length > 0
+  const productItemListJsonLd = gridItems.length > 0
     ? {
         "@context": "https://schema.org",
         "@type": "ItemList",
         "@id": `${canonicalPageUrl}#product-list`,
-        name: `Популярні товари: ${visibleLabel}`,
-        numberOfItems: schemaProducts.length,
-        itemListElement: schemaProducts.map((product, index) => ({
+        name: `Товари: ${visibleLabel}`,
+        numberOfItems: gridItems.length,
+        itemListElement: gridItems.map((product, index) => ({
           "@type": "ListItem",
           position: index + 1,
-          url: `${siteUrl}${buildProductPath({
-            code: product.code,
-            article: product.article,
-            name: product.name,
-            producer: product.producer,
-            group: product.group,
-            subGroup: product.subGroup,
-            category: product.category,
-          })}`,
-          name: fixCatalogSpelling(buildVisibleProductName(product.name)),
+          url: `${siteUrl}${product.href}`,
+          name: product.name,
         })),
       }
     : null;
@@ -1109,14 +1090,13 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
 
           <div className="relative grid max-w-4xl gap-5">
             <div className="directory-detail-identity grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
-              <div className="flex h-24 w-36 items-center justify-center overflow-hidden rounded-[24px] border border-white/90 bg-white/86 p-2 shadow-[0_18px_42px_rgba(15,23,42,0.09),0_0_0_6px_rgba(20,184,166,0.06)] ring-1 ring-teal-100/80 sm:h-28 sm:w-44 sm:p-3">
+              <div className={`directory-hub-tile${productPreview ? " directory-hub-tile--photo" : ""}`}>
                 <Image
                   src={primaryImagePath}
                   alt={primaryImageAlt}
                   width={productPreview?.width ?? 48}
                   height={productPreview?.height ?? 48}
-                  sizes="(min-width: 640px) 176px, 144px"
-                  className="h-full w-full object-contain"
+                  sizes="(min-width: 640px) 120px, 80px"
                   unoptimized={Boolean(productPreview)}
                   priority
                 />
@@ -1126,7 +1106,8 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
 
 
                 <h1 className="directory-heading-hero mt-3 text-[2rem] leading-[1.1] text-slate-950 sm:text-[2.45rem]">
-                  {visibleLabel}
+                  {visibleLabel}{" "}
+                  <span className="directory-title-sub">— ціни та наявність</span>
                 </h1>
                 <p className="mt-3 max-w-4xl text-sm leading-6 text-slate-600 sm:text-[15px]">
                   {pageDescription}{" "}
@@ -1221,6 +1202,15 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
         </section>
       ) : null}
 
+      <GroupProductGrid
+        items={gridItems}
+        total={gridTotal}
+        inStock={inStockCount}
+        label={visibleLabel}
+        catalogHref={item.catalogPath}
+        euroRate={euroRate}
+      />
+
       <section className={`${directoryPanelClass} mt-8`}>
         <div className={directoryHeaderClass}>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -1257,31 +1247,12 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
         />
       </section>
 
-      {visibleProducts.length > 0 && (
-        <section className={`${directoryPanelClass} mt-6`}>
-          <div className={directoryHeaderClass}>
-            <p className="directory-kicker text-[11px] uppercase text-teal-800">
-              Товари категорії
-            </p>
-            <h2 className="directory-heading mt-1 text-xl text-slate-900 sm:text-2xl">
-              Товари категорії: {visibleLabel}
-            </h2>
-          </div>
-          <div className="p-3 sm:p-4">
-            <ManufacturerCatalogProducts
-              products={visibleProducts.map(withoutCostPrice)}
-              euroRate={euroRate ?? undefined}
-            />
-          </div>
-        </section>
-      )}
-
       {groupProductLinks.length > 0 && (
         <section className={`${directoryPanelClass} mt-6`}>
           <details className="group-all-products">
             <summary className="flex cursor-pointer items-center justify-between gap-3 p-4 text-base font-bold text-slate-900 sm:p-5 sm:text-lg">
               <span>
-                {visibleProducts.length > 0 ? "Інші товари" : "Усі товари"}: {visibleLabel}{" "}
+                {gridItems.length > 0 ? "Ще товари" : "Усі товари"}: {visibleLabel}{" "}
                 <span className="font-semibold text-slate-500">({groupProductLinks.length})</span>
               </span>
               <span aria-hidden="true" className="text-sm font-semibold text-teal-700">Показати</span>

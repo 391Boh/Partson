@@ -9,7 +9,17 @@ import Image from "next/image";
 import CatalogHubHero from "app/components/CatalogHubHero";
 import { darkLogoFor } from "app/lib/dark-logo";
 import CatalogSeoTextSection from "app/components/CatalogSeoTextSection";
-import { catalogPageBackgroundClass } from "app/components/catalog-directory-styles";
+import {
+  catalogPageBackgroundClass,
+  directoryDescriptionClass,
+  directoryHeaderClass,
+  directoryListCardClass,
+  directoryPanelClass,
+  directoryTitleClass,
+} from "app/components/catalog-directory-styles";
+import SmartLink from "app/components/SmartLink";
+import { getAutoBrandFeaturedProducts, getAutoBrandPopularGroups } from "app/lib/auto-brand-popular";
+import { pluralizeUk } from "app/lib/pluralize-uk";
 import { carBrands } from "app/components/carBrands";
 import { findCarBrandBySlug, getModelsForBrand, getPopularModelFamilies } from "app/lib/auto-directory-data";
 import { buildCarBrandInfoParagraph } from "app/lib/car-brand-info";
@@ -140,7 +150,11 @@ export default async function AutoBrandModelsPage({ params }: AutoBrandPageProps
     notFound();
   }
 
-  const modelsData = await getModelsForBrand(brand.name);
+  const [modelsData, popularGroups, featuredProducts] = await Promise.all([
+    getModelsForBrand(brand.name),
+    getAutoBrandPopularGroups(brand.name),
+    getAutoBrandFeaturedProducts(brand.name),
+  ]);
   const models = modelsData?.models ?? [];
   const brandInfoParagraph = buildCarBrandInfoParagraph(brand.name);
 
@@ -258,6 +272,97 @@ export default async function AutoBrandModelsPage({ params }: AutoBrandPageProps
 
       <ModelsDirectoryClient brand={brand.name} brandLogo={brand.logo} models={models} />
 
+      {popularGroups.length > 0 || featuredProducts.items.length > 0 ? (
+        <div className="page-shell-inline mt-6 grid gap-6 sm:mt-8">
+          {popularGroups.length > 0 ? (
+            <section className={directoryPanelClass} aria-labelledby="auto-brand-groups-title">
+              <div className={directoryHeaderClass}>
+                <div className="max-w-4xl">
+                  <h2 id="auto-brand-groups-title" className={directoryTitleClass}>
+                    Популярні запчастини для {brand.name}
+                  </h2>
+                  <p className={directoryDescriptionClass}>
+                    Групи деталей, у яких найбільше товарів із підтвердженою сумісністю з {brand.name} в описі.
+                  </p>
+                </div>
+              </div>
+              <ul className="grid grid-cols-1 gap-2.5 px-4 py-4 sm:grid-cols-2 sm:px-5 sm:py-5 xl:grid-cols-3">
+                {popularGroups.map((group) => (
+                  <li key={`${group.section}::${group.label}`} className="min-w-0">
+                    <SmartLink
+                      href={group.href}
+                      className={`${directoryListCardClass} flex h-full min-w-0 items-center justify-between gap-3 px-3 py-3 transition-colors duration-200 hover:border-sky-200 sm:px-4`}
+                    >
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-[14px] font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere]">
+                          {group.label}
+                        </span>
+                        {group.section && group.section !== group.label ? (
+                          <span className="text-[12px] font-medium text-slate-500">{group.section}</span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 text-[12px] font-semibold tabular-nums text-slate-600">
+                        {group.count.toLocaleString("uk-UA")} {pluralizeUk(group.count, "товар", "товари", "товарів")}
+                      </span>
+                    </SmartLink>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {featuredProducts.items.length > 0 ? (
+            <section className={directoryPanelClass} aria-labelledby="auto-brand-products-title">
+              <div className={directoryHeaderClass}>
+                <div className="max-w-4xl">
+                  <h2 id="auto-brand-products-title" className={directoryTitleClass}>
+                    Запчастини {brand.name} в наявності
+                  </h2>
+                  <p className={directoryDescriptionClass}>
+                    Деталі з фото й ціною, що є на складі у Львові. Сумісність із конкретною моделлю перевірте в описі товару або за VIN.
+                  </p>
+                </div>
+              </div>
+              <ul className="grid grid-cols-1 gap-2.5 px-4 py-4 sm:grid-cols-2 sm:px-5 sm:py-5 xl:grid-cols-3">
+                {featuredProducts.items.map((product) => (
+                  <li key={product.href} className="min-w-0">
+                    <SmartLink
+                      href={product.href}
+                      className={`${directoryListCardClass} flex h-full min-w-0 items-center gap-3 px-3 py-3 transition-colors duration-200 hover:border-sky-200 sm:px-4`}
+                    >
+                      {product.imageSrc ? (
+                        <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-100 bg-white">
+                          <Image
+                            src={product.imageSrc}
+                            alt={[product.name, product.producer, product.article].filter(Boolean).join(" — ")}
+                            width={64}
+                            height={64}
+                            sizes="64px"
+                            loading="lazy"
+                            unoptimized
+                            className="h-full w-full object-contain text-[0px] text-transparent"
+                          />
+                        </span>
+                      ) : null}
+                      <span className="flex min-w-0 flex-col gap-1">
+                        <span className="text-[14px] font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere]">
+                          {product.name}
+                        </span>
+                        {product.producer || product.article ? (
+                          <span className="text-[12px] font-medium text-slate-500 [overflow-wrap:anywhere]">
+                            {[product.producer, product.article].filter(Boolean).join(" · ")}
+                          </span>
+                        ) : null}
+                      </span>
+                    </SmartLink>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+
       <CatalogSeoTextSection
         badge={`Запчастини для ${brand.name}`}
         title={`Як підібрати запчастини для ${brand.name} за моделлю`}
@@ -281,6 +386,14 @@ export default async function AutoBrandModelsPage({ params }: AutoBrandPageProps
         ]}
         paragraphs={[
           ...(brandInfoParagraph ? [brandInfoParagraph] : []),
+          ...(popularGroups.length >= 3
+            ? [
+                `Для ${brand.name} у PartsON найбільше деталей у групах ${popularGroups
+                  .slice(0, 5)
+                  .map((group) => `«${group.label.toLocaleLowerCase("uk-UA")}»`)
+                  .join(", ")}${featuredProducts.total > 0 ? ` — разом ${featuredProducts.total.toLocaleString("uk-UA")} ${pluralizeUk(featuredProducts.total, "товар", "товари", "товарів")} із сумісністю з ${brand.name}, указаною в описі` : ""}. Оригінальні номери й аналоги наведені на сторінці кожного товару, тож деталь можна звірити з тією, що стоїть на авто.`,
+              ]
+            : []),
           `Сторінка марки ${brand.name} допомагає почати підбір із конкретної моделі, а не переглядати весь каталог автозапчастин. Після вибору моделі відкриються доступні групи товарів і прямі переходи до результатів пошуку.`,
           "Рік випуску, модифікація двигуна й комплектація можуть впливати на сумісність. Дані сторінки зручно використовувати для первинного відбору, а остаточний вибір варто підтвердити за каталоговим номером або VIN-кодом автомобіля.",
         ]}

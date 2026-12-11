@@ -7,6 +7,7 @@ import {
   fetchCatalogProductsByQuery,
   fetchPromoCatalogProducts,
   listCatalogFromSnapshot,
+  peekSnapshotPromoTeaser,
   searchCatalogIndex,
 } from "app/lib/catalog-server";
 import type { CatalogProduct } from "app/lib/catalog-server";
@@ -260,10 +261,12 @@ const withoutCostPrices = <T,>(payload: T, compact = false): T => {
       // never renders descriptions, fitments or parameters; large descriptions
       // used to be resent on every keystroke, including cached responses.
       const product = item as CatalogProduct;
+      const promo = peekSnapshotPromoTeaser(product);
       return {
         code: product.code, article: product.article, name: product.name,
         producer: product.producer, quantity: product.quantity,
         priceEuro: product.priceEuro, hasPhoto: product.hasPhoto,
+        ...(promo?.hasPromo ? { hasPromo: true, promoPercent: promo.promoPercent } : {}),
       };
     }),
   };

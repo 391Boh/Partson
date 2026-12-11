@@ -336,20 +336,62 @@ html.is-scrolling .home-scroll-decor {
   overflow: hidden;
   padding-block: 30px 26px;
   color: #ffffff;
+  /* Winter night sky: deep navy above, icy blue towards the snowdrifts. */
   background:
-    radial-gradient(ellipse 60% 70% at 8% -10%, #ffffff40, transparent 62%),
-    radial-gradient(ellipse 55% 60% at 96% 110%, #ffffff8c, transparent 64%),
-    linear-gradient(172deg, #2a6c9e 0%, #3a82b6 45%, #4a91c3 78%, #86bfe2 100%);
-  border-block: 1px solid #9fcbe6;
+    radial-gradient(ellipse 70% 90% at 50% 125%, #9fd4f2cc, transparent 62%),
+    radial-gradient(ellipse 45% 60% at 12% -15%, #3f7fb880, transparent 70%),
+    linear-gradient(180deg, #0c2a4a 0%, #14406b 34%, #22609a 68%, #3b84bd 100%);
+  border-block: 1px solid #7fb6dc;
 }
 .home-winter ::selection { color: #0a2038; background: #bfe6fa; }
 .home-winter-shell { width: 100%; max-width: var(--page-shell-max); margin-inline: auto; padding-inline: var(--page-shell-gutter); }
 
 .home-winter-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 .home-winter-backdrop::after {
-  content: ""; position: absolute; inset: auto -10% -70px; height: 150px;
-  background: radial-gradient(ellipse at 50% 100%, #ffffffa6, transparent 70%);
+  /* Glow where the snow meets the sky. */
+  content: ""; position: absolute; inset: auto -10% -60px; height: 170px;
+  background: radial-gradient(ellipse at 50% 100%, #e8f7ff8c, transparent 70%);
 }
+/* Aurora: two soft ribbons (pre-blurred gradients, no filter) drifting
+   slowly across the sky. */
+.home-winter-aurora {
+  position: absolute; left: -20%; width: 140%; height: 70%; border-radius: 50%;
+  opacity: .75; mix-blend-mode: screen;
+  animation: home-winter-aurora 22s ease-in-out infinite alternate; animation-play-state: paused;
+  will-change: transform;
+}
+.home-winter-aurora-a {
+  top: -28%;
+  background:
+    radial-gradient(ellipse 34% 26% at 28% 58%, #3fe0c9a6, transparent 72%),
+    radial-gradient(ellipse 30% 22% at 52% 48%, #4fb8ff99, transparent 72%),
+    radial-gradient(ellipse 26% 20% at 76% 60%, #8f8cff66, transparent 72%);
+  transform: rotate(-6deg);
+}
+.home-winter-aurora-b {
+  top: -12%;
+  background:
+    radial-gradient(ellipse 30% 16% at 40% 62%, #7ff5dd73, transparent 74%),
+    radial-gradient(ellipse 28% 14% at 66% 54%, #59c8ff66, transparent 74%);
+  transform: rotate(4deg);
+  animation-duration: 30s; animation-direction: alternate-reverse; opacity: .6;
+}
+@keyframes home-winter-aurora {
+  from { translate: -6% 0; scale: 1 1; }
+  to { translate: 6% 4%; scale: 1.08 .92; }
+}
+/* Frost crystals: two large, faint line snowflakes in the corners. */
+.home-winter-crystal {
+  position: absolute; color: #d8f1ff; opacity: .14;
+  animation: home-winter-spin 120s linear infinite; animation-play-state: paused;
+}
+.home-winter-crystal-left { left: -70px; top: 38%; width: 240px; height: 240px; }
+.home-winter-crystal-right { right: -50px; top: -60px; width: 200px; height: 200px; animation-direction: reverse; opacity: .11; }
+@keyframes home-winter-spin { to { rotate: 360deg; } }
+/* Snowdrifts along the bottom edge. */
+.home-winter-drifts { position: absolute; left: 0; right: 0; bottom: -1px; width: 100%; height: 72px; }
+.home-winter-drift-back { fill: #cfeaff; opacity: .22; }
+.home-winter-drift-front { fill: #eef9ff; opacity: .34; }
 .home-winter-snow {
   position: absolute;
   inset: -240px 0 0;
@@ -376,7 +418,20 @@ html.is-scrolling .home-scroll-decor {
   opacity: .65;
   animation-duration: 40s;
 }
-.home-winter-backdrop[data-flow="running"] .home-winter-snow { animation-play-state: running; }
+.home-winter-snow-bokeh {
+  /* A few large, soft foreground flakes: depth without blur filters. */
+  background-image:
+    radial-gradient(circle at 60px 80px, #ffffffb3 0 1px, #ffffff40 4px, transparent 9px),
+    radial-gradient(circle at 300px 210px, #ffffff99 0 1px, #ffffff33 5px, transparent 11px),
+    radial-gradient(circle at 520px 40px, #ffffffa6 0 1px, #ffffff38 4px, transparent 8px);
+  background-size: 640px 320px;
+  opacity: .8;
+  animation-duration: 16s;
+  animation-name: home-winter-fall-near;
+}
+@keyframes home-winter-fall-near { to { transform: translate3d(-80px, 320px, 0); } }
+.home-winter-snow-bokeh { inset: -320px 0 0; }
+.home-winter-backdrop[data-flow="running"] :is(.home-winter-snow, .home-winter-aurora, .home-winter-crystal) { animation-play-state: running; }
 @keyframes home-winter-fall { to { transform: translate3d(-40px, 240px, 0); } }
 
 /* Top bar: small heading + segmented tab switch with a sliding thumb. */
@@ -540,7 +595,7 @@ html.is-scrolling .home-scroll-decor {
   .home-winter-card-about { font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .home-winter-snow { animation: none; }
+  .home-winter-snow, .home-winter-aurora, .home-winter-crystal { animation: none; }
   .home-winter :is(a, svg), .home-season-tabs-thumb, .home-season-tab,
   .home-winter-visual, .home-winter-visual::before, .home-winter-visual::after { transition: none; }
   .home-winter :is(.home-winter-cta, .home-winter-card):hover svg,
@@ -1088,37 +1143,44 @@ html.reduce-scroll-effects.is-scrolling
 }
 .home-highlight-blog-link > svg { flex: none; }
 
+/* Story-style pager: arrows, a "3 / 9" count and one segment per article.
+   Desktop/tablet: bottom-right of the article panel, on the action row's
+   line. Phones: its own full-width row at the panel's foot. */
 .home-highlights-dots {
-  position: absolute; right: 14px; bottom: 12px; z-index: 2; display: flex; align-items: center;
+  position: absolute; right: 22px; bottom: 34px; z-index: 2; display: flex; align-items: center; gap: 6px;
+  width: min(300px, 42%); padding: 4px; border: 1px solid rgb(184 235 240 / 16%); border-radius: 14px;
+  background: rgb(7 24 39 / 46%); -webkit-backdrop-filter: blur(10px) saturate(1.1); backdrop-filter: blur(10px) saturate(1.1);
+  box-shadow: 0 10px 24px -16px rgb(2 12 22 / 70%);
 }
-.home-highlights-dots button {
-  display: grid; place-items: center; width: 22px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer;
-  transition: width 320ms cubic-bezier(.16,1,.3,1);
+.home-highlights-count {
+  flex: none; min-width: 3.4em; color: rgb(220 236 243 / 72%); font-size: 12px; font-weight: 600; line-height: 1;
+  text-align: center; font-variant-numeric: tabular-nums; letter-spacing: .02em;
 }
-.home-highlights-dots button > span {
-  position: relative; overflow: hidden; width: 8px; height: 8px; border-radius: 99px;
-  background: rgb(220 236 243 / 45%); box-shadow: 0 1px 4px rgb(2 12 22 / 50%);
-  transition: width 320ms cubic-bezier(.16,1,.3,1), background-color 200ms ease;
+.home-highlights-count b { color: #fff; font-weight: 760; }
+.home-highlights-track { display: flex; flex: 1 1 auto; align-items: center; gap: 4px; min-width: 0; }
+.home-highlights-track button {
+  display: grid; flex: 1 1 0; align-items: center; min-width: 0; height: 32px; padding: 0; border: 0; background: none; cursor: pointer;
 }
-.home-highlights-dots button[aria-current] { width: 44px; }
-.home-highlights-dots button[aria-current] > span { width: 34px; background: rgb(220 236 243 / 28%); }
-/* Frameless arrows either side of the dots. */
-.home-highlights-dots .home-highlights-arrow {
-  width: 32px; height: 32px; border-radius: 10px; color: rgb(232 246 250 / 82%);
-  filter: drop-shadow(0 1px 4px rgb(2 12 22 / 60%));
-  transition: color 180ms ease, transform 220ms cubic-bezier(.16,1,.3,1);
+.home-highlights-track button > span {
+  position: relative; overflow: hidden; width: 100%; height: 4px; border-radius: 99px;
+  background: rgb(220 236 243 / 26%); transition: background-color 200ms ease, height 200ms ease;
 }
-.home-highlights-dots .home-highlights-arrow:first-child { margin-right: 4px; }
-.home-highlights-dots .home-highlights-arrow:last-child { margin-left: 4px; }
-.home-highlights-dots button[aria-current] > span::after {
+.home-highlights-track button[data-done] > span { background: rgb(167 240 231 / 70%); }
+.home-highlights-track button[aria-current] > span { background: rgb(220 236 243 / 26%); }
+.home-highlights-track button[aria-current] > span::after {
   position: absolute; inset: 0; border-radius: inherit; background: #a7f0e7; content: ""; transform-origin: left center;
 }
-.home-highlights-dots.is-playing button[aria-current] > span::after { animation: home-highlights-dot-fill var(--dot-interval, 6000ms) linear both; }
+.home-highlights-dots.is-playing .home-highlights-track button[aria-current] > span::after { animation: home-highlights-dot-fill var(--dot-interval, 6000ms) linear both; }
 @keyframes home-highlights-dot-fill { from { transform: scaleX(0); } }
-.home-highlights-dots button:focus-visible { outline: 2px solid #a8eeed; outline-offset: 0; border-radius: 8px; }
+.home-highlights-dots .home-highlights-arrow {
+  display: grid; flex: none; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px;
+  background: rgb(255 255 255 / 8%); color: #e8f6fa; cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease, transform 220ms cubic-bezier(.16,1,.3,1);
+}
+.home-highlights-dots button:focus-visible { outline: 2px solid #a8eeed; outline-offset: 1px; border-radius: 8px; }
 @media (hover: hover) and (pointer: fine) {
-  .home-highlights-dots button:not([aria-current]):not(.home-highlights-arrow):hover > span { background: rgb(255 255 255 / 85%); }
-  .home-highlights-dots .home-highlights-arrow:hover { color: #a7f0e7; }
+  .home-highlights-track button:not([aria-current]):hover > span { background: rgb(255 255 255 / 70%); }
+  .home-highlights-dots .home-highlights-arrow:hover { background: rgb(167 240 231 / 18%); color: #a7f0e7; }
   .home-highlights-dots .home-highlights-arrow:first-child:hover { transform: translateX(-2px); }
   .home-highlights-dots .home-highlights-arrow:last-child:hover { transform: translateX(2px); }
 }
@@ -1266,9 +1328,10 @@ html.reduce-scroll-effects.is-scrolling
   .home-highlight-copy { width: 100%; padding-top: 30px; padding-bottom: 78px; }
   .home-highlight-service { padding-left: 24px; }
   .home-highlight-actions { gap: 12px; }
+  .home-highlights-dots { right: 24px; bottom: 18px; left: var(--highlight-gutter); width: auto; }
 }
 @media (max-width: 767px) {
-  .home-highlights-split { height: 470px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 300px 170px; }
+  .home-highlights-split { height: 520px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 350px 170px; }
   .home-highlights-split.is-single { height: 300px; grid-template-rows: minmax(0, 1fr); }
   .home-highlight-cover { object-position: 65% center; }
   .home-highlight-image::after { background: linear-gradient(100deg, rgb(7 24 39 / 84%), rgb(7 24 39 / 69%) 48%, rgb(7 24 39 / 46%) 100%); }
@@ -1278,12 +1341,14 @@ html.reduce-scroll-effects.is-scrolling
     -webkit-mask-image: linear-gradient(0deg, #000 0%, #000 42%, rgb(0 0 0 / 35%) 70%, transparent 92%);
     mask-image: linear-gradient(0deg, #000 0%, #000 42%, rgb(0 0 0 / 35%) 70%, transparent 92%);
   }
-  .home-highlight-copy { width: 100%; padding: 68px var(--highlight-gutter) 18px; }
+  .home-highlight-copy { width: 100%; padding: 28px var(--highlight-gutter) 74px; }
   .home-highlights .home-highlight-feature .home-highlight-copy h3:not(.uppercase) { max-width: 100%; font-size: 21px; line-height: 25px; -webkit-line-clamp: 2; }
   .home-highlight-meta { margin-top: 6px; }
   .home-highlights .home-highlight-copy p { margin-top: 8px; font-size: 14px; line-height: 20px; }
   .home-highlight-actions { margin-top: 12px; padding-top: 0; gap: 16px; flex-wrap: nowrap; }
-  .home-highlights-dots { top: 8px; right: calc(var(--highlight-gutter) - 10px); bottom: auto; }
+  .home-highlights-dots { top: auto; right: var(--highlight-gutter); bottom: 14px; left: var(--highlight-gutter); width: auto; }
+  .home-highlights-dots .home-highlights-arrow { width: 40px; height: 40px; }
+  .home-highlights-track button { height: 40px; }
   .home-highlight-service { padding: 20px var(--highlight-gutter); }
   .home-highlight-service::before {
     top: 0; bottom: auto; right: 0; width: auto; height: 1px;
@@ -1299,8 +1364,8 @@ html.reduce-scroll-effects.is-scrolling
 @media (prefers-reduced-motion: reduce) {
   .home-highlight-cover, .home-highlight-service-cover,
   .home-highlight-image::before, .home-highlight-service-media::after { transition: none; }
-  .home-highlights-dots.is-playing button[aria-current] > span::after { animation: none; }
-  .home-highlights-dots button, .home-highlights-dots button > span { transition: none; }
+  .home-highlights-dots.is-playing .home-highlights-track button[aria-current] > span::after { animation: none; }
+  .home-highlights-dots button, .home-highlights-track button > span { transition: none; }
   .home-highlight-feature, .home-highlight-feature.is-entering * { animation: none !important; }
   .home-highlight-feature.is-previous { visibility: hidden; }
   .home-highlight-sweep { display: none; }
@@ -18997,10 +19062,10 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
 /* Framed panoramic lens: local corner blur, quiet at rest, one reveal. */
 .home-static .home-bottom-editorial .home-store-tour { background:#f3fafb; box-shadow:0 18px 40px -25px #153f586b; }
 .home-static .home-store-tour-frame { isolation:isolate; }
-.home-static .home-store-tour-lens { position:absolute; inset:0; z-index:1; pointer-events:none; backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px); background:radial-gradient(ellipse at 50% 42%,#d7f2ef14 0%,#0c687947 65%,#102f526b 100%),linear-gradient(135deg,#143e5240,#218a9224 48%,#123e585c); transition:opacity 300ms ease-out; }
+.home-static .home-store-tour-lens { position:absolute; inset:0; z-index:1; pointer-events:none; backdrop-filter:blur(1px); -webkit-backdrop-filter:blur(1px); background:radial-gradient(ellipse at 50% 42%,#d7f2ef14 0%,#0c687947 65%,#102f526b 100%),linear-gradient(135deg,#143e5240,#218a9224 48%,#123e585c); transition:opacity 300ms ease-out; }
 .home-static .home-store-tour.is-tour-interactive .home-store-tour-lens { opacity:0; backdrop-filter:none; -webkit-backdrop-filter:none; }
 @media(max-width:767px) {
- .home-static .home-store-tour-lens { backdrop-filter:blur(2px); -webkit-backdrop-filter:blur(2px); }
+ .home-static .home-store-tour-lens { backdrop-filter:blur(.75px); -webkit-backdrop-filter:blur(.75px); }
 }
 @media(prefers-reduced-motion:reduce) {
  .home-static .home-store-tour *, .home-static .home-store-tour *::before { animation:none !important; transition:none !important; }
@@ -23016,6 +23081,45 @@ html[data-telegram-webapp] body {
 @media (prefers-reduced-motion: reduce) {
   .home-catalog-hub .home-catalog-link-list a { transition: none; }
 }
+/* Phones: each directory becomes a light card; its links are two tidy
+   columns of 44px rows with hairline rules and a chevron, so the lists
+   read as navigation instead of a wall of loose words. */
+@media (max-width: 639px) {
+  .home-catalog-hub .home-catalog-directories { gap: 12px; }
+  .home-catalog-hub .home-catalog-directory,
+  .home-catalog-hub .home-catalog-directory + .home-catalog-directory {
+    gap: 6px; padding: 14px 14px 8px; border: 1px solid rgb(var(--dir-a) / 16%); border-radius: 18px;
+    background:
+      radial-gradient(120% 90% at 0% 0%, rgb(var(--dir-a) / 7%), transparent 60%),
+      rgb(255 255 255 / 80%);
+    -webkit-backdrop-filter: blur(10px) saturate(1.1); backdrop-filter: blur(10px) saturate(1.1);
+    box-shadow: 0 14px 30px -26px rgb(var(--dir-a) / 70%), inset 0 1px 0 rgb(255 255 255 / 90%);
+  }
+  .home-catalog-hub .home-catalog-directory::before { display: none; }
+  .home-catalog-hub .home-catalog-directory h3 { gap: 10px; font-size: 16px; }
+  .home-catalog-hub .home-catalog-directory-icon {
+    display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px;
+    background: rgb(var(--dir-a) / 10%); color: rgb(var(--dir-a));
+  }
+  .home-catalog-hub .home-catalog-all { min-height: 44px; font-size: 12.5px; color: rgb(var(--dir-a)); }
+  .home-catalog-hub .home-catalog-link-list,
+  .home-catalog-hub .home-catalog-directory:is(:nth-child(2), :nth-child(4)) .home-catalog-link-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px;
+  }
+  .home-catalog-hub .home-catalog-link-list li { border-top: 1px solid rgb(var(--dir-a) / 11%); }
+  .home-catalog-hub .home-catalog-link-list li:nth-child(-n+2) { border-top: 0; }
+  .home-catalog-hub .home-catalog-link-list a,
+  .home-catalog-hub .home-catalog-link-list a:is(:hover, :focus-visible) {
+    flex: 1 1 auto; justify-content: space-between; gap: 8px; min-height: 44px; padding: 6px 0;
+    font-size: 14.5px; line-height: 1.25; text-wrap: pretty;
+  }
+  .home-catalog-hub .home-catalog-link-list a::after {
+    flex: none; width: 6px; height: 6px; margin-right: 3px; content: "";
+    border-right: 1.7px solid rgb(var(--dir-a) / 55%); border-bottom: 1.7px solid rgb(var(--dir-a) / 55%);
+    transform: rotate(-45deg);
+  }
+  .home-catalog-hub .home-catalog-delivery { max-width: none; }
+}
 
 /* A contrasting FAQ stage: ruled topics recede, the current answer comes
    forward. Static lighting provides depth without another scroll effect. */
@@ -23937,3 +24041,255 @@ img[data-fade="in"] { opacity: 1; transition: opacity 520ms cubic-bezier(.16,1,.
   .image-viewer-image, .image-viewer-arrow, .image-viewer-thumb, .image-viewer-close, .image-viewer-arrow svg { transition: none; }
   .image-viewer-image[data-loaded] { animation: none; }
 }
+
+/* ============================================================================
+   Homepage entrances and rhythm (11.12.2026).
+   Entrances: blocks rise in softly as they scroll into view. Pure CSS
+   scroll-driven animation (view timelines) of opacity + the individual
+   `translate` property: it runs on the compositor, adds no JavaScript and no
+   scroll listener, never touches layout, and leaves any `transform` an
+   element already uses alone. Content already on screen when the page opens
+   is past its range, so it paints in place (the hero and LCP are not
+   included). Browsers without view timelines, reduced motion and the
+   site's reduce-scroll-effects mode get the content without motion.
+   Rhythm: one inner padding scale for the light blocks (32 / 44 / 52px) and
+   the catalogue pickers sized to their own content instead of a fixed
+   reserve, which left 160–210px of empty space under them on phones.
+   ========================================================================== */
+@keyframes home-rise {
+  from { opacity: 0; translate: 0 24px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    html:not(.reduce-scroll-effects) .home-static :is(
+      .home-highlight-copy, .home-highlight-service-card,
+      .home-season-head, .home-season-grid > li, .home-arrivals-header, .home-arrivals-grid > li,
+      .home-slot-ready .home-picker-rail, .home-slot-ready .home-picker-results,
+      [aria-labelledby="store-visit-title"] header, .home-store-tour, .home-story-map,
+      .home-store-help > *,
+      .home-catalog-intro, .home-catalog-directory
+    ) {
+      animation: home-rise linear both;
+      animation-timing-function: cubic-bezier(.22, .8, .3, 1);
+      animation-timeline: view(block);
+      animation-range: cover 0% cover 18%;
+    }
+    /* A short cascade: neighbours in one row start a little later. */
+    html:not(.reduce-scroll-effects) .home-static :is(.home-season-grid, .home-arrivals-grid) > li:nth-child(2),
+    html:not(.reduce-scroll-effects) .home-static :is(.home-slot-ready .home-picker-results, .home-story-map, .home-catalog-directory:nth-child(2)) {
+      animation-range: cover 2% cover 21%;
+    }
+    html:not(.reduce-scroll-effects) .home-static :is(.home-season-grid, .home-arrivals-grid) > li:nth-child(3),
+    html:not(.reduce-scroll-effects) .home-static .home-catalog-directory:nth-child(3) {
+      animation-range: cover 4% cover 23%;
+    }
+    html:not(.reduce-scroll-effects) .home-static :is(.home-season-grid, .home-arrivals-grid) > li:nth-child(n+4),
+    html:not(.reduce-scroll-effects) .home-static .home-catalog-directory:nth-child(4) {
+      animation-range: cover 6% cover 25%;
+    }
+  }
+}
+
+/* Rhythm: shared inner padding of the light blocks. */
+.home-static { --home-block-pad: 32px; }
+@media (min-width: 768px) { .home-static { --home-block-pad: 44px; } }
+@media (min-width: 1200px) { .home-static { --home-block-pad: 52px; } }
+.home-static .home-winter { padding-block: var(--home-block-pad); }
+.home-static .home-catalog-hub { padding-block: var(--home-block-pad); }
+
+/* Catalogue pickers: equal space above and below their own content. The
+   reserved minimum (held by the loading preview until the module is ready)
+   matches the measured content, so the swap does not move the page. */
+.home-static :is(.home-slot-auto, .home-slot-product, .home-slot-brands) .home-picker-section {
+  height: auto;
+  min-height: var(--picker-reserved-height);
+  padding-block: var(--home-block-pad);
+  justify-content: center;
+}
+.home-static .home-slot-brands .home-picker-section .home-picker-layout { transform: none; }
+@media (max-width: 767px) {
+  .home-static .home-slot-auto { --picker-reserved-height: 744px; }
+  .home-static .home-slot-product { --picker-reserved-height: 694px; }
+  .home-static .home-slot-brands { --picker-reserved-height: 752px; }
+}
+@media (min-width: 1200px) {
+  .home-static .home-slot-auto { --picker-reserved-height: 504px; }
+  .home-static .home-slot-product { --picker-reserved-height: 480px; }
+  .home-static .home-slot-brands { --picker-reserved-height: 420px; }
+}
+
+/* Below-the-fold static blocks skip rendering work until they come near
+   (content-visibility); `auto` remembers each block's real size once seen. */
+.home-static > .home-section-stage-static,
+.home-static > .home-catalog-hub {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 1400px;
+}
+@media (min-width: 1200px) {
+  .home-static > .home-section-stage-static { contain-intrinsic-block-size: auto 1330px; }
+  .home-static > .home-catalog-hub { contain-intrinsic-block-size: auto 580px; }
+}
+
+/* The homepage pickers arrive server-rendered and visible. Their entrance is
+   the scroll-driven `home-rise` above, so the older JS reveal (hidden until
+   hydration adds .is-revealed) must not hide the server markup. */
+.home-static :is(.section-reveal-auto, .section-reveal-cats, .section-reveal-brands):not(.is-revealed)
+  :is(.reveal-head, .reveal-search, .reveal-tail, .reveal-grid > *) {
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+/* ---- Homepage, 11.12.2026 (2): hero photo scale, blog rhythm, winter ---- */
+
+/* Phones: the landscape shop photo used to cover the whole stacked hero
+   (~390x1170 css px, a 4.7x crop of the facade). It now spans the upper part
+   only, at under half that zoom, and fades into the ink ground below. */
+@media (max-width: 767px) {
+  .home-static .hero-photo {
+    top: -24px;
+    bottom: auto;
+    height: min(520px, 68vh);
+    -webkit-mask-image: linear-gradient(180deg, rgb(0 0 0 / 88%) 0%, rgb(0 0 0 / 62%) 52%, transparent 100%);
+    mask-image: linear-gradient(180deg, rgb(0 0 0 / 88%) 0%, rgb(0 0 0 / 62%) 52%, transparent 100%);
+  }
+  .home-static .hero-photo img { object-position: 60% 42%; }
+}
+
+/* Phones: the article copy sits at the top of its panel with the pager a
+   fixed 20px from the bottom; the service card gets the same 20px sides and
+   24px block padding, so both panels share one rhythm. */
+@media (max-width: 767px) {
+  .home-highlights { --highlight-gutter: 20px; }
+  .home-highlights-split { height: 476px; grid-template-rows: 306px 170px; }
+  .home-highlight-feature { align-items: flex-start; }
+  .home-highlight-copy { padding: 24px var(--highlight-gutter) 90px; }
+  .home-highlights-dots { bottom: 20px; }
+  .home-highlight-service { padding: 24px var(--highlight-gutter); align-items: center; }
+  .home-highlight-service-card { width: 82%; gap: 12px; }
+}
+
+/* Winter: "Ще для зими" — one frosted bar under the cards on desktop, a
+   compact list (full-width rows, 48px targets) on phones. */
+.home-winter .home-winter-links {
+  display: flex; align-items: center; justify-content: center; gap: 6px 14px; flex-wrap: wrap;
+  width: fit-content; max-width: 100%; margin: 26px auto 0; padding: 6px 6px 6px 18px;
+  border: 1px solid rgb(255 255 255 / 30%); border-radius: 999px;
+  background: rgb(255 255 255 / 13%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), 0 14px 34px -20px #0b3a6199;
+}
+.home-winter-links-label {
+  display: inline-flex; align-items: center; gap: 8px; margin: 0;
+  font-size: 14px; font-weight: 750; letter-spacing: .01em; color: #ffffff; white-space: nowrap;
+}
+.home-winter-links-label svg { color: #cdeeff; }
+.home-winter .home-winter-links ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.home-winter .home-winter-links a {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px 0 16px;
+  border: 0; border-radius: 999px; background: #ffffffeb; color: #0d2c44;
+  font-size: 14px; font-weight: 680; line-height: 1.2;
+  transition: background-color .2s ease, box-shadow .2s ease;
+}
+.home-winter .home-winter-links a svg { flex: none; color: #1f6fa6; transition: transform .22s cubic-bezier(.16, 1, .3, 1); }
+@media (hover: hover) and (pointer: fine) {
+  .home-winter .home-winter-links a:hover { background: #ffffff; box-shadow: 0 8px 20px -12px #0b3a61cc; }
+  .home-winter .home-winter-links a:hover svg { transform: translateX(2px); }
+}
+@media (max-width: 699px) {
+  .home-winter .home-winter-links {
+    display: block; width: 100%; margin-top: 22px; padding: 14px 16px 4px; border-radius: 18px;
+  }
+  .home-winter-links-label { margin-bottom: 4px; }
+  .home-winter .home-winter-links ul { display: block; }
+  .home-winter .home-winter-links li + li { border-top: 1px solid rgb(255 255 255 / 20%); }
+  .home-winter .home-winter-links a {
+    display: flex; justify-content: space-between; width: 100%; min-height: 48px; padding: 0 2px;
+    border-radius: 0; background: transparent; color: #ffffff; font-size: 15px; font-weight: 650;
+  }
+  .home-winter .home-winter-links a svg { color: #cdeeff; }
+}
+/* With no button beside it the winter heading spans the row. */
+.home-winter .home-season-head:not(:has(.home-winter-cta)) > div { max-width: 52rem; }
+@media (prefers-reduced-motion: reduce) {
+  .home-winter .home-winter-links a, .home-winter .home-winter-links a svg { transition: none; }
+}
+
+/* Group page product grid (GroupProductGrid, 11.12.2026): photo-first cards
+   with maker, article, stock and price; laid out only when on screen. */
+.group-products {
+  margin-top: 1.5rem; border-radius: 28px; border: 1px solid #e2e8f0;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fbfd 100%);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, .07), 0 2px 8px rgba(15, 23, 42, .04);
+}
+.group-products-head {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px;
+  padding: 20px 20px 4px;
+}
+.group-products-stats { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 14px; color: #475569; }
+.group-products-stats strong { font-weight: 750; color: #0f172a; font-variant-numeric: tabular-nums; }
+.group-products-stats-stock { display: inline-flex; align-items: center; gap: 6px; color: #0f766e; }
+.group-products-stats-stock strong { color: #0f766e; }
+.group-products-catalog {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px;
+  border-radius: 999px; border: 1px solid #99f6e4; background: #f0fdfa;
+  font-size: 14px; font-weight: 700; color: #115e59;
+  transition: background-color .2s, border-color .2s, transform .2s cubic-bezier(.16, 1, .3, 1);
+}
+.group-products-catalog:hover { background: #ccfbf1; border-color: #5eead4; }
+.group-products-catalog svg { transition: transform .2s cubic-bezier(.16, 1, .3, 1); }
+.group-products-catalog:hover svg { transform: translateX(3px); }
+.group-products-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent); }
+.group-products-grid { padding: 16px 20px 20px; }
+.group-catalog-card { content-visibility: auto; contain-intrinsic-size: auto 520px; }
+@media (max-width: 639px) {
+  .group-products { border-radius: 22px; }
+  .group-products-head { padding: 16px 16px 2px; }
+  .group-products-catalog { width: 100%; justify-content: center; }
+  .group-products-grid { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .group-products-catalog svg { transition: none; }
+}
+
+/* Directory heroes, one style (11.12.2026): group, subgroup, car brand,
+   car model and manufacturer pages share the dark glass tile, the two-tier
+   title and the same height and room under the bar. */
+/* The model hero kept its older shorter box and a top padding that put the
+   breadcrumbs under the bar. */
+:is(main,div).catalog-directory-page .directory-detail-shell .directory-detail-hero.model-hero.model-hero {
+  padding-top:var(--dir-bar-room); padding-bottom:calc(var(--dir-rise,56px) + 40px);
+  min-height:calc(var(--dir-hero-h) + 40px);
+}
+.catalog-directory-page .directory-detail-hero.model-hero .directory-heading-hero { font-size:clamp(30px,3.3vw,48px); line-height:1.06; letter-spacing:-.03em; }
+.catalog-directory-page .directory-detail-hero.model-hero .model-hero-lead { max-width:60ch; }
+/* System and group tiles: the same glass, tinted with the category hue. */
+.cat-hued :is(.directory-hub-identity, .directory-detail-identity) > .directory-hub-tile.directory-hub-tile.directory-hub-tile {
+  background:
+    radial-gradient(120% 90% at 50% 0%, oklch(.78 .12 var(--cat-h) / .30) 0%, transparent 60%),
+    radial-gradient(90% 70% at 50% 110%, oklch(.55 .13 var(--cat-h) / .30) 0%, transparent 70%),
+    linear-gradient(160deg, #ffffff1c 0%, #ffffff0a 48%, #04121d4d 100%);
+  box-shadow: inset 0 1px 0 #ffffff3d, inset 0 0 0 1px #ffffff0d, 0 26px 48px -24px #000000d9, 0 0 42px -14px oklch(.7 .13 var(--cat-h) / .45);
+}
+/* A product photo (white background) sits on a white inset card inside the
+   glass instead of a white plate replacing it. */
+.directory-hub-tile--photo { padding:12px; }
+.directory-hub-tile.directory-hub-tile--photo img {
+  padding:8px; border-radius:18px; background:#fff; filter:none;
+  box-shadow:0 10px 22px -12px #000000b3, inset 0 0 0 1px #0f172a0d;
+}
+@media (max-width:639px) {
+  .directory-hub-tile--photo { padding:8px; }
+  .directory-hub-tile.directory-hub-tile--photo img { padding:5px; border-radius:12px; }
+}
+.group-products-more { display:flex; justify-content:center; padding:0 20px 24px; }
+.group-products-more-link {
+  display:inline-flex; align-items:center; justify-content:center; gap:10px; min-height:48px; padding:0 26px;
+  border-radius:999px; background:linear-gradient(160deg,#14b8a6,#0d9488); color:#fff; font-size:15px; font-weight:750;
+  box-shadow:0 12px 26px -12px #0d9488b3; transition:transform .2s cubic-bezier(.16,1,.3,1), box-shadow .2s;
+}
+.group-products-more-link:hover { transform:translateY(-1px); box-shadow:0 16px 30px -12px #0d9488cc; }
+.group-products-more-link svg { transition:transform .2s cubic-bezier(.16,1,.3,1); }
+.group-products-more-link:hover svg { transform:translateX(3px); }
+.group-products-more-link:focus-visible { outline:3px solid #0f766e; outline-offset:3px; }
+@media (max-width:639px) { .group-products-more { padding:0 12px 16px; } .group-products-more-link { width:100%; } }
+@media (prefers-reduced-motion:reduce) { .group-products-more-link, .group-products-more-link svg { transition:none; } .group-products-more-link:hover { transform:none; } }

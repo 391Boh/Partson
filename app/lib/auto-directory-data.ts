@@ -668,7 +668,7 @@ const readableFamily = (family: string) =>
 const FITMENT_MAKE_ALIASES: Record<string, string> = {
   VW: "VOLKSWAGEN", MB: "MERCEDES-BENZ", MERCEDES: "MERCEDES-BENZ", "MERCEDES BENZ": "MERCEDES-BENZ",
 };
-const fitmentMake = (brand: string) => {
+export const fitmentMake = (brand: string) => {
   const key = brand.trim().toUpperCase();
   return FITMENT_MAKE_ALIASES[key] ?? key;
 };
@@ -808,9 +808,11 @@ const collectFitmentBreakdown = async (
   };
 };
 
-// A model page listing one or two products is thin: noindex and left out of
-// the sitemap (/auto/<make>/<model> pages with fewer products than this).
-export const MIN_INDEXABLE_MODEL_PRODUCTS = 3;
+// A model page listing only a handful of products is thin: noindex and left
+// out of the sitemap (/auto/<make>/<model> pages with fewer products than
+// this). 11.12.2026: raised from 3 to 10 — GSC showed product pages
+// "Discovered/unknown" while ~1000 model pages with 3–9 products took crawls.
+export const MIN_INDEXABLE_MODEL_PRODUCTS = 10;
 
 // Whether the last saved scan says the model is too thin to index; null when
 // no scan was saved (the model is then kept — nothing says it is thin).

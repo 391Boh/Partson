@@ -628,7 +628,7 @@ const buildProductJsonLd = (options: {
     "@type": "Product",
     "@id": `${canonicalUrl}#product`,
     name: visibleName || name,
-    alternateName: visibleName && visibleName !== name ? name : undefined,
+    alternateName: visibleName && visibleName !== name ? name.replace(/(\S)\(/u, "$1 (").replace(/\s+/g, " ").trim() : undefined,
     description,
     url: canonicalUrl,
     mainEntityOfPage: { "@id": `${canonicalUrl}#page` },
@@ -640,7 +640,7 @@ const buildProductJsonLd = (options: {
       url,
       contentUrl: url,
       representativeOfPage: index === 0 ? true : undefined,
-      caption: `${visibleName || name}${article ? ` — артикул ${article}` : ""}`,
+      caption: `${visibleName || name}${article && !(visibleName || name).includes(article) ? ` — артикул ${article}` : ""}`,
     })),
     sku: code || article || undefined,
     mpn: article || undefined,
@@ -2347,10 +2347,18 @@ export default async function ProductPage({ params }: ProductPageProps) {
     Boolean(initialReviews && initialReviews.length > 0) ||
     Boolean(reviewStats && reviewStats.ratingCount >= 3);
   const productSupplierOrder = !(product.quantity > 0) && await isSupplierAvailable(product.code || resolvedCode);
+  // Merchant listings and product snippets show the Product name: the same
+  // "part + maker + article — cars" line as the <title> matches article
+  // searches and reads better than 1C's upper-case "… MEGANE 02-".
+  const schemaProductName = buildProductSeoTitle({
+    name: visibleProductName,
+    producer: product.producer,
+    article: product.article,
+  }).replace(/\s*\|\s*PartsON$/u, "");
   const jsonLd = shouldEmitProductStructuredData && productHasKnownPhoto && hasProductSchemaSignal
     ? buildProductJsonLd({
         name: product.name,
-        visibleName: visibleProductName,
+        visibleName: schemaProductName || visibleProductName,
         description: schemaDescription,
         code: product.code,
         article: product.article,

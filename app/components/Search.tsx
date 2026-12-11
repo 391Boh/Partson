@@ -16,6 +16,7 @@ import {
 import { loadEuroRate, readCachedEuroRate } from "app/lib/euro-rate-client";
 import { prefetchCatalogListing } from "app/lib/catalog-page-prefetch";
 import { buildProductPath } from "app/lib/product-url";
+import { findPartnerPromo, usePartnerPromos } from "app/lib/partner-promos-client";
 import { normalizeSearchQuery, suggestionDisplayName } from "app/lib/catalog-search";
 import { pluralizeProducts } from "app/lib/pluralize-uk";
 import {
@@ -39,6 +40,9 @@ type SuggestionProduct = {
   quantity: number;
   priceEuro?: number | null;
   hasPhoto?: boolean;
+  /** Public promo teaser from the server (never the amount). */
+  hasPromo?: boolean;
+  promoPercent?: number | null;
 };
 
 type SuggestionFacet = { label: string; count: number; href: string };
@@ -198,6 +202,8 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
   const [filterOpen, setFilterOpen] = useState(false);
 
   const [suggestions, setSuggestions] = useState<SuggestionProduct[]>([]);
+  // Partner promo prices for the dropdown: loaded only once it has results.
+  const partnerPromos = usePartnerPromos(suggestions.length > 0);
   const [totalCount,  setTotalCount]  = useState<number | null>(null);
   const [loading,     setLoading]     = useState(false);
   const [nextCursor, setNextCursor] = useState("");
@@ -609,6 +615,17 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
           {suggestions.map((p, i) => {
             const displayName = suggestionDisplayName(p.name) || p.article || p.code;
             const priceStr = formatUAH(p.priceEuro, euroRate);
+            // A partner sees the promo price itself (regular one struck
+            // through); everyone else sees the discount size, as in the catalog.
+            const partnerPromo = findPartnerPromo(partnerPromos, [p.code, p.article]);
+            const promoStr =
+              partnerPromo && (typeof p.priceEuro !== "number" || partnerPromo.euro < p.priceEuro)
+                ? formatUAH(partnerPromo.euro, euroRate)
+                : null;
+            const teaserPercent =
+              !promoStr && p.hasPromo && typeof p.promoPercent === "number" && p.promoPercent > 0 && p.promoPercent < 100
+                ? Math.round(p.promoPercent)
+                : null;
             const inStock  = typeof p.quantity === "number" ? p.quantity > 0 : true;
             const productHref = buildProductPath({
               code: p.code,
@@ -675,10 +692,29 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
                   </div>
                 </div>
                 <div className="ml-0.5 flex max-w-[104px] shrink-0 flex-col items-end justify-center gap-1.5 self-stretch sm:ml-1 sm:max-w-none">
-                  {priceStr
-                    ? <span className="whitespace-nowrap text-[12px] font-black tracking-[-0.02em] text-emerald-300 sm:text-[13.5px]">{priceStr}</span>
-                    : <span className="text-right text-[9px] font-semibold leading-tight text-slate-600 sm:text-[10px]">Ціна за запитом</span>
-                  }
+                  {promoStr ? (
+                    <span className="flex flex-col items-end leading-none">
+                      {priceStr ? (
+                        <s className="whitespace-nowrap text-[10px] font-bold text-slate-500 decoration-rose-400/80 sm:text-[11px]">
+                          <span className="sr-only">Звичайна ціна: </span>{priceStr}
+                        </s>
+                      ) : null}
+                      <span className="mt-0.5 whitespace-nowrap text-[12px] font-black tracking-[-0.02em] text-rose-300 sm:text-[13.5px]">
+                        <span className="sr-only">Ціна зі знижкою: </span>{promoStr}
+                      </span>
+                    </span>
+                  ) : priceStr ? (
+                    <span className="flex items-center gap-1.5">
+                      {teaserPercent ? (
+                        <span className="whitespace-nowrap rounded-full border border-rose-300/20 bg-rose-400/[0.12] px-1.5 py-0.5 text-[9px] font-black text-rose-200" title="Знижка для партнерів">
+                          −{teaserPercent}%
+                        </span>
+                      ) : null}
+                      <span className="whitespace-nowrap text-[12px] font-black tracking-[-0.02em] text-emerald-300 sm:text-[13.5px]">{priceStr}</span>
+                    </span>
+                  ) : (
+                    <span className="text-right text-[9px] font-semibold leading-tight text-slate-600 sm:text-[10px]">Ціна за запитом</span>
+                  )}
                   <span className={`flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${inStock ? "border-emerald-300/10 bg-emerald-400/[0.07] text-emerald-400/90" : "border-rose-300/10 bg-rose-400/[0.07] text-rose-300/80"}`}>
                     {inStock
                       ? <>

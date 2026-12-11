@@ -254,8 +254,10 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
   const stems = (text: string) => new Set(text.toLocaleLowerCase("uk-UA").split(/[^\p{L}]+/u).filter(word => word.length >= 4).map(word => word.slice(0, 5)));
   const kindStems = stems(kind);
   const kindIsCategory = Array.from(stems(category)).some(stem => kindStems.has(stem));
+  // A fitment line ending in its own period ("Renault K4M.") must not end
+  // the sentence twice.
   const lead = vehicles
-    ? `${subject} для ${vehicles}.`
+    ? `${subject} для ${vehicles.replace(/[\s.,;:]+$/u, "")}.`
     : kindIsCategory
       ? `${subject}.`
       : `${subject} — ${lowerFirst(category)}.`;

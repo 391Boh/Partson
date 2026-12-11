@@ -1,4 +1,4 @@
-// Snapshot the winter showcase's real product photos as small, content-hashed WebP.
+// Snapshot the winter showcase's real product photos as content-hashed WebP.
 //   npm run generate:home-winter-images
 // HOME_WINTER_IMAGE_ORIGIN selects the catalog server (default: production).
 import { createHash } from "node:crypto";
@@ -29,8 +29,10 @@ async function main() {
     const input = Buffer.from(await response.arrayBuffer());
     if (hash(input) === hash(fallback)) throw new Error(`Placeholder returned for ${code}`);
     const { data, info } = await sharp(input).rotate().resize({
-      width: 240, height: 240, fit: "inside", withoutEnlargement: true,
-    }).webp({ quality: 80, effort: 6 }).toBuffer({ resolveWithObject: true });
+      // 2x the 150-240 px card: the cut-out edge and its traced contour stay
+      // crisp on high-density screens.
+      width: 480, height: 480, fit: "inside", withoutEnlargement: true,
+    }).webp({ quality: 82, effort: 6 }).toBuffer({ resolveWithObject: true });
     const filename = `${code.replace(/[^a-z0-9-]/gi, "").replace(/^-+/, "")}-${hash(data).slice(0, 12)}.webp`;
     await writeFile(path.join(outputDir, filename), data);
     manifest[code] = { src: `/images/home/winter/${filename}`, width: info.width, height: info.height };

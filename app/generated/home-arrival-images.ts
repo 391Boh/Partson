@@ -3,34 +3,34 @@
 // Regenerate explicitly when showcase products/photos change; no runtime 1C dependency.
 export const HOME_ARRIVAL_IMAGES: Record<string, { src: string; width: number; height: number }> = {
   "РТ-00004897": {
-    "src": "/images/home/arrivals/00004897-ccc0048cf230.webp",
-    "width": 224,
-    "height": 224
+    "src": "/images/home/arrivals/00004897-5271aaa0229c.webp",
+    "width": 448,
+    "height": 448
   },
   "РТ-00001926": {
-    "src": "/images/home/arrivals/00001926-489e5a6b1637.webp",
-    "width": 224,
-    "height": 224
+    "src": "/images/home/arrivals/00001926-3cd63e72a609.webp",
+    "width": 448,
+    "height": 448
   },
   "РТ-00003312": {
-    "src": "/images/home/arrivals/00003312-481f040ce1c3.webp",
-    "width": 224,
-    "height": 224
+    "src": "/images/home/arrivals/00003312-68389161ebc9.webp",
+    "width": 448,
+    "height": 448
   },
   "РТ-00002289": {
-    "src": "/images/home/arrivals/00002289-d9a0d5ea06da.webp",
-    "width": 224,
-    "height": 224
+    "src": "/images/home/arrivals/00002289-d2d34d5b1dd3.webp",
+    "width": 448,
+    "height": 448
   },
   "РТ-00002144": {
-    "src": "/images/home/arrivals/00002144-1e88562d74c5.webp",
-    "width": 224,
-    "height": 224
+    "src": "/images/home/arrivals/00002144-e38f75597201.webp",
+    "width": 448,
+    "height": 448
   },
   "РТ-00004117": {
-    "src": "/images/home/arrivals/00004117-e138a7911fc6.webp",
-    "width": 224,
-    "height": 224
+    "src": "/images/home/arrivals/00004117-a50a2fe79159.webp",
+    "width": 448,
+    "height": 448
   },
   "РТ-00002367": {
     "src": "/images/home/arrivals/00002367-d3acdb6d8566.webp",

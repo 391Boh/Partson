@@ -499,7 +499,7 @@ const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
     const pairs = Array.from(verifiedModelKeys, (key) => key.split("::")).filter(
       (pair): pair is [string, string] => Boolean(pair[0] && pair[1])
     );
-    // Thin model pages (1–2 products) are noindex: keep them out of the sitemap.
+    // Thin model pages (< MIN_INDEXABLE_MODEL_PRODUCTS) are noindex: keep them out of the sitemap.
     const thin = await Promise.all(pairs.map(([brand, model]) => isThinModelBySnapshot(brand, model)));
     pairs.forEach(([brand, model], index) => {
       if (thin[index] !== true) pushModel(brand, model);
@@ -521,7 +521,7 @@ const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
 
 const getAutoSitemapEntriesCached = unstable_cache(
   buildAutoSitemapEntries,
-  ["auto-sitemap-v3-empty-models"],
+  ["auto-sitemap-v4-min10-models"],
   {
     revalidate: SITEMAP_REVALIDATE_SECONDS,
     tags: ["auto-sitemap"],

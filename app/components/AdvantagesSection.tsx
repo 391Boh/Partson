@@ -24,7 +24,7 @@ export default function AdvantagesSection({ googleRatingValue = 4.3, googleRevie
         {/* Visit: the 360° tour and the map in one dark card, heading on top. */}
         <section
           aria-labelledby="store-visit-title"
-          className="font-ui relative isolate mx-[calc(50%-50vw)] -my-2 overflow-hidden py-32 sm:py-36"
+          className="font-ui relative isolate mx-[calc(50%-50vw)] -my-2 overflow-hidden pb-20 pt-16 sm:py-24"
         >
           {/* Background with depth: the dark ground fades in and out at the
               top and bottom edges (mask), so the light sections around it
@@ -34,29 +34,34 @@ export default function AdvantagesSection({ googleRatingValue = 4.3, googleRevie
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 [mask-image:linear-gradient(180deg,transparent_0,rgb(0_0_0/8%)_32px,rgb(0_0_0/28%)_72px,rgb(0_0_0/58%)_112px,rgb(0_0_0/84%)_148px,#000_180px,#000_calc(100%-180px),rgb(0_0_0/84%)_calc(100%-148px),rgb(0_0_0/58%)_calc(100%-112px),rgb(0_0_0/28%)_calc(100%-72px),rgb(0_0_0/8%)_calc(100%-32px),transparent_100%)]">
             <div className="absolute inset-0 bg-[radial-gradient(130%_95%_at_18%_8%,#2a8a93_0%,#1d6676_34%,#185468_62%,#164a5e_100%)]" />
             {/* The shop itself over the gradient: oil shelves on the left, the
-                Bosch wiper stand on the right (phones: the shelves only),
-                toned into the teal by luminosity blending, softly blurred
-                and feathered into each other. */}
-            {/* eslint-disable-next-line @next/next/no-img-element -- decorative, lazy local photo */}
-            <img
-              src="/storefront/photos/bg/store-4.webp"
-              alt=""
-              width={660}
-              height={440}
-              loading="lazy"
-              decoding="async"
-              className="absolute inset-y-0 left-0 h-full w-full object-cover opacity-45 mix-blend-luminosity blur-[1.5px] [mask-image:linear-gradient(90deg,#000_0%,#000_55%,transparent_100%)] lg:w-[62%]"
-            />
+                Bosch wiper stand on the right, toned into the teal by
+                luminosity blending and feathered into each other. Served
+                from the original 1360×1020 / 765×1020 shots so they stay
+                sharp at this size. Phones: a portrait crop of the shelves
+                behind the heading and tour only (a landscape photo stretched
+                over the whole tall column was a 4× blur). */}
+            <picture className="absolute inset-x-0 top-0 block h-[min(760px,70%)] [mask-image:linear-gradient(180deg,#000_0%,#000_55%,transparent_100%)] lg:inset-y-0 lg:h-full lg:w-[62%] lg:[mask-image:linear-gradient(90deg,#000_0%,#000_55%,transparent_100%)]">
+              <source media="(min-width: 1024px)" srcSet="/storefront/photos/bg/store-4-v2.webp" width={1360} height={1020} />
+              <img
+                src="/storefront/photos/bg/store-4-portrait-v2.webp"
+                alt=""
+                width={765}
+                height={1020}
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover object-[50%_30%] opacity-45 mix-blend-luminosity"
+              />
+            </picture>
             <picture className="absolute inset-y-0 right-0 hidden h-full w-[62%] lg:block">
-              <source media="(min-width: 1024px)" srcSet="/storefront/photos/bg/store-7.webp" />
+              <source media="(min-width: 1024px)" srcSet="/storefront/photos/bg/store-7-v2.webp" width={765} height={1020} />
               <img
                 src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
                 alt=""
-                width={660}
-                height={440}
+                width={765}
+                height={1020}
                 loading="lazy"
                 decoding="async"
-                className="h-full w-full object-cover opacity-45 mix-blend-luminosity blur-[1.5px] [mask-image:linear-gradient(90deg,transparent_0%,#000_45%,#000_100%)]"
+                className="h-full w-full object-cover object-[50%_35%] opacity-45 mix-blend-luminosity [mask-image:linear-gradient(90deg,transparent_0%,#000_45%,#000_100%)]"
               />
             </picture>
             {/* Keep the heading side calm: a teal veil from the left and top. */}
