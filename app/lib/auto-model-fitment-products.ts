@@ -2,7 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 
-import type { AutoModelProductLink } from "app/lib/auto-directory-data";
+import { getModelVehicle, type AutoModelProductLink } from "app/lib/auto-directory-data";
 import { listCatalogFromSnapshot } from "app/lib/catalog-server";
 import { buildProductImagePath } from "app/lib/product-image-path";
 import { buildProductPath, buildVisibleProductName } from "app/lib/product-url";
@@ -25,7 +25,7 @@ export const getModelFitmentProducts = cache(
       producer: "",
       selectedCategories: [],
       expandHierarchy: false,
-      vehicle: { brand, model, year: null, volume: null, power: null, gearbox: null, drive: null },
+      vehicle: await getModelVehicle(brand, model),
       sortOrder: "none",
       nameSort: "none",
       pricedOnly: false,

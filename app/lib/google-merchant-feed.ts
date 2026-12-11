@@ -28,11 +28,23 @@ import {
 } from "app/lib/shipping-policy";
 import { getSupplierAvailableCodes } from "app/lib/supplier-availability";
 
-// Google product taxonomy ID 899. Shared with the product page's Product
-// JSON-LD `category`, which Search Console flags as invalid when it carries
-// the internal 1C group name instead.
+// Only genuine vehicle-part sections override Google's automatic taxonomy.
+// Tools, household chargers, lighting and accessories need their own
+// categories; an absent override is preferable to a knowingly incorrect one.
 export const GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY =
   "Vehicles & Parts > Vehicle Parts & Accessories > Motor Vehicle Parts";
+
+const VEHICLE_PART_SECTIONS = new Set([
+  "Амортизація", "Гальмівна система", "Деталі двигуна", "Деталі для ТО",
+  "Деталі підвіски", "Кузовні елементи", "Паливна система",
+  "Привід та коробка передач", "Рульова система", "Система охолодження",
+  "Склоочисники та омивачі",
+]);
+
+export const getGoogleProductCategory = (category?: string) =>
+  VEHICLE_PART_SECTIONS.has((category || "").trim())
+    ? GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY
+    : undefined;
 
 type GoogleMerchantFeedItem = {
   id: string;
@@ -48,7 +60,7 @@ type GoogleMerchantFeedItem = {
   brand: string;
   mpn: string;
   productType: string;
-  googleProductCategory: string;
+  googleProductCategory?: string;
   customLabel0?: string;
   customLabel1?: string;
   customLabel2?: string;
@@ -480,13 +492,7 @@ const toGoogleMerchantFeedItem = (
     brand: producer || "PartsON",
     mpn: article || code,
     productType: buildProductType(entry),
-    // Every item in this catalogue is a motor vehicle part — Google's own
-    // taxonomy ID 899 ("Vehicles & Parts > Vehicle Parts & Accessories >
-    // Motor Vehicle Parts"). A single verified-correct category beats a
-    // finer per-group mapping guessed without checking each leaf against
-    // Google's real taxonomy — a wrong specific category risks disapproval,
-    // a correct broad one never does.
-    googleProductCategory: GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY,
+    googleProductCategory: getGoogleProductCategory(entry.category),
     customLabel0: producer || undefined,
     customLabel1: entry.quantity > 0 ? "in_stock" : supplierOrder ? "supplier_1_3_days" : "backorder",
     customLabel2: buildPriceBandLabel(priceUah),
@@ -534,7 +540,9 @@ const buildGoogleMerchantFeedXml = (
         item.productType
           ? `      <g:product_type>${escapeXml(item.productType)}</g:product_type>`
           : null,
-        `      <g:google_product_category>${escapeXml(item.googleProductCategory)}</g:google_product_category>`,
+        item.googleProductCategory
+          ? `      <g:google_product_category>${escapeXml(item.googleProductCategory)}</g:google_product_category>`
+          : null,
         item.supplierOrder ? SUPPLIER_SHIPPING_XML : SHIPPING_XML,
         item.customLabel0
           ? `      <g:custom_label_0>${escapeXml(item.customLabel0)}</g:custom_label_0>`
@@ -590,6 +598,7 @@ export const getGoogleMerchantFeedSnapshot = async (options?: {
       : null;
   const chunkSize = getMerchantFeedSourceChunkSize(maxItems);
   const items: GoogleMerchantFeedItem[] = [];
+  const seenProductUrls = new Set<string>();
   let sourceCount = 0;
 
   for (let start = 0; start < entries.length; start += chunkSize) {
@@ -607,10 +616,14 @@ export const getGoogleMerchantFeedSnapshot = async (options?: {
     const pricedEntries = await enrichMerchantFeedPrices(sourceChunk);
     for (const entry of pricedEntries) {
       const item = toGoogleMerchantFeedItem(entry, siteUrl, euroRate, galleryImages, supplierCodes);
-      if (!item) {
+      if (!item || seenProductUrls.has(item.link)) {
         continue;
       }
 
+      // Match the sitemap and route resolver: the first record owns a
+      // canonical URL. Preserve all source records for exact-code lookups,
+      // but never advertise a second price/stock state for that same page.
+      seenProductUrls.add(item.link);
       items.push(item);
       if (maxItems != null && items.length >= maxItems) {
         break;

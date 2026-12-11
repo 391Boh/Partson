@@ -57,7 +57,7 @@ const buildSummary = async () => {
   const series: Array<{ day: string; orders: number; revenue: number }> = [];
   const byDay = new Map<string, { orders: number; revenue: number }>();
   for (const order of orders) {
-    if (getOrderStatus(order) === "cancelled") continue;
+    if (["cancelled", "returned"].includes(getOrderStatus(order))) continue;
     const key = kyivDayKey(order.createdAtMs);
     const entry = byDay.get(key) ?? { orders: 0, revenue: 0 };
     entry.orders += 1;
@@ -102,7 +102,7 @@ const buildSummary = async () => {
   alerts.sort((a, b) => reasonRank[a.reason] - reasonRank[b.reason] || a.sinceMs - b.sinceMs);
 
   // Top products and repeat customers, last 30 days.
-  const last30 = inLast(30).filter((o) => getOrderStatus(o) !== "cancelled");
+  const last30 = inLast(30).filter((o) => !["cancelled", "returned"].includes(getOrderStatus(o)));
   const products = new Map<string, { code: string; article: string; name: string; qty: number; revenue: number; orders: number }>();
   const customers = new Map<string, { name: string; phone: string; orders: number; revenue: number }>();
   for (const order of last30) {

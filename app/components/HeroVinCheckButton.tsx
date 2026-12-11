@@ -1,14 +1,14 @@
 "use client";
 
 import { ChevronRight, ShieldCheck } from "lucide-react";
+import { openVinRequest } from "app/lib/vin-request";
 
-// Opens the account modal on its VIN tab (Header handles "openAccountVin";
-// a guest is asked to sign in first).
+// Header opens a guest VIN request or the signed-in customer's saved VINs.
 export default function HeroVinCheckButton() {
   return (
     <button
       type="button"
-      onClick={() => window.dispatchEvent(new Event("openAccountVin"))}
+      onClick={openVinRequest}
       className="home-part-path"
     >
       <span className="home-part-path-icon">

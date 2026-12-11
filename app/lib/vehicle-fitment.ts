@@ -4,6 +4,10 @@ import { cleanCarModelForSearch } from './car-model-search';
 export type VehicleSelection = {
   brand: string; model: string; year: number | null;
   volume: string | null; power: string | null; gearbox: string | null; drive: string | null;
+  // The model's production years (model pages know them): an entry that
+  // names no generation must be dated within them — "124 Spider 03.16-" is
+  // not the 1966 "124 I".
+  yearFrom?: number | null; yearTo?: number | null;
 };
 const text = (value: unknown) => typeof value === 'string' ? value.trim().slice(0, 160) : '';
 export function readVehicleSelection(value: unknown): VehicleSelection | null {
@@ -12,10 +16,15 @@ export function readVehicleSelection(value: unknown): VehicleSelection | null {
   const v = value as Record<string, unknown>;
   const brand = text(v.brand), model = text(v.model);
   if (!brand || !model) return null;
-  const year = Number(v.year);
-  return { brand, model, year: Number.isInteger(year) && year >= 1900 && year <= 2100 ? year : null,
+  const yearOf = (raw: unknown) => {
+    const value = Number(raw);
+    return Number.isInteger(value) && value >= 1900 && value <= 2100 ? value : null;
+  };
+  const yearFrom = yearOf(v.yearFrom), yearTo = yearOf(v.yearTo);
+  return { brand, model, year: yearOf(v.year),
     volume: normalizeEngineVolume(v.volume), power: text(v.power) || null,
-    gearbox: text(v.gearbox) || null, drive: text(v.drive) || null };
+    gearbox: text(v.gearbox) || null, drive: text(v.drive) || null,
+    ...(yearFrom ? { yearFrom } : {}), ...(yearTo ? { yearTo } : {}) };
 }
 export const encodeVehicleSelection = (value: unknown) => {
   const vehicle = readVehicleSelection(value);
@@ -145,12 +154,22 @@ export function vehicleModelQuery(vehicle: VehicleSelection): string {
   return (cut > 0 ? tokens.slice(0, cut) : tokens).join(' ');
 }
 const yearValue = (value: string) => value.length === 4 ? Number(value) : Number(value) >= 40 ? 1900 + Number(value) : 2000 + Number(value);
+const dateRanges = (value: string) =>
+  [...value.matchAll(/(?:(?:0?[1-9]|1[0-2])\.)?(\d{4}|\d{2})\s*-\s*(?:(?:0?[1-9]|1[0-2])\.)?(\d{4}|\d{2})?(?![\d.])/g)]
+    .filter(m => !/[\d.]/.test(value[m.index! - 1] || '') && (m[1].length === 4 || m[0].includes('.') || Number(m[1]) >= 40 || m[2]?.length === 2));
+// An entry dated outside the model's production years is another car.
+const overlapsModelYears = (value: string, vehicle: VehicleSelection) => {
+  if (!vehicle.yearFrom && !vehicle.yearTo) return true;
+  const ranges = dateRanges(value);
+  if (!ranges.length) return true;
+  const from = vehicle.yearFrom ?? 1900, to = vehicle.yearTo ?? 2100;
+  return ranges.some(m => yearValue(m[1]) <= to && (!m[2] || yearValue(m[2]) >= from));
+};
 function matchesConstraints(value: string, vehicle: VehicleSelection): boolean {
   if (vehicle.year) {
     const until = value.match(/(?:^|\s)-(?:(?:0?[1-9]|1[0-2])\.)?(\d{4}|\d{2})(?=\s|$)/);
     if (until && vehicle.year > yearValue(until[1])) return false;
-    const ranges = [...value.matchAll(/(?:(?:0?[1-9]|1[0-2])\.)?(\d{4}|\d{2})\s*-\s*(?:(?:0?[1-9]|1[0-2])\.)?(\d{4}|\d{2})?(?![\d.])/g)]
-      .filter(m => !/[\d.]/.test(value[m.index! - 1] || '') && (m[1].length === 4 || m[0].includes('.') || Number(m[1]) >= 40 || m[2]?.length === 2));
+    const ranges = dateRanges(value);
     if (ranges.length && !ranges.some(m => vehicle.year! >= yearValue(m[1]) && (!m[2] || vehicle.year! <= yearValue(m[2])))) return false;
   }
   const selectedVolume = Number(normalizeEngineVolume(vehicle.volume));
@@ -292,6 +311,7 @@ export function matchesVehicleFitment(description: string | undefined, vehicle: 
         // "ASTRA G"): naming it already pins the generation's years.
         const namesLetterGeneration = /\s[A-Z]$/.test(model);
         if ((generation.length || vehicle.year) && !listedGenerations && !namesLetterGeneration && !/(?<![\d.])(?:(?:\d{2}\.)?\d{2,4}\s*-|-\d{2}\.\d{2,4})/.test(scoped)) continue;
+        if (!listedGenerations && !overlapsModelYears(scoped, vehicle)) continue;
         if (matchesConstraints(scoped, vehicle)) return true;
       }
     }

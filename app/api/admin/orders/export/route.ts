@@ -23,7 +23,9 @@ const KYIV_DATETIME = new Intl.DateTimeFormat("uk-UA", {
 // Excel with a Ukrainian locale opens ";"-separated UTF-8 with a BOM
 // directly, without the import wizard.
 const cell = (value: unknown) => {
-  const text = value === null || value === undefined ? "" : String(value);
+  const raw = value === null || value === undefined ? "" : String(value);
+  // Campaign parameters and customer input are untrusted spreadsheet text.
+  const text = /^[\s]*[=+@-]/.test(raw) ? `'${raw}` : raw;
   return /[";\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
@@ -59,8 +61,14 @@ export async function GET(request: NextRequest) {
     const header = [
       "Номер", "Дата", "Статус", "Клієнт", "Телефон", "Email", "Доставка", "Місто", "Відділення / адреса",
       "ТТН", "Статус НП", "Оплата", "Статус оплати", "Сума, грн", "Кількість позицій", "Товари", "Коментар менеджера",
+      "Виконані продажі, грн", "UTM source", "UTM medium", "UTM campaign", "UTM term", "UTM content",
+      "GCLID", "GBRAID", "WBRAID", "FBCLID", "Посадкова сторінка", "Дата залучення",
     ];
     const rows = orders.map((order) => {
+      const attribution = order.marketingAttribution && typeof order.marketingAttribution === "object"
+        ? order.marketingAttribution as Record<string, unknown> : {};
+      const attributionKeys = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+        "gclid", "gbraid", "wbraid", "fbclid", "landing_path", "captured_at"];
       const items = Array.isArray(order.cartItems) ? (order.cartItems as Array<Record<string, unknown>>) : [];
       const itemsText = items
         .map((item) => `${item.article || item.code || ""} ${item.name || ""} × ${item.quantity ?? 1} @ ${item.price ?? ""}`.trim())
@@ -83,6 +91,8 @@ export async function GET(request: NextRequest) {
         items.length,
         itemsText,
         order.lastNote,
+        (getOrderStatus(order) === "completed" ? getOrderTotal(order) : 0).toFixed(2).replace(".", ","),
+        ...attributionKeys.map(key => typeof attribution[key] === "string" ? attribution[key].slice(0, 500) : ""),
       ].map(cell).join(";");
     });
     const csv = `﻿${header.map(cell).join(";")}\r\n${rows.join("\r\n")}\r\n`;

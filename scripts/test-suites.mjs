@@ -3,7 +3,7 @@
 export const suites = {
   unit: [
     "firebase-auth-initialization", "firebase-auth-dependencies", "route-prefetch", "home-stylesheet-startup", "manufacturer-counts-client",
-    "user-profile-store", "admin-notification-counts", "admin-notification-client", "style-splitting", "build-snapshots", "recommendation-prices",
+    "user-profile-store", "vin-request", "admin-notification-counts", "admin-notification-client", "style-splitting", "build-snapshots", "recommendation-prices",
     "catalog-request-lifecycle", "catalog-prefetch-freshness", "catalog-photo-filter", "catalog-page-seo",
     "catalog-name-sort", "catalog-priced-first", "catalog-analog-index",
     "search-relevance", "catalog-search", "search-article-slashes", "search-suggestion-payload", "group-seo-freshness", "groups-discovery", "catalog-content-seo",

@@ -17,7 +17,7 @@ export type AnalysisRow = {
 export type OrderAnalysisResponse = {
   period: { from: string; to: string; days: number };
   previous: { from: string; to: string; totals: AnalyticsPeriod };
-  totals: AnalyticsPeriod & { paidRevenue: number; completed: number; returned: number };
+  totals: AnalyticsPeriod & { paidRevenue: number; completedRevenue: number; completed: number; returned: number };
   statusCounts: Partial<Record<OrderStatus, number>>;
   rows: AnalysisRow[]; total: number; hasMore: boolean; truncated: boolean;
 };
@@ -39,32 +39,33 @@ export const paymentGroup = (value: unknown): PaymentGroup => value === "paid" |
 export const customerPhoneKey = (value: unknown) => typeof value === "string" ? value.replace(/\D/g, "").slice(-10) : "";
 
 export function summarizeOrderValues(orders: AnalyticsOrder[]): OrderAnalysisResponse["totals"] {
-  let count = 0, revenue = 0, cancelled = 0, paidRevenue = 0, completed = 0, returned = 0;
+  let count = 0, revenue = 0, cancelled = 0, paidRevenue = 0, completedRevenue = 0, completed = 0, returned = 0;
   for (const order of orders) {
     const status = getOrderStatus(order);
     if (status === "cancelled") { cancelled++; continue; }
+    if (status === "returned") { returned++; continue; }
     count++;
     const amount = getOrderTotal(order);
     revenue += amount;
     if (order.paymentStatus === "paid") paidRevenue += amount;
-    if (status === "completed") completed++;
-    if (status === "returned") returned++;
+    if (status === "completed") { completed++; completedRevenue += amount; }
   }
   return { orders: count, revenue: Math.round(revenue), avg: count ? Math.round(revenue / count) : 0,
-    cancelled, paidRevenue: Math.round(paidRevenue), completed, returned };
+    cancelled, paidRevenue: Math.round(paidRevenue), completedRevenue: Math.round(completedRevenue), completed, returned };
 }
 
 export function matchesOrderAnalysis(order: AnalyticsOrder, selection: Partial<OrderAnalysisSelection>) {
   if (selection.status && getOrderStatus(order) !== selection.status) return false;
   // Payment totals in the overview exclude cancelled orders.
-  if (selection.payment && (getOrderStatus(order) === "cancelled" || paymentGroup(order.paymentStatus) !== selection.payment)) return false;
+  const excludedFromSales = ["cancelled", "returned"].includes(getOrderStatus(order));
+  if (selection.payment && (excludedFromSales || paymentGroup(order.paymentStatus) !== selection.payment)) return false;
   if (selection.phone && customerPhoneKey(order.phone) !== customerPhoneKey(selection.phone)) return false;
   if (selection.product) {
     const items = Array.isArray(order.cartItems) ? order.cartItems as Array<Record<string, unknown>> : [];
     if (!items.some(item => String(item.code || item.article || item.name || "").trim() === selection.product)) return false;
-    if (getOrderStatus(order) === "cancelled") return false;
+    if (excludedFromSales) return false;
   }
-  if (selection.phone && getOrderStatus(order) === "cancelled") return false;
+  if (selection.phone && excludedFromSales) return false;
   return true;
 }
 

@@ -1,6 +1,6 @@
 import { buildVisibleProductName } from "app/lib/product-url";
 import { pluralizeProducts } from "app/lib/pluralize-uk";
-import { getCatalogSelectionGuide } from "app/lib/catalog-selection-guide";
+import { getCatalogSelectionGuide, getPartSelectionGuide } from "app/lib/catalog-selection-guide";
 import { buildVisibleCatalogGroupName, isAccessoriesCatalogGroup } from "app/lib/catalog-group-label";
 
 type HomeSeoContent = {
@@ -2367,7 +2367,8 @@ const buildGroupItemSeoCopy = (options: {
 }): GroupItemSeoCopy => {
   const label = normalizeSeoLabel(options.label);
   const groupLabel = buildVisibleCatalogGroupName(options.groupLabel);
-  const guide = getCatalogSelectionGuide(options.label, options.parentSubgroupLabel);
+  const guide = getCatalogSelectionGuide(options.label, options.parentSubgroupLabel)
+    ?? getPartSelectionGuide(options.label, options.parentSubgroupLabel);
   if (guide) {
     return {
       title: `${label}: що перевірити перед купівлею`,

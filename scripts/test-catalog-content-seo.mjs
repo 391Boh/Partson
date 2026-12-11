@@ -26,7 +26,7 @@ function load(file) {
 }
 
 const { VITOL_GROUPS } = load("app/lib/vitol-groups.ts");
-const { getCatalogSelectionGuide } = load("app/lib/catalog-selection-guide.ts");
+const { getCatalogSelectionGuide, getPartSelectionGuide } = load("app/lib/catalog-selection-guide.ts");
 const { buildVisibleCatalogGroupName } = load("app/lib/catalog-group-label.ts");
 const { getGroupSeoCopy, getGroupItemSeoCopy, getProducerSeoCopy } = load("app/lib/seo-copy.ts");
 const { buildProductFaqItems, buildProductFaqJsonLd } = load("app/lib/product-faq.ts");
@@ -34,6 +34,17 @@ const { buildProductMetaDescription } = load("app/lib/product-seo-copy.ts");
 const Faq = load("app/components/ProductFaqSection.tsx").default;
 const { buildGroupPath, buildCatalogCategoryPath } = load("app/lib/catalog-links.ts");
 const intros = new Set();
+assert.equal(getPartSelectionGuide('Повітряний фільтр(Повітря)'), getPartSelectionGuide('Повітряний фільтр'));
+assert.equal(getPartSelectionGuide('Фільтр салону (Салонний)'), getPartSelectionGuide('Салонний фільтр'));
+assert.equal(getPartSelectionGuide('Фільтр палива (Паливний)'), getPartSelectionGuide('Паливний фільтр'));
+assert.equal(getPartSelectionGuide('Амортизатор підвіски'), getPartSelectionGuide('Амортизатори'));
+assert.equal(getPartSelectionGuide('Свічі запалення'), getPartSelectionGuide('Свічки запалювання'));
+for (const label of ['Масляний фільтр', 'Повітряний фільтр', 'Салонний фільтр', 'Паливний фільтр', 'Гальмівні колодки', 'Гальмівні диски', 'Амортизатори', 'Свічки запалювання']) {
+  const guide = getPartSelectionGuide(label);
+  assert(guide && guide.checks.length === 3);
+  assert.equal(getCatalogSelectionGuide(label), undefined, 'Vehicle parts must not be classified as accessories');
+  assert.equal(getGroupItemSeoCopy({label, groupLabel:'Деталі для ТО', productCount:1, producersCount:1, childrenCount:0}).intro, guide.intro);
+}
 for (const group of VITOL_GROUPS) {
   const guide = getCatalogSelectionGuide(group);
   assert(guide, `Selection advice exists for ${group}`);

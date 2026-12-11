@@ -149,10 +149,15 @@ export const buildAutoModelPath = (
 // Deep-links into the katalog's car-driven description search (see
 // KatalogClientPage.tsx's handleCarSelectionChange) — carSearch=1 keeps the
 // filter header from showing the raw model text as if it were user-typed.
+// With `encodedVehicle` (encodeVehicleSelection; `model` must then be its
+// cleanCarModelForSearch text) the catalog opens with that car selected and
+// keeps only products whose fitment line names it — the model text alone
+// also matches unrelated descriptions ("124" inside an OE number).
 export const buildCatalogCarSearchPath = (
   model: string | null | undefined,
   group?: string | null,
-  subcategory?: string | null
+  subcategory?: string | null,
+  encodedVehicle?: string
 ) => {
   const normalizedModel = normalizeFacetValue(model);
   const normalizedGroup = normalizeFacetValue(group);
@@ -163,6 +168,7 @@ export const buildCatalogCarSearchPath = (
     params.set("search", normalizedModel);
     params.set("filter", "description");
     params.set("carSearch", "1");
+    if (encodedVehicle) params.set("vehicle", encodedVehicle);
   }
   if (normalizedGroup) params.set("group", normalizedGroup);
   if (normalizedSubcategory) params.set("subcategory", normalizedSubcategory);

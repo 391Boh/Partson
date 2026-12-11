@@ -6,7 +6,7 @@ import { collectSourceFiles, collectTokens, selectorIsUsed } from "./build-criti
 // These client-only windows await loadDeferredUi() before mounting. Their
 // private descendants and unique utilities do not belong in storefront CSS.
 export const DEFERRED_UI_COMPONENTS = [
-  "AuthModal", "AuthForm", "AccountInfo", "Order", "Contact", "TelegramChat",
+  "AuthModal", "AuthForm", "AccountInfo", "Order", "Contact", "zvyaz", "TelegramChat",
   "AdminChatPanel", "AdminCatalogWindow", "ProductCreateModal", "ProductFullEditModal",
 ];
 

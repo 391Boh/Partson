@@ -58,12 +58,13 @@ export default function AdminOrderAnalysis({ selection, onBack, onOpenOrder }: {
       </dl>
       <p className="analytics-note">Порівняння: {analyticsDate(data.previous.from)} — {analyticsDate(data.previous.to)} · {data.previous.totals.orders} замовлень · {analyticsMoney(data.previous.totals.revenue)}. Поточний день може бути незавершеним.</p>
       <dl className="analytics-outcomes">
+        <div><dt>Виконані продажі</dt><dd>{analyticsMoney(data.totals.completedRevenue)}</dd></div>
         <div><dt>Онлайн оплати</dt><dd>{analyticsMoney(data.totals.paidRevenue)}</dd></div>
         <div><dt>Виконано</dt><dd>{data.totals.completed}</dd></div>
         <div><dt>Повернення</dt><dd>{data.totals.returned}</dd></div>
         <div><dt>Скасовано</dt><dd>{data.totals.cancelled}</dd></div>
       </dl>
-      <p className="analytics-note">Сума й середній чек — без скасованих замовлень. Це вартість замовлень, а не отримані кошти.{selection.product ? " Показані повні суми замовлень, що містять цей товар." : ""}</p>
+      <p className="analytics-note">Сума й середній чек — без скасованих і повернених замовлень. Виконані продажі — лише замовлення зі статусом «Виконано»; це не звірка банківських надходжень.{selection.product ? " Показані повні суми замовлень, що містять цей товар." : ""}</p>
       <div className="analytics-order-list-heading"><h4>Замовлення · {data.total}</h4><span>{data.rows.length} з {data.total}</span></div>
       {!data.rows.length ? <p className="analytics-empty">За цими умовами замовлень немає. Поверніться до огляду й оберіть інший день або показник.</p> : <ul className="analytics-order-list">
         {data.rows.map(order => <li key={order.id}>

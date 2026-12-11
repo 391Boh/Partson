@@ -60,7 +60,7 @@ import { resolveRenamedGroupRedirect } from "app/lib/group-rename-redirects";
 import { getProductTreeDataset } from "app/lib/product-tree";
 import { buildProductPath, buildVisibleProductName } from "app/lib/product-url";
 import { fixCatalogSpelling } from "app/lib/catalog-label-format";
-import { getCatalogSelectionGuide } from "app/lib/catalog-selection-guide";
+import { getCatalogSelectionGuide, getPartSelectionGuide } from "app/lib/catalog-selection-guide";
 import { buildVisibleCatalogGroupName } from "app/lib/catalog-group-label";
 
 // Display only: slugs and 1C filters keep the raw 1C label.
@@ -926,7 +926,8 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
   const visibleLabel = buildVisibleGroupName(item.label);
   const visibleGroupLabel = buildVisibleGroupName(item.groupLabel);
   const visibleParentLabel = item.parentSubgroupLabel ? buildVisibleGroupName(item.parentSubgroupLabel) : "";
-  const selectionGuide = getCatalogSelectionGuide(item.label, item.parentSubgroupLabel);
+  const selectionGuide = getCatalogSelectionGuide(item.label, item.parentSubgroupLabel)
+    ?? getPartSelectionGuide(item.label, item.parentSubgroupLabel);
   const primaryImageAlt =
     productPreview?.alt || `Категорія автозапчастин «${visibleLabel}»`;
   const pageDescription = selectionGuide?.intro ?? (item.parentSubgroupLabel

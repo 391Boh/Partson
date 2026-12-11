@@ -15,6 +15,7 @@ import { useCart } from 'app/context/CartContext';
 import { useFirebaseAuthState } from 'app/lib/firebase-auth-state';
 import { fetchPartnerStatus } from 'app/lib/partner-status-client';
 import { preferredScrollBehavior } from 'app/lib/scroll-behavior';
+import { consumePendingVinRequest } from 'app/lib/vin-request';
 import SmartLink from 'app/components/SmartLink';
 import { createPortal } from 'react-dom';
 
@@ -116,7 +117,10 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
     contact: false,
     order: false,
     auth: false,
+    vin: false,
   });
+  const [VinRequestComponent, setVinRequestComponent] =
+    useState<ComponentType<ContactComponentProps & { mode: "vin" }> | null>(null);
   const [ContactComponent, setContactComponent] =
     useState<ComponentType<ContactComponentProps> | null>(null);
   const [OrderComponent, setOrderComponent] =
@@ -130,6 +134,7 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
   const searchModalRef = useRef<HTMLDivElement>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname() || "";
+  const previousPathname = useRef(pathname);
   const preloadAuthModal = () => {
     if (user) void loadAccountInfoModule().catch(() => undefined);
     if (AuthModalComponent) return;
@@ -150,10 +155,12 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
   }, []);
 
   useEffect(() => {
+    if (previousPathname.current === pathname) return;
+    previousPathname.current = pathname;
     const frameId = window.requestAnimationFrame(() => {
       setActiveMenu('');
       setShowSearchModal(false);
-      setModals({ contact: false, order: false, auth: false });
+      setModals({ contact: false, order: false, auth: false, vin: false });
     });
 
     return () => window.cancelAnimationFrame(frameId);
@@ -163,7 +170,7 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
     const handleCloseOverlays = () => {
       setActiveMenu('');
       setShowSearchModal(false);
-      setModals({ contact: false, order: false, auth: false });
+      setModals({ contact: false, order: false, auth: false, vin: false });
       setAuthInitialTab(null);
     };
 
@@ -178,7 +185,7 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
       }
       setActiveMenu('');
       setShowSearchModal(false);
-      setModals({ contact: false, order: true, auth: false });
+      setModals({ contact: false, order: true, auth: false, vin: false });
       setAuthInitialTab(null);
     };
 
@@ -202,7 +209,7 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
 
   const resetOverlays = () => {
     setActiveMenu('');
-    setModals({ contact: false, order: false, auth: false });
+    setModals({ contact: false, order: false, auth: false, vin: false });
     setAuthInitialMode(undefined);
     setAuthInitialTab(null);
   };
@@ -216,7 +223,7 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
   const toggleMenu = (menu: string) => {
     closeExternalOverlays();
     setShowSearchModal(false);
-    setModals({ contact: false, order: false, auth: false });
+    setModals({ contact: false, order: false, auth: false, vin: false });
     setAuthInitialTab(null);
     setActiveMenu(prev => (prev === menu ? '' : menu));
   };
@@ -226,7 +233,7 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
     closeExternalOverlays();
     setShowSearchModal(false);
     const updateModal = () => setModals((prev) => {
-      const next = { contact: false, order: false, auth: false };
+      const next = { contact: false, order: false, auth: false, vin: false };
       return prev[name] ? next : { ...next, [name]: true };
     });
     if (name === 'auth') React.startTransition(updateModal);
@@ -282,18 +289,21 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
 
   useEffect(() => {
     const handleOpenAccountVin = () => {
+      consumePendingVinRequest();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('closeExternalOverlays'));
       }
       setActiveMenu('');
       setShowSearchModal(false);
       setAuthInitialTab('vins');
-      React.startTransition(() => setModals({ contact: false, order: false, auth: true }));
+      setWindowLoadFailed(false);
+      React.startTransition(() => setModals({ contact: false, order: false, auth: Boolean(user), vin: !user }));
     };
 
     window.addEventListener('openAccountVin', handleOpenAccountVin);
+    if (consumePendingVinRequest()) handleOpenAccountVin();
     return () => window.removeEventListener('openAccountVin', handleOpenAccountVin);
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     const handleOpenAuthModal = (event: Event) => {
@@ -312,7 +322,7 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
       setShowSearchModal(false);
       setAuthInitialMode(detail?.initialMode ?? 'login');
       setAuthInitialTab(detail?.initialAccountTab ?? null);
-      React.startTransition(() => setModals({ contact: false, order: false, auth: true }));
+      React.startTransition(() => setModals({ contact: false, order: false, auth: true, vin: false }));
     };
 
     window.addEventListener('openAuthModal', handleOpenAuthModal);
@@ -385,6 +395,15 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
     };
   }, [AuthModalComponent, modals.auth, windowLoadAttempt]);
 
+  useEffect(() => {
+    if (!modals.vin || VinRequestComponent) return;
+    let cancelled = false;
+    void loadDeferredUi(() => import('./zvyaz')).then(module => {
+      if (!cancelled) setVinRequestComponent(() => module.default);
+    }).catch(() => { if (!cancelled) setWindowLoadFailed(true); });
+    return () => { cancelled = true; };
+  }, [VinRequestComponent, modals.vin, windowLoadAttempt]);
+
   const prepareOrderWindow = () => {
     void loadDeferredUi(() => import('./Order')).catch(() => undefined);
     if (user) void fetchPartnerStatus(user).catch(() => undefined);
@@ -396,7 +415,7 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
     <SearchBar onSearch={onSearch} />
   );
   const hasOverlayPortalOpen =
-    Boolean(activeMenu) || showSearchModal || modals.contact || modals.order || modals.auth;
+    Boolean(activeMenu) || showSearchModal || modals.contact || modals.order || modals.auth || modals.vin;
 
   // No backdrop-blur here: these buttons sit in the always-visible fixed
   // header, so backdrop-filter would run on every compositor frame the
@@ -474,7 +493,7 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
   const closeAllOverlays = () => {
     setActiveMenu('');
     setShowSearchModal(false);
-    setModals({ contact: false, order: false, auth: false });
+    setModals({ contact: false, order: false, auth: false, vin: false });
     setAuthInitialTab(null);
   };
 
@@ -833,10 +852,12 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
           <p>Не вдалося відкрити вікно. Перевірте з’єднання й спробуйте ще.</p>
           <div className="mt-3 flex gap-3">
             <button type="button" className="min-h-11 rounded-xl bg-sky-600 px-4 font-semibold hover:bg-sky-500" onClick={() => { setWindowLoadFailed(false); setWindowLoadAttempt(value => value + 1); }}>Спробувати ще</button>
-            <button type="button" className="min-h-11 rounded-xl px-4 text-slate-300 hover:text-white" onClick={() => { setWindowLoadFailed(false); setModals({ contact: false, order: false, auth: false }); }}>Закрити</button>
+            <button type="button" className="min-h-11 rounded-xl px-4 text-slate-300 hover:text-white" onClick={() => { setWindowLoadFailed(false); setModals({ contact: false, order: false, auth: false, vin: false }); }}>Закрити</button>
           </div>
         </div>
       )}
+      {modals.vin && VinRequestComponent &&
+        renderPortal(<VinRequestComponent mode="vin" onClose={() => closeModal('vin')} />)}
       {modals.contact &&
         ContactComponent &&
         renderPortal(<ContactComponent onClose={() => closeModal('contact')} />)}

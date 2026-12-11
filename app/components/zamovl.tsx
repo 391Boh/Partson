@@ -382,6 +382,7 @@ const Zamovl: React.FC<ZamovlProps> = ({
           transaction_id: orderId,
           value: payableAmount,
           affiliation: "PartsON",
+          payment_type: quick ? "Готівка" : paymentMethod,
           ...ecommerceCoupon,
           items: ecommerceItems,
         });

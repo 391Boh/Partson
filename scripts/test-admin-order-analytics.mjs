@@ -11,9 +11,9 @@ function compile(path){
   if(cache.has(path))return cache.get(path);
   const exports={};cache.set(path,exports);
   const source=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-  vm.runInNewContext(source,{exports,Date:Clock,Intl,URL,URLSearchParams,console,Object,require: name=>{
+  vm.runInNewContext(source,{exports,Date:Clock,Intl,URL,URLSearchParams,Response,console,Object,require: name=>{
     if(name==='server-only')return {};
-    if(name==='next/server')return {NextResponse:{json:(data,options)=>({data,status:options?.status||200,headers:options?.headers})}};
+    if(name==='next/server')return {NextResponse:class extends Response {static json(data,options){return {data,status:options?.status||200,headers:options?.headers}}}};
     if(name==='app/api/_lib/admin-auth')return {verifyAdminRequest:async request=>request.admin?{uid:'admin'}:null};
     if(name==='app/api/_lib/rateLimit')return {checkRateLimit:()=>({ok:allowed})};
     if(name==='firebase-admin/firestore')return {Timestamp:{fromMillis:value=>value}};
@@ -46,6 +46,14 @@ assert.equal(totals.revenue,500);assert.equal(totals.orders,2);assert.equal(tota
 assert.equal(analytics.matchesOrderAnalysis(records[0],{phone:'0671234567'}),true);
 assert.equal(analytics.matchesOrderAnalysis(records[0],{product:'p'}),false);
 assert.equal(analytics.matchesOrderAnalysis(records[1],{payment:'cod'}),false);
+const returned=row('returned','2026-11-24',{status:'returned',paymentStatus:'paid',totalAmount:700});
+const withReturns=analytics.summarizeOrderValues([...records.slice(0,3),returned]);
+assert.equal(withReturns.revenue,500);assert.equal(withReturns.orders,2);assert.equal(withReturns.returned,1);
+assert.equal(withReturns.paidRevenue,200);assert.equal(withReturns.completedRevenue,300);
+assert.equal(analytics.matchesOrderAnalysis(returned,{payment:'paid'}),false);
+assert.equal(analytics.matchesOrderAnalysis(returned,{product:'p1'}),false);
+assert.equal(analytics.matchesOrderAnalysis(returned,{phone:'0671234567'}),false);
+
 const api=compile('app/api/admin/orders/analysis/route.ts');
 const get=(query,admin=true)=>api.GET({admin,nextUrl:new URL('http://offline?'+query)});
 assert.equal((await get('from=2026-11-24&to=2026-11-24',false)).status,403);assert.equal(loads.length,0);
@@ -64,5 +72,21 @@ const summary=compile('app/api/admin/orders/summary/route.ts');
 const report=await summary.GET({admin:true,nextUrl:new URL('http://offline?refresh=1')});
 assert.equal(report.data.series.length,30);assert.equal(report.data.previous.today.revenue,50);assert.equal(report.data.periods.today.cancelled,1);
 assert.equal(report.data.openCalls,2);assert.equal(report.data.series.at(-1).day,'2026-11-24');
+
+records.push(returned);
+const refreshed=await summary.GET({admin:true,nextUrl:new URL('http://offline?refresh=1')});
+assert.equal(refreshed.data.periods.today.returned,1);
+assert.equal(refreshed.data.periods.today.completedRevenue,300);
+assert.equal(refreshed.data.series.at(-1).revenue,3800,'Returned sales do not inflate daily totals');
+assert(!refreshed.data.topProducts.some(p=>p.revenue>4000),'Returned items do not inflate top products');
+records[0].marketingAttribution={utm_source:'google',utm_campaign:'=UNTRUSTED()',gclid:'click-123',landing_path:'/groups/detali-dlya-to'};
+const exportApi=compile('app/api/admin/orders/export/route.ts');
+assert.equal((await exportApi.GET({admin:false,nextUrl:new URL('http://offline?from=2026-11-24&to=2026-11-24')})).status,403);
+const csvResponse=await exportApi.GET({admin:true,nextUrl:new URL('http://offline?from=2026-11-24&to=2026-11-24')});
+const csv=await csvResponse.text();
+assert(csv.includes('UTM source')&&csv.includes('Виконані продажі, грн'));
+assert(csv.includes(";'=UNTRUSTED();"),'Campaign input is protected from spreadsheet formula execution');
+assert(csv.includes('click-123'));assert(csv.includes('/groups/detali-dlya-to'));
+assert.equal(csvResponse.headers.get('cache-control'),'no-store');
 fail=true;const oldError=console.error;console.error=()=>{};try{assert.equal((await get('from=2026-11-24&to=2026-11-24')).status,503);}finally{console.error=oldError;}
 console.log('Admin analytics passed: authorization, validation, private responses, true totals, cancellations, payment/product/phone filters, previous periods, pagination, Kyiv DST, 30-day chart and failure handling.');

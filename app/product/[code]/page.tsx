@@ -54,7 +54,7 @@ import {
   buildManufacturerPathFromLabel,
 } from "app/lib/catalog-links";
 import { PRODUCT_IMAGE_FALLBACK_PATH } from "app/lib/product-image-constants";
-import { GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY } from "app/lib/google-merchant-feed";
+import { getGoogleProductCategory } from "app/lib/google-merchant-feed";
 import {
   buildLegacyProductNameSlug,
   buildProductPath,
@@ -538,6 +538,7 @@ const buildProductJsonLd = (options: {
   producer: string;
   group: string;
   subGroup: string;
+  category?: string;
   quantity: number;
   priceUah: number | null;
   canonicalUrl: string;
@@ -632,8 +633,8 @@ const buildProductJsonLd = (options: {
     description,
     url: canonicalUrl,
     mainEntityOfPage: { "@id": `${canonicalUrl}#page` },
-    // The 1C group/subgroup stays in additionalProperty below.
-    category: GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY,
+    // Non-parts retain their descriptive category without a false taxonomy override.
+    category: getGoogleProductCategory(options.category) || options.category || group || undefined,
     image: Array.from(new Set(imageUrls.filter(Boolean))).map((url, index) => ({
       "@type": "ImageObject",
       "@id": index === 0 ? `${canonicalUrl}#primary-image` : `${canonicalUrl}#image-${index}`,
@@ -2357,6 +2358,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
   }).replace(/\s*\|\s*PartsON$/u, "");
   const jsonLd = shouldEmitProductStructuredData && productHasKnownPhoto && hasProductSchemaSignal
     ? buildProductJsonLd({
+        category: productCategory,
         name: product.name,
         visibleName: schemaProductName || visibleProductName,
         description: schemaDescription,

@@ -34,10 +34,12 @@ import {
   getModelGroupBreakdown,
   getVerifiedAutoModelKeys,
   getCarModelYears,
+  cleanModelQuery,
   type AutoModelGroupSummary,
   type AutoModelProductLink,
 } from "app/lib/auto-directory-data";
 import { getModelFitmentProducts } from "app/lib/auto-model-fitment-products";
+import { encodeVehicleSelection } from "app/lib/vehicle-fitment";
 import {
   buildAutoBrandPath,
   buildAutoModelPath,
@@ -331,7 +333,10 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
   // name with "рестайлинг"/roman numerals/chassis code stripped as needed) —
   // linking with the raw, un-cleaned model name here would send the user to
   // a different, possibly empty, search than the one the counts came from.
-  const searchTerm = effectiveQuery || model;
+  const searchTerm = cleanModelQuery(model) || effectiveQuery || model;
+  // Catalog links select this car, so the catalog lists what the counts
+  // here counted: products whose fitment names the model.
+  const catalogVehicle = encodeVehicleSelection({ brand, model, yearFrom: years?.yearFrom, yearTo: years?.yearTo });
   // Name matches that the verified-fitment block already shows are not repeated.
   const fitmentHrefs = new Set(fitmentProducts.items.map((product) => product.href));
   const nameMatchProducts = sampleProducts.filter((product) => !fitmentHrefs.has(product.href));
@@ -355,7 +360,8 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
     const groupHref = buildCatalogCarSearchPath(
       searchTerm,
       group.filterGroup,
-      hasSubgroups ? undefined : group.filterSubcategory
+      hasSubgroups ? undefined : group.filterSubcategory,
+      catalogVehicle
     );
 
     return (
@@ -408,7 +414,8 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
                   href={buildCatalogCarSearchPath(
                     searchTerm,
                     group.filterGroup,
-                    subgroup.filterSubcategory
+                    subgroup.filterSubcategory,
+                    catalogVehicle
                   )}
                   prefetchOnViewport
                   className="mgc-sub"
@@ -515,7 +522,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
   const siteUrl = getSiteUrl();
   const brandPath = buildAutoBrandPath(brand);
   const modelPath = buildAutoModelPath(brand, model);
-  const allProductsPath = buildCatalogCarSearchPath(searchTerm);
+  const allProductsPath = buildCatalogCarSearchPath(searchTerm, undefined, undefined, catalogVehicle);
   // Matches the query shape ("запчастини audi a4"), same as the empty-state heading.
   const title = `Запчастини ${brand} ${displayModel(model)}`;
   const yearsText = formatModelYears(years);

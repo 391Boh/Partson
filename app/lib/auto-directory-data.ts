@@ -14,7 +14,7 @@ import {
   stripTrailingChassisCode,
 } from "app/lib/car-model-search";
 import { fetchCatalogProductsByQuery, fetchFullCatalogProducts, type CatalogProduct } from "app/lib/catalog-server";
-import { matchesVehicleFitment } from "app/lib/vehicle-fitment";
+import { matchesVehicleFitment, type VehicleSelection } from "app/lib/vehicle-fitment";
 import { splitProductFitmentLine } from "app/lib/product-fitment-format";
 import { getAllProductSitemapSnapshotEntries } from "app/lib/product-sitemap";
 import { inferCategoryForGroupLabel } from "app/lib/category-icons";
@@ -231,8 +231,8 @@ export interface AutoModelGroupBreakdown {
   // (see readModelBreakdownSnapshot) instead of this render's own lookup.
   snapshotSavedAt?: string;
   // The words every sample product's name contains: the base model name
-  // without generation/chassis code, plus the brand for numeric models. This
-  // is a name match only — 1C has no applicability data to confirm fitment.
+  // without generation/chassis code, plus the brand for numeric models,
+  // applied on top of the fitment match.
   sampleProductsQuery: string;
   // The search string that actually produced these results — may differ from
   // the raw model name (see getModelGroupBreakdown's tiered fallback) so
@@ -241,6 +241,16 @@ export interface AutoModelGroupBreakdown {
 }
 
 const MODEL_GROUP_FALLBACK_COUNT_LIMIT = 120;
+// The picker model with its production years: a fitment entry that names no
+// generation must be dated within them ("FIAT 124 Spider 03.16-" is not the
+// 1966 "124 I").
+export const getModelVehicle = cache(async (brand: string, model: string): Promise<VehicleSelection> => {
+  const years = await getCarModelYears(brand, model).catch(() => null);
+  return {
+    brand, model, year: null, volume: null, power: null, gearbox: null, drive: null,
+    yearFrom: years?.yearFrom ?? null, yearTo: years?.yearTo ?? null,
+  };
+});
 const MODEL_GROUP_FALLBACK_MAX_PAGES = 40;
 const MODEL_GROUP_FALLBACK_MAX_ITEMS = 4800;
 // Product links shown on the model page (see AutoModelProductLink). A few
@@ -248,11 +258,10 @@ const MODEL_GROUP_FALLBACK_MAX_ITEMS = 4800;
 const MODEL_SAMPLE_PRODUCT_LIMIT = 12;
 const MODEL_SAMPLE_PRODUCT_CANDIDATES = 48;
 
-// The description search also matches products that only mention the model
-// somewhere in a long description (or as a substring of another word), so the
-// group counts stay broad. Product links are stricter: every query word must
-// appear as a whole word in the product's own name, so the reason a product
-// is listed for this model is visible to the shopper.
+// Counted products have passed the fitment matcher. Product links are
+// stricter still: every query word must appear as a whole word in the
+// product's own name, so the reason a product is listed for this model is
+// visible to the shopper.
 const tokenizeForNameMatch = (value: string | null | undefined) =>
   normalizeValue(value)
     .toLocaleLowerCase("uk-UA")
@@ -332,7 +341,12 @@ const collectModelGroupBreakdown = async (
   brand: string,
   // Products to aggregate instead of paging through 1C (the fitment fallback
   // below hands in the catalog snapshot's matches as one page).
-  presetItems?: CatalogProduct[]
+  presetItems?: CatalogProduct[],
+  // The picker's model. 1C's description search is a plain substring search:
+  // "124" also finds OE numbers (1243241104) and sizes ("124 мм") of parts for
+  // other cars. With the vehicle the catalog keeps only products whose fitment
+  // line names this make and model — the car filter's own matcher.
+  vehicleModel?: string
 ): Promise<CollectedModelBreakdown> => {
   let cursor = "";
   // A failed page used to be swallowed as "no more items", so a partial or
@@ -368,6 +382,7 @@ const collectModelGroupBreakdown = async (
       limit: MODEL_GROUP_FALLBACK_COUNT_LIMIT,
       searchQuery,
       searchFilter: "description",
+      vehicle: vehicleModel ? await getModelVehicle(brand, vehicleModel) : undefined,
       sortOrder: "none",
       cursor: cursor || undefined,
       cursorField: cursorField || undefined,
@@ -603,6 +618,9 @@ const MODEL_BREAKDOWN_SNAPSHOT_DIR =
   process.env.AUTO_MODEL_BREAKDOWN_SNAPSHOT_DIR ||
   join(/* turbopackIgnore: true */ process.cwd(), ".cache", "auto-model-breakdowns");
 const MODEL_BREAKDOWN_SNAPSHOT_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 14;
+// 2: counts come from the fitment matcher. Version-less scans counted every
+// description that merely contained the model's text ("124" in an OE number).
+const MODEL_BREAKDOWN_SNAPSHOT_VERSION = 2;
 
 const modelBreakdownSnapshotPath = (brand: string, model: string) =>
   join(
@@ -643,7 +661,8 @@ export const readModelBreakdownSnapshot = async (
 ): Promise<{ data: BreakdownData; savedAt: string } | null> => {
   try {
     const text = await readFile(/* turbopackIgnore: true */ modelBreakdownSnapshotPath(brand, model), "utf8");
-    const parsed = JSON.parse(text) as { savedAt?: string; data?: BreakdownData };
+    const parsed = JSON.parse(text) as { version?: number; savedAt?: string; data?: BreakdownData };
+    if (parsed.version !== MODEL_BREAKDOWN_SNAPSHOT_VERSION) return null;
     const savedAtMs = parsed.savedAt ? Date.parse(parsed.savedAt) : NaN;
     if (!parsed.data || !Number.isFinite(savedAtMs) || Date.now() - savedAtMs > maxAgeMs) return null;
     if (!Array.isArray(parsed.data.groups) || parsed.data.groups.length === 0) return null;
@@ -719,7 +738,7 @@ const writeModelBreakdownSnapshot = async (brand: string, model: string, data: B
     await mkdir(/* turbopackIgnore: true */ MODEL_BREAKDOWN_SNAPSHOT_DIR, { recursive: true });
     const target = modelBreakdownSnapshotPath(brand, model);
     const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(temp, JSON.stringify({ savedAt: new Date().toISOString(), brand, model, data }));
+    await writeFile(temp, JSON.stringify({ version: MODEL_BREAKDOWN_SNAPSHOT_VERSION, savedAt: new Date().toISOString(), brand, model, data }));
     await rename(temp, target);
     await unlink(/* turbopackIgnore: true */ modelEmptyMarkerPath(brand, model)).catch(() => undefined);
   } catch {
@@ -727,28 +746,21 @@ const writeModelBreakdownSnapshot = async (brand: string, model: string, data: B
   }
 };
 
-const collectTieredModelBreakdown = async (
+// The fitment matcher reads generations and chassis codes itself, so the
+// picker's model needs one scan — no widened text tiers ("Focus II" →
+// "Focus"), which only let more name-only hits in.
+const collectModelBreakdown = async (
   brand: string,
-  cleanedModel: string
+  cleanedModel: string,
+  model: string
 ): Promise<{ data: BreakdownData; complete: boolean }> => {
-  const tiers = [cleanedModel];
-  const withoutNumerals = stripRomanNumerals(cleanedModel);
-  if (withoutNumerals && withoutNumerals !== cleanedModel) tiers.push(withoutNumerals);
-  const withoutChassisCode = stripTrailingChassisCode(withoutNumerals || cleanedModel);
-  if (withoutChassisCode && withoutChassisCode !== (withoutNumerals || cleanedModel)) {
-    tiers.push(withoutChassisCode);
-  }
-
-  let first: { data: BreakdownData; complete: boolean } | null = null;
-  let allComplete = true;
-  for (const query of tiers) {
-    const { complete, ...rest } = await collectModelGroupBreakdown(query, brand);
-    const result = { data: { ...rest, effectiveQuery: query }, complete };
-    first ??= result;
-    allComplete &&= complete;
-    if (rest.totalProducts > 0) return result;
-  }
-  return { data: (first as { data: BreakdownData }).data, complete: allComplete };
+  // The in-memory catalog answers in milliseconds and completely; a 1C
+  // description search for a numeric model ("3", "124") pages through most of
+  // the catalog only to have the matcher drop nearly every hit.
+  const fromCatalog = await collectFitmentBreakdown(brand, model, cleanedModel, CATALOG_FIRST_TIMEOUT_MS);
+  if (fromCatalog) return { data: fromCatalog, complete: true };
+  const { complete, ...rest } = await collectModelGroupBreakdown(cleanedModel, brand, undefined, model);
+  return { data: { ...rest, effectiveQuery: cleanedModel }, complete };
 };
 
 // A scan younger than this answers the page straight away; one older than
@@ -764,7 +776,7 @@ const refreshModelBreakdownInBackground = (brand: string, model: string, cleaned
   const key = buildAutoModelKey(brand, model);
   if (breakdownRefreshes.has(key)) return;
   const refresh = resolveWithTimeout(
-    () => collectTieredModelBreakdown(brand, cleanedModel),
+    () => collectModelBreakdown(brand, cleanedModel, model),
     null,
     MODEL_GROUP_BREAKDOWN_TIMEOUT_MS
   )
@@ -779,19 +791,27 @@ const refreshModelBreakdownInBackground = (brand: string, model: string, cleaned
 };
 
 const FITMENT_BREAKDOWN_TIMEOUT_MS = 15_000;
-const collectFitmentBreakdown = async (
-  brand: string,
-  model: string,
-  cleanedModel: string
-): Promise<BreakdownData | null> => {
+// A warm catalog answers at once; a cold one (right after a restart) is not
+// waited for on the first try — the 1C scan runs instead.
+const CATALOG_FIRST_TIMEOUT_MS = 4_000;
+const fitmentMatchesFromCatalog = async (brand: string, model: string, timeoutMs: number) => {
   const products = await resolveWithTimeout(
     () => fetchFullCatalogProducts().catch(() => null),
     null,
-    FITMENT_BREAKDOWN_TIMEOUT_MS
+    timeoutMs
   );
   if (!products?.length) return null;
-  const vehicle = { brand, model, year: null, volume: null, power: null, gearbox: null, drive: null };
-  const matches = products.filter((product) => matchesVehicleFitment(product.description, vehicle));
+  const vehicle = await getModelVehicle(brand, model);
+  return products.filter((product) => matchesVehicleFitment(product.description, vehicle));
+};
+const collectFitmentBreakdown = async (
+  brand: string,
+  model: string,
+  cleanedModel: string,
+  timeoutMs = FITMENT_BREAKDOWN_TIMEOUT_MS
+): Promise<BreakdownData | null> => {
+  const matches = await fitmentMatchesFromCatalog(brand, model, timeoutMs);
+  if (!matches) return null;
   // The catalog is loaded and no fitment line names this model: a real "no
   // products" answer (an empty, noindex page), not an outage.
   if (matches.length === 0) {
@@ -819,8 +839,8 @@ export const MIN_INDEXABLE_MODEL_PRODUCTS = 10;
 export const isThinModelBySnapshot = async (brand: string, model: string): Promise<boolean | null> => {
   try {
     const text = await readFile(/* turbopackIgnore: true */ modelBreakdownSnapshotPath(brand, model), "utf8");
-    const parsed = JSON.parse(text) as { data?: { totalProducts?: number } };
-    const total = parsed.data?.totalProducts;
+    const parsed = JSON.parse(text) as { version?: number; data?: { totalProducts?: number } };
+    const total = parsed.version === MODEL_BREAKDOWN_SNAPSHOT_VERSION ? parsed.data?.totalProducts : undefined;
     return typeof total === "number" ? total < MIN_INDEXABLE_MODEL_PRODUCTS : null;
   } catch {
     // No breakdown saved: thin when the last complete scan found nothing.
@@ -850,7 +870,7 @@ export const getModelGroupBreakdown = cache(
     }
 
     const lookup = await resolveWithTimeout(
-      () => collectTieredModelBreakdown(brand, cleanedModel),
+      () => collectModelBreakdown(brand, cleanedModel, model),
       null,
       MODEL_GROUP_BREAKDOWN_TIMEOUT_MS
     );
@@ -916,12 +936,13 @@ export const assertModelBreakdownAvailable = (
 // ~170) purely based on 1C latency at run time, not real catalog content.
 const HAS_ANY_PRODUCT_TIMEOUT_MS = 4000;
 
-const queryHasAnyProduct = async (searchQuery: string): Promise<boolean> => {
+const queryHasAnyProduct = async (searchQuery: string, vehicle?: VehicleSelection): Promise<boolean> => {
   const result = await fetchCatalogProductsByQuery({
     page: 1,
     limit: 1,
     searchQuery,
     searchFilter: "description",
+    vehicle,
     sortOrder: "none",
     forceAllgoodsSource: true,
     timeoutMs: HAS_ANY_PRODUCT_TIMEOUT_MS,
@@ -936,24 +957,10 @@ const queryHasAnyProduct = async (searchQuery: string): Promise<boolean> => {
 export const hasAnyModelProducts = async (brand: string, model: string): Promise<boolean> => {
   const cleanedModel = cleanModelQuery(model);
   if (!cleanedModel) return false;
-
-  if (await queryHasAnyProduct(cleanedModel)) return true;
-
-  const withoutNumerals = stripRomanNumerals(cleanedModel);
-  if (withoutNumerals && withoutNumerals !== cleanedModel && (await queryHasAnyProduct(withoutNumerals))) {
-    return true;
-  }
-
-  const withoutChassisCode = stripTrailingChassisCode(withoutNumerals || cleanedModel);
-  if (
-    withoutChassisCode &&
-    withoutChassisCode !== (withoutNumerals || cleanedModel) &&
-    (await queryHasAnyProduct(withoutChassisCode))
-  ) {
-    return true;
-  }
-
-  return false;
+  // A text hit is not fitment ("124" inside an OE number): the matcher decides.
+  const matches = await fitmentMatchesFromCatalog(brand, model, FITMENT_BREAKDOWN_TIMEOUT_MS);
+  if (matches) return matches.length > 0;
+  return queryHasAnyProduct(cleanedModel, await getModelVehicle(brand, model));
 };
 
 // turbopackIgnore: process.cwd() isn't a literal, so Turbopack's file tracer

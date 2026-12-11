@@ -32,6 +32,12 @@ const entries = Array.from({ length: 1600 }, (_, index) => ({
 }));
 entries.push({ code: 'NO-PHOTO', name: 'Без фото', priceEuro: 10, hasPhoto: false });
 entries.push({ code: 'NO-PRICE', name: 'Без ціни', priceEuro: 0, hasPhoto: true });
+entries[1].category = 'Гальмівна система';
+entries[2].category = 'Інструмент';
+entries[3].category = 'Аксесуари';
+// A conflicting record in another source chunk must not advertise a
+// different price/stock state at the first record's canonical URL.
+entries.push({ ...entries[0], code: 'DUPLICATE', canonical: '/product/C-00001', priceEuro: 999, quantity: 10 });
 const feed = load('app/lib/google-merchant-feed.ts', {
   'server-only': {}, 'app/lib/catalog-server': catalog,
   'app/lib/product-image-variant-path': { buildProductPhotoPath: ({ code }) => `/product-image/${code}/photo/${code}.webp` },
@@ -39,7 +45,7 @@ const feed = load('app/lib/google-merchant-feed.ts', {
   'app/lib/catalog-label-format': { fixCatalogSpelling: value => value, formatCatalogLabel: value => value },
   'app/lib/product-seo-copy': { buildFitmentSummary: () => '' },
   'app/lib/product-fitment-format': { splitProductFitmentLine: () => [] },
-  'app/lib/product-url': { buildProductPath: entry => `/product/${entry.code}`, buildVisibleProductName: value => value },
+  'app/lib/product-url': { buildProductPath: entry => entry.code === 'DUPLICATE' ? '/product/C-00001' : `/product/${entry.code}`, buildVisibleProductName: value => value },
   'app/lib/firebase-admin': { getFirebaseAdminDb: () => ({ collectionGroup: () => ({ get: async () => ({ docs: [] }) }) }) },
   'app/lib/site-url': { getSiteUrl: () => 'https://partson.shop' },
   'app/lib/public-product-price': publicPrices, 'app/lib/merchant-feed-pricing': pricing,
@@ -53,6 +59,9 @@ const itemXml = (code) => capped.xml.split('<item>').find(chunk => chunk.include
 assert.match(itemXml(entries[0].code), /<g:availability>in stock<\/g:availability>[\s\S]*<g:max_handling_time>3<\/g:max_handling_time>/, 'Supplier stock is sellable with the supplier handling time');
 assert.match(itemXml(entries[10].code), /<g:availability>out of stock<\/g:availability>/, 'Other products without store stock stay out of stock');
 assert.equal(capped.itemCount, 1000, 'Reproduce the legacy cap in the environment');
+assert.match(itemXml(entries[1].code), /<g:google_product_category>/, 'Actual vehicle parts retain the taxonomy override');
+assert(!itemXml(entries[2].code).includes('<g:google_product_category>'), 'Tools use automatic categorization instead of a false vehicle-parts category');
+assert(!itemXml(entries[3].code).includes('<g:google_product_category>'), 'Mixed accessories do not get a guessed category');
 for (const prepared of [null, { ...capped, pricing: { ...capped.pricing, generatedAt: Date.now() - 3_600_001 } }]) {
   const writes = [];
   const route = load('app/google-merchant-feed.xml/route.ts', {
@@ -68,6 +77,9 @@ for (const prepared of [null, { ...capped, pricing: { ...capped.pricing, generat
   assert.equal((xml.match(/<item>/g) || []).length, 1600, 'Both initial and hourly HTTP regeneration must preserve the full catalog despite the environment cap');
   assert(xml.includes('<g:id>C-01600</g:id>'), 'Products after number 1000 remain advertised');
   assert(!xml.includes('<g:id>NO-PHOTO</g:id>') && !xml.includes('<g:id>NO-PRICE</g:id>'));
+  assert(!xml.includes('<g:id>DUPLICATE</g:id>'), 'Canonical duplicates are removed across source chunks');
+  assert(xml.includes('<g:price>500.00 UAH</g:price>'), 'The canonical record retains its original public price');
+  assert(writes[0].catalogEntries.some(entry => entry.code === 'DUPLICATE'), 'Exact-code source records remain intact');
   // 160 without store stock, one of them (entries[0]) deliverable by the supplier.
   assert.equal((xml.match(/<g:availability>out of stock<\/g:availability>/g) || []).length, 159);
   assert.equal(writes.length, 1);

@@ -115,6 +115,16 @@ assert.equal(next.items.length,5);
 assert(!next.items.some(item=>first.items.some(p=>p.code===item.code)));
 const empty=await catalog.fetchCatalogProductsByQuery({vehicle:{...car,year:2020},limit:5,includePriceEnrichment:false});
 assert.equal(empty.items.length,0);assert.equal(empty.hasMore,false);assert.equal(empty.totalCount,0);
+// Model pages pass the model's production years: an undated-generation entry
+// dated outside them is another car with the same number or family name.
+const fiat124={brand:'FIAT',model:'124 I',year:null,volume:null,power:null,gearbox:null,drive:null,yearFrom:1966,yearTo:1974};
+assert(!matches('Застосування\tFIAT 124 Spider (348_) 1.4 03.16-',fiat124));
+assert(matches('Застосування\tLADA 2101; FIAT 124, 124 SPIDER, 125 1.2-1.6 66-85',fiat124));
+assert(!matches('Застосування\tMERCEDES 124 (W124); VW 1243241104',fiat124));
+const megane2={brand:'RENAULT',model:'Megane II',year:null,volume:null,power:null,gearbox:null,drive:null,yearFrom:2002,yearTo:2009};
+assert(!matches('Застосування\tRENAULT FLUENCE, MEGANE, MEGANE III 1.2-1.6 11.08-',{...megane2,yearTo:2006}));
+assert(matches('Застосування\tRENAULT MEGANE II, SCENIC II 1.4-2.0 11.02-',megane2));
+assert.equal(JSON.stringify(readVehicleSelection(encodeVehicleSelection(fiat124))),JSON.stringify(fiat124));
 const failing=loadCatalogSearch(async()=>({status:503,text:'unavailable'}));
 await assert.rejects(failing.fetchCatalogProductsByQuery({vehicle:car,limit:5,includePriceEnrichment:false,retries:0}));
 console.log('PASS: application brand/model/generation, years, engine, power, gearbox, drive, scoped descriptions, cursor paging, empty results and upstream failure.');

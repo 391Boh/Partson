@@ -348,7 +348,7 @@ function SalesSection({
             })}
           </div>
 
-          <p className="analytics-note">Сума замовлень без скасованих, а не отримані кошти. Натисніть період для аналізу.{summary.truncated ? ' Дані обмежені першими 5000 замовленнями.' : ''}</p>
+          <p className="analytics-note">Сума замовлень без скасованих і повернених, а не отримані кошти. Натисніть період, щоб окремо побачити виконані продажі.{summary.truncated ? ' Дані обмежені першими 5000 замовленнями.' : ''}</p>
           <Card
             title={`Потребує уваги${summary.alertsTotal ? ` · ${summary.alertsTotal}` : ''}`}
             action={

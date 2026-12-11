@@ -63,7 +63,7 @@ const server=http.createServer((req,res)=>{
       const params=new URL(req.url,'http://offline').searchParams;
       const from=params.get('from'),to=params.get('to'),days=analyticsDaysBetween(from,to),offset=Number(params.get('offset')||0);
       const rows=[{id:'order-1',name:'Олена Петренко',phone:'+380671234567',total:2450,createdAt:Date.now(),status:'new',payment:'paid',items:1,itemNames:['Фільтр масляний OC 90']},{id:'order-2',name:'Ігор Коваленко з довгим прізвищем для перевірки адаптації',phone:'+380931234567',total:1780,createdAt:Date.now(),status:'completed',payment:'cod',items:2,itemNames:['Гальмівні колодки','Моторна олива']}];
-      res.end(JSON.stringify({period:{from,to,days},previous:{from:shiftAnalyticsDay(from,-days),to:shiftAnalyticsDay(from,-1),totals:{orders:1,revenue:2000,avg:2000,cancelled:0}},totals:{orders:2,revenue:4230,avg:2115,cancelled:1,paidRevenue:2450,completed:1,returned:0},statusCounts:{new:1,completed:1},rows:rows.slice(offset,offset+1),total:2,hasMore:offset===0,truncated:false}));
+      res.end(JSON.stringify({period:{from,to,days},previous:{from:shiftAnalyticsDay(from,-days),to:shiftAnalyticsDay(from,-1),totals:{orders:1,revenue:2000,avg:2000,cancelled:0}},totals:{orders:2,revenue:4230,avg:2115,cancelled:1,paidRevenue:2450,completedRevenue:1780,completed:1,returned:0},statusCounts:{new:1,completed:1},rows:rows.slice(offset,offset+1),total:2,hasMore:offset===0,truncated:false}));
     }
     else if(req.url.startsWith('/api/admin/orders/np-sync')) res.end(JSON.stringify({checked:12,statusChanged:2,notified:1,errors:[]}));
     else if(req.url.startsWith('/api/admin/orders/export')){res.setHeader('Content-Type','text/csv');res.end('id,total\norder-1,2450');}
@@ -109,6 +109,8 @@ try {
     await panel.getByRole('button',{name:'Аналіз: Сьогодні',exact:true}).click();
     await panel.getByRole('heading',{name:'Замовлення · 2'}).waitFor();
     assert(await panel.getByText('Онлайн оплати',{exact:true}).count());
+    assert((await panel.locator('.analytics-outcomes').innerText()).includes('Виконані продажі'));
+    assert(!(await panel.locator('.analytics-outcomes').innerText()).includes('NaN'));
     assert(await panel.locator('.admin-analytics-detail').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Detail fits its window');
     await panel.getByRole('button',{name:'Показати ще',exact:true}).click();
     await panel.locator('.analytics-order-list li').nth(1).waitFor();
