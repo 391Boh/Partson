@@ -2,7 +2,7 @@ name: Project checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, seo-release-20261007]
 jobs:
   verify:
     runs-on: ubuntu-latest

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
@@ -23,11 +24,35 @@ assert.equal(snapshots.readBuildSnapshot('getprod', 'different'), null);
 snapshots.recordBuildSnapshot('create', 'POST:create:{}', saved);
 assert.equal(snapshots.readBuildSnapshot('create', 'POST:create:{}'), null, 'Mutating endpoints never become build inputs');
 process.env.ONEC_BUILD_SNAPSHOT_ONLY = '1';
+delete process.env.ONEC_BUILD_LIVE_FALLBACK;
 delete process.env.ONEC_AUTH_HEADER;
 const client = await build({ entryPoints: ['app/api/_lib/oneC.js'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const { oneCRequest } = await import('data:text/javascript;base64,' + Buffer.from(client.outputFiles[0].text).toString('base64'));
 assert.equal((await oneCRequest('getprod', { method: 'POST', body: {} })).text, saved.text, 'Build reads prepared input without credentials or a live connection');
 assert.equal((await oneCRequest('getauto', { method: 'POST', body: {} })).status, 503, 'Missing input fails fast instead of calling 1C');
 assert.equal((await oneCRequest('getprod', { method: 'POST', body: { Реалізація: 1 } })).status, 503, 'Build can never mutate stock');
-mkdirSync(path.join(root, 'check'), { recursive: true });
+const live = createServer((req, res) => {
+  res.writeHead(req.url === '/getinfo' ? 403 : 200, { 'Content-Type': 'application/json' });
+  res.end(saved.text);
+});
+await new Promise(resolve => live.listen(0, '127.0.0.1', resolve));
+try {
+  const log = path.join(directory, 'missing-test.jsonl');
+  writeFileSync(log, '');
+  process.env.ONEC_BUILD_MISSING_LOG = log;
+  process.env.ONEC_BUILD_LIVE_FALLBACK = '1';
+  process.env.ONEC_BASE_URL = 'http://127.0.0.1:' + live.address().port;
+  process.env.ONEC_AUTH_HEADER = 'test';
+  const lookup = { method: 'POST', body: {} };
+  assert.equal((await oneCRequest('getdata', lookup)).status, 200);
+  assert.equal(readFileSync(log, 'utf8'), '', 'Successful live reads do not block releases');
+  assert.equal(snapshots.readBuildSnapshot('getdata', 'POST:getdata:{}').text, saved.text);
+  const denied = await Promise.all([oneCRequest('getinfo', lookup), oneCRequest('getinfo', lookup)]);
+  assert.deepEqual(denied.map(result => result.status), [403, 403]);
+  assert.deepEqual(JSON.parse(readFileSync(log, 'utf8')), { endpoint: 'getinfo', key: 'POST:getinfo:{}' },
+    'A failed shared live read reaches the release gate even if page generation continues');
+  assert.equal(snapshots.readBuildSnapshot('getinfo', 'POST:getinfo:{}'), null);
+} finally {
+  live.close();
+}
 console.log('PASS explicit snapshot preparation, private recording, cache keys, offline reads, missing inputs and stock-write prevention');

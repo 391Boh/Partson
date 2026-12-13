@@ -594,7 +594,8 @@ export async function oneCRequest(endpoint, options = {}) {
   const requestGeneration = cacheGeneration;
 
   const resolvedCacheKey = cacheKey ?? `${method}:${endpoint}:${stableStringify(body)}`;
-  if (process.env.ONEC_BUILD_SNAPSHOT_ONLY === "1") {
+  const snapshotBuild = process.env.ONEC_BUILD_SNAPSHOT_ONLY === "1";
+  if (snapshotBuild) {
     if (stockMovement) return missingBuildSnapshot(endpoint, resolvedCacheKey);
     const snapshot = readBuildSnapshot(endpoint, resolvedCacheKey);
     if (snapshot) return snapshot;
@@ -608,6 +609,7 @@ export async function oneCRequest(endpoint, options = {}) {
 
   const configError = getOneCConfigError();
   if (configError) {
+    if (snapshotBuild) missingBuildSnapshot(endpoint, resolvedCacheKey);
     return {
       status: 500,
       text: JSON.stringify({
@@ -807,6 +809,13 @@ export async function oneCRequest(endpoint, options = {}) {
     });
 
   if (!stockMovement) inFlightRequests.set(inFlightKey, requestPromise);
+  // Page renderers can recover from a failed live lookup and still emit HTML.
+  // Log the final failure once per shared request so the release gate sees it.
+  if (snapshotBuild) {
+    const response = await requestPromise;
+    if (response.status < 200 || response.status >= 300) missingBuildSnapshot(endpoint, resolvedCacheKey);
+    return response;
+  }
   // Past its TTL, a slow tree answer is still served while this refreshes it.
   return stale ?? requestPromise;
 }
