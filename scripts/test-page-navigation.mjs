@@ -11,12 +11,7 @@ async function openPage(width, reducedMotion = 'no-preference') {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
-    window.navigationProbe = { marker: Math.random(), arrivals: [], nativeTransitions: 0 };
-    const startViewTransition = document.startViewTransition;
-    if (startViewTransition) document.startViewTransition = function (...args) {
-      window.navigationProbe.nativeTransitions++;
-      return startViewTransition.apply(this, args);
-    };
+    window.navigationProbe = { marker: Math.random(), arrivals: [] };
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (frames, options) {
       if (this.classList.contains('route-transition-shell')) {
@@ -126,16 +121,13 @@ try {
       await page.locator('main h1').waitFor();
       assert.equal(await page.evaluate(() => window.navigationProbe.arrivals.length), 0, 'Native information transitions do not stack a live-DOM fade');
 
-      const nativeBefore = await page.evaluate(() => window.navigationProbe.nativeTransitions);
       await page.getByRole('button', { name: 'Інформація', exact: true }).click();
       await page.locator('header a[href="/blog"]').click();
       await page.waitForURL('**/blog');
       await page.locator('main h1').waitFor();
       await page.waitForFunction(() => getComputedStyle(document.querySelector('.route-transition-shell')).opacity === '1');
       const arrivals = await page.evaluate(() => window.navigationProbe.arrivals);
-      const nativeAfter = await page.evaluate(() => window.navigationProbe.nativeTransitions);
-      assert(arrivals.length === 1 || nativeAfter > nativeBefore, 'A page change has a live-DOM or native arrival');
-      for (const arrival of arrivals) assert.equal(arrival.duration, 180);
+      assert.equal(arrivals.length, 0, 'PageTransition must not fade the new page on navigation');
       const geometry = await page.locator('.route-transition-shell').evaluate(el => ({ transform: getComputedStyle(el).transform, opacity: getComputedStyle(el).opacity }));
       assert.deepEqual(geometry, { transform: 'none', opacity: '1' }, 'Content stays visible and keeps sticky/fixed containing blocks');
       assert.equal(await page.evaluate(() => window.navigationProbe.marker), marker, 'Navigation preserves the document');
@@ -147,9 +139,9 @@ try {
       await page.waitForURL(`${origin}/`);
       await page.waitForFunction(() => getComputedStyle(document.querySelector('.route-transition-shell')).opacity === '1');
       const arrivalsAfterBack = await page.evaluate(() => window.navigationProbe.arrivals.length);
-      assert(arrivalsAfterBack > arrivals.length || await page.evaluate(() => window.navigationProbe.nativeTransitions) > nativeAfter, 'Back navigation also has an arrival');
+      assert.equal(arrivalsAfterBack, 0, 'Back navigation keeps the restored page visible without a fade');
       assert.equal(await page.evaluate(() => window.navigationProbe.marker), marker);
-      assert.equal(await page.locator('.nav-progress-bar').evaluate(el => getComputedStyle(el).visibility), 'hidden', 'Progress settles after navigation');
+      await page.locator('.nav-progress-bar').waitFor({ state: 'hidden', timeout: 2000 });
       await page.evaluate(() => history.pushState(null, '', '#navigation-check'));
       await page.waitForTimeout(160);
       assert.equal(await page.locator('.nav-progress-bar').evaluate(el => getComputedStyle(el).visibility), 'hidden', 'Hash navigation does not flash the loading bar');
@@ -157,7 +149,7 @@ try {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       assert.deepEqual(errors, []);
       await page.screenshot({ path: `/tmp/partson-nav-after-${width}.png` });
-      console.log(JSON.stringify({ width, infoNavigationMs, arrivalDurationMs: 180, documentReloads: 0, errors }));
+      console.log(JSON.stringify({ width, infoNavigationMs, shellAnimations: arrivalsAfterBack, documentReloads: 0, errors }));
     } finally { await page.close(); }
   }
 

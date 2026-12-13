@@ -18,5 +18,10 @@ for (const name of ['home-picker-tile', 'home-season-panel', 'home-store-tour'])
 }
 assert(!home.includes('.auth-social-button'), 'Intent-loaded windows keep their separate stylesheet');
 assert(!home.includes('.gdir-cat__link'), 'Unrelated directory surfaces stay out of homepage CSS');
+for (const selector of ['.catalog-filter-card', '.catalog-product-card']) {
+  assert(actual.site.includes(selector) && !home.includes(selector), selector + ' loads on catalogue navigation');
+}
+assert(actual.deferred.includes('.admin-overview-alert') && !actual.site.includes('.admin-overview-alert'),
+  'Overview styles follow the on-demand admin window');
 assert(home.length < actual.site.length * 0.75, 'Homepage sheet must materially reduce site CSS');
 console.log('PASS CSS partition, nested hover/media states, shared definitions and storefront size budget');
