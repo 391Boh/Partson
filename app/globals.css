@@ -6418,7 +6418,7 @@ svg.catalog-filter-search-icon {
 }
 .admin-overview-window {
   position: fixed; z-index: 55; top: calc(var(--header-height, 4rem) + 8px); left: auto; right: 8px; bottom: 8px;
-  display: flex; flex-direction: column; width: calc(100vw - 16px); min-height: 0;
+  display: flex; flex-direction: column; width: calc(100% - 16px); min-height: 0;
   max-width: none; max-height: none; margin: 0;
   overflow: hidden; border: 1px solid #294052; border-radius: 16px; background: #0d1928; color: #edf5fb;
   box-shadow: 0 20px 64px rgb(2 6 23 / 35%); container: admin-overview / inline-size;
@@ -18661,7 +18661,7 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
 .home-static .home-picker-section ::selection { color: #123b4c; background: #c7eae9; }
 .home-static .home-picker-section :is(.home-picker-tile,.vehicle-model-choice) {
   box-shadow: 0 8px 18px -12px rgb(var(--picker-elevation-ink) / 38%), inset 0 1px 0 rgb(255 255 255 / 78%) !important;
-  transition: box-shadow 220ms ease-out, border-color 220ms ease-out, translate 220ms cubic-bezier(.16,1,.3,1) !important;
+  transition: translate 220ms cubic-bezier(.16,1,.3,1) !important;
 }
 .home-static .home-picker-section :is(.home-picker-trigger,.home-picker-tile,.vehicle-model-choice):focus-visible { outline: 2px solid var(--picker-detail); outline-offset: 3px; }
 .home-static .home-picker-carousel > .section-pagination > button { color: var(--picker-detail); }
@@ -19771,8 +19771,11 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
   .site-footer-legal { column-gap:16px; }
   .site-footer a.site-footer-link,.site-footer-legal :is(a,button) { min-height:40px; padding-block:6px; }
 }
+@media (max-width:389px) {
+  .footer-frame { --footer-reserved-height:1328px; }
+}
 @media (max-width:359px) {
-  .footer-frame { --footer-reserved-height:1320px; }
+  .footer-frame { --footer-reserved-height:1344px; }
   .site-footer-main { column-gap:16px; }
   .site-footer-brand-head { gap:12px; }
 }
@@ -19780,7 +19783,8 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
    the lazy footer arrives, including the widest display heading and fonts. */
 @media (pointer:coarse) {
   .footer-frame { --footer-reserved-height:1304px; }
-  @media (max-width:359px) { .footer-frame { --footer-reserved-height:1380px; } }
+  @media (max-width:389px) { .footer-frame { --footer-reserved-height:1392px; } }
+  @media (max-width:359px) { .footer-frame { --footer-reserved-height:1408px; } }
   @media (min-width:640px) { .footer-frame { --footer-reserved-height:1196px; } }
   @media (min-width:768px) { .footer-frame { --footer-reserved-height:752px; } }
   @media (min-width:1024px) { .footer-frame { --footer-reserved-height:616px; } }
@@ -24062,7 +24066,7 @@ img[data-fade="in"] { opacity: 1; transition: opacity 520ms cubic-bezier(.16,1,.
 }
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
-    html:not(.reduce-scroll-effects) .home-static :is(
+    html:not(.reduce-scroll-effects) .home-static > [data-home-visible] :is(
       .home-highlight-copy, .home-highlight-service-card,
       .home-season-head, .home-season-grid > li, .home-arrivals-header, .home-arrivals-grid > li,
       .home-slot-ready .home-picker-rail, .home-slot-ready .home-picker-results,
@@ -24138,6 +24142,17 @@ img[data-fade="in"] { opacity: 1; transition: opacity 520ms cubic-bezier(.16,1,.
   :is(.reveal-head, .reveal-search, .reveal-tail, .reveal-grid > *) {
   opacity: 1 !important;
   transform: none !important;
+}
+
+/* Applying deferred styles must not animate colors, borders and shadows on
+   offscreen server-rendered cards. Hover/focus styling still applies. */
+.home-static.home-static :is(.home-picker-tile, .home-picker-tile *, .home-picker-rail,
+  .home-picker-results, .home-catalog-intro, .home-catalog-directory,
+  .home-highlight-cover, .home-highlight-service-cover) {
+  transition-property: transform, opacity, translate, scale, rotate !important;
+}
+.home-static :is(.home-slot-auto, .home-slot-product, .home-slot-brands):not([data-home-hydrated]) * {
+  transition: none !important;
 }
 
 /* ---- Homepage, 11.12.2026 (2): hero photo scale, blog rhythm, winter ---- */

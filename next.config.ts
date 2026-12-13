@@ -179,7 +179,7 @@ const nextConfig: NextConfig = {
       {
         // Content-hashed by scripts/build-static-css.mjs — safe to cache
         // forever since a new build always produces a new filename.
-        source: "/styles/:sheet(site|deferred).:hash([0-9a-f]{10}).css",
+        source: "/styles/:sheet(site|home|deferred).:hash([0-9a-f]{10}).css",
         headers: [
           ...securityHeaders,
           {

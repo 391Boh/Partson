@@ -164,6 +164,71 @@ h1 em{font-style:normal;color:var(--red2)}
   </div>
 </div>
 
+<!-- 4. Specific offer: maintenance, brakes, suspension — new parts in stock (12.2026) -->
+<style>
+.spec{background:#f2f1ea;color:var(--ink)}
+.spec .photo{background-image:url(parts.jpg);background-repeat:no-repeat}
+.spec .kicker{background:rgb(232 35 47 / 10%);border-color:rgb(232 35 47 / 45%);color:#b0141e}
+.spec h1{color:var(--ink)}.spec h1 em{color:var(--red)}
+.spec .cats{display:flex;flex-direction:column;gap:14px}
+.spec .cat{display:flex;align-items:baseline;gap:18px;font-weight:650;color:#23313c}
+.spec .cat b{min-width:250px;font-weight:850;color:var(--ink)}
+.spec .cat span{color:#4a5a66;font-weight:560}
+.spec .note{font-weight:600;color:#56656f}
+.spec .foot{color:#3c4d5b}
+</style>
+<div id="spec-1x1" class="b sq spec">
+  <div class="photo" style="background-size:1080px auto;background-position:50% 100%;top:auto;height:360px;bottom:0"></div>
+  <div class="shade" style="background:linear-gradient(180deg,#f2f1ea 0%,#f2f1ea 67%,rgb(242 241 234/0) 77%)"></div>
+  <div class="content" style="padding:70px 84px">
+    <div class="top"><img class="logo" style="width:300px" src="logo-master.png" alt="PartsON"></div>
+    <div style="margin-top:14px;display:flex;flex-direction:column;gap:24px">
+      <span class="kicker">Львів · вул. Перфецького, 8</span>
+      <h1 style="font-size:78px">Ходова, гальма, ТО — <em>нові деталі в&nbsp;наявності</em></h1>
+      <div class="cats" style="font-size:31px">
+        <div class="cat"><b>ТО</b><span>фільтри, ремені ГРМ, свічки, помпи</span></div>
+        <div class="cat"><b>Гальма</b><span>колодки, диски, шланги, троси</span></div>
+        <div class="cat"><b>Ходова</b><span>амортизатори, стійки, сайлентблоки</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="spec-4x5" class="b pt spec">
+  <div class="photo" style="background-size:1080px auto;background-position:50% 100%;top:auto;height:360px;bottom:0"></div>
+  <div class="shade" style="background:linear-gradient(180deg,#f2f1ea 0%,#f2f1ea 73.4%,rgb(242 241 234/0) 81%)"></div>
+  <div class="content" style="padding:80px 84px">
+    <div class="top"><img class="logo" style="width:330px" src="logo-master.png" alt="PartsON"></div>
+    <div style="margin-top:22px;display:flex;flex-direction:column;gap:30px">
+      <span class="kicker">Львів · вул. Перфецького, 8</span>
+      <h1 style="font-size:90px">Ходова, гальма, ТО — <em>нові деталі в&nbsp;наявності</em></h1>
+      <div class="cats" style="font-size:34px">
+        <div class="cat"><b>ТО</b><span>фільтри, ремені ГРМ, свічки, помпи</span></div>
+        <div class="cat"><b>Гальма</b><span>колодки, диски, шланги, троси</span></div>
+        <div class="cat"><b>Ходова</b><span>амортизатори, стійки, сайлентблоки</span></div>
+      </div>
+      <p class="note" style="font-size:30px">Підберемо за VIN · Нова Пошта по Україні</p>
+    </div>
+  </div>
+</div>
+
+<div id="spec-9x16" class="b st spec">
+  <div class="photo" style="background-size:1240px auto;background-position:50% 100%;top:auto;height:413px;bottom:300px"></div>
+  <div class="shade" style="background:linear-gradient(180deg,#f2f1ea 0%,#f2f1ea 62.8%,rgb(242 241 234/0) 69%,rgb(242 241 234/0) 79%,#f2f1ea 84.4%)"></div>
+  <div class="content" style="padding:250px 84px 340px">
+    <div class="top"><img class="logo big" style="width:400px" src="logo-master.png" alt="PartsON"></div>
+    <div style="margin-top:40px;display:flex;flex-direction:column;gap:36px">
+      <span class="kicker">Львів · вул. Перфецького, 8</span>
+      <h1 style="font-size:104px">Ходова, гальма, ТО — <em>нові деталі в&nbsp;наявності</em></h1>
+      <div class="cats" style="font-size:36px">
+        <div class="cat"><b>ТО</b><span>фільтри, ремені ГРМ, свічки</span></div>
+        <div class="cat"><b>Гальма</b><span>колодки, диски, шланги</span></div>
+        <div class="cat"><b>Ходова</b><span>амортизатори, стійки, сайлентблоки</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 const t=document.getElementById('wmT');
 document.querySelectorAll('.wm').forEach(el=>el.appendChild(t.content.cloneNode(true)));

@@ -9,6 +9,21 @@ const HOVER_SELECTOR = ".card-metal, .home-feature-card, .reveal-adv-cards > art
  * animation in globals.css, so this component never runs on scroll. */
 export default function HomeScrollMotion() {
   useEffect(() => {
+    const stages = document.querySelectorAll(".home-static > section, .home-static > .home-section-stage");
+    if (typeof IntersectionObserver === "undefined") {
+      stages.forEach((stage) => stage.setAttribute("data-home-visible", ""));
+      return;
+    }
+    // View timelines still own progress. Only attach their effects while a
+    // section is visible, rather than initializing every offscreen entrance.
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) entry.target.toggleAttribute("data-home-visible", entry.isIntersecting);
+    });
+    stages.forEach((stage) => observer.observe(stage));
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
     const home = document.querySelector<HTMLElement>(".home-static");
     if (!home || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     let card: HTMLElement | null = null;

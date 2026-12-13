@@ -419,7 +419,7 @@ const ProductListRow: React.FC<Props> = ({
                             <Link
                                 href={productHref}
                                 onClick={(e) => e.stopPropagation()}
-                                className="catalog-product-title block min-w-0 text-[13px] text-slate-900 no-underline line-clamp-1 hover:text-blue-700 sm:text-[14px]"
+                                className="catalog-product-title min-w-0 text-[13px] text-slate-900 no-underline line-clamp-1 hover:text-blue-700 sm:text-[14px]"
                             >
                                 {name}
                             </Link>

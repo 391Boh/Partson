@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
+import Image from "next/image";
 import { ArrowRight, ArrowUpRight, ChevronRight, Clock3, Snowflake } from "lucide-react";
 import HomeSeasonTabs from "./HomeSeasonTabs";
 import HomeWinterBackdrop from "./HomeWinterBackdrop";
@@ -24,8 +25,9 @@ function SeasonGrid({ cards, label }: { cards: SeasonCard[]; label: string }) {
         <li key={card.key} style={{ "--i": index } as CSSProperties}>
           <Link href={card.href} prefetch={false} className="home-winter-card" aria-label={card.label}>
             <span className="home-winter-visual" style={{ "--winter-outline": `url("${card.outline}")` } as CSSProperties}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- pre-sized cut-out catalog WebP */}
-              <img src={card.src} alt="" width={240} height={240} loading="lazy" decoding="async" fetchPriority="low" draggable={false} />
+              <Image src={card.src} alt="" width={240} height={240}
+                sizes="(max-width: 767px) 132px, (max-width: 1199px) 140px, 150px"
+                quality={75} loading="lazy" fetchPriority="low" draggable={false} />
             </span>
             <span className="home-winter-card-copy">
               <span className="home-winter-card-title">

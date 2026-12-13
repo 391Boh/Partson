@@ -42,13 +42,13 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
   await page.goto(origin);
   await page.waitForTimeout(5000);
-  assert.equal(await page.locator(".home-deferred-content").count(), 0, "Distant sections stay unmounted after idle timers expire");
-  assert.equal(await page.evaluate(() => Object.keys(window.prepared).length), 0, "Distant chunks are not evaluated speculatively");
+  assert.equal(await page.locator(".home-slot-product .home-deferred-content, .home-slot-brands .home-deferred-content").count(), 0, "Distant data-fallback sections stay unmounted after idle timers expire");
+  assert.deepEqual(await page.evaluate(() => Object.keys(window.prepared).filter(kind => kind !== "Auto")), [], "Distant data-fallback chunks are not evaluated speculatively; the SSR Auto path is covered by the production hydration test");
   assert.equal(await page.evaluate(() => window.manufacturerRequests), 0);
   await page.evaluate(() => document.documentElement.classList.add("is-scrolling"));
-  await page.locator(".home-slot-auto").scrollIntoViewIfNeeded();
-  await page.locator(".home-slot-auto .home-deferred-content.is-ready").waitFor({ timeout: 1800 });
-  assert(await page.getByRole("button", { name: "Готовий модуль Auto", exact: true }).isVisible());
+  await page.locator(".home-slot-product").scrollIntoViewIfNeeded();
+  await page.locator(".home-slot-product .home-deferred-content.is-ready").waitFor({ timeout: 1800 });
+  assert(await page.getByRole("button", { name: "Готовий модуль tovar", exact: true }).isVisible());
   await page.close();
 
   const failed = await browser.newPage({ viewport: { width: 390, height: 900 } });
@@ -64,9 +64,9 @@ try {
     window.__partsonCssReady.catch(() => {});
   });
   await missingCss.goto(origin);
-  await missingCss.locator(".home-slot-auto").scrollIntoViewIfNeeded();
-  await missingCss.getByText("Модуль підбору авто тимчасово недоступний", { exact: true }).waitFor({ timeout: 1800 });
-  assert.equal(await missingCss.getByRole("button", { name: "Готовий модуль Auto", exact: true }).count(), 0, "Unavailable styles reveal an error, not unstyled controls");
+  await missingCss.locator(".home-slot-product").scrollIntoViewIfNeeded();
+  await missingCss.getByText("Модуль товарів тимчасово недоступний", { exact: true }).waitFor({ timeout: 1800 });
+  assert.equal(await missingCss.getByRole("button", { name: "Готовий модуль tovar", exact: true }).count(), 0, "Unavailable styles reveal an error, not unstyled controls");
   await missingCss.close();
   console.log("PASS deferred loading: no distant work after five seconds, bounded mounting during scroll, immediate visible error recovery.");
 } finally {

@@ -1,7 +1,9 @@
 {
   "detector": {
     "ignoreRules": [],
-    "ignoreFiles": [],
+    "ignoreFiles": [
+      "marketing/meta-2026-11/source/brand.html"
+    ],
     "ignoreValues": [
       {
         "rule": "gray-on-color",

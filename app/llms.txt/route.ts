@@ -2,6 +2,7 @@ import {
   createAiTextResponse,
   getAiDiscoverySiteUrl,
 } from "app/lib/ai-discovery";
+import { STORE_ADDRESS, STORE_PHONE_DISPLAY } from "app/lib/seo-metadata";
 
 export const dynamic = "force-static";
 
@@ -27,14 +28,15 @@ Use canonical links below as authoritative entry points. Product price and stock
 
 ## Machine-readable resources
 
+- [Crawler access rules](${siteUrl}/robots.txt): Public crawling policy and sitemap location.
 - [Sitemap index](${siteUrl}/sitemap.xml): Canonical discovery source for indexable pages and product sitemap shards.
 - [Google Merchant product feed](${siteUrl}/google-merchant-feed.xml): Machine-readable product feed with current generated product data.
 - [Expanded agent guide](${siteUrl}/llms-full.txt): Store facts, content map, and retrieval guidance.
 
 ## Contact and location
 
-- Phone: +38 (063) 421-18-51
-- Address: вул. Перфецького, 8, Львів, Україна
+- Phone: ${STORE_PHONE_DISPLAY}
+- Address: ${STORE_ADDRESS}, Україна
 - Service area: Ukraine
-`);
+`, "/llms.txt");
 }

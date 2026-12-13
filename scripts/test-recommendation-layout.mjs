@@ -17,7 +17,7 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:
     path.endsWith('SmartLink')?`import React from 'react';export default({href,className,children})=><a href={href} className={className}>{children}</a>;`:
     path.endsWith('ProductCardImage')?`import React from 'react';export default()=> <span aria-hidden="true" style={{display:'grid',placeItems:'center',height:'100%',color:'#94a3b8'}}>Фото</span>;`:
     path.endsWith('product-image-batch-client')?'export const fetchCatalogImageBatch=async()=>[];':
-    `import{useSyncExternalStore}from'react';let listeners=new Set();const make=role=>({ready:true,user:role==='guest'?null:{uid:role,getIdToken:async()=>role}});let value=make(new URLSearchParams(location.search).get('role')||'guest');window.setPriceIdentity=role=>{value=make(role);listeners.forEach(fn=>fn())};export const useFirebaseAuthState=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>value);`
+    `import{useSyncExternalStore}from'react';let listeners=new Set();const make=role=>({ready:true,user:role==='guest'?null:{uid:role,getIdToken:async()=>role}});let value=make(new URLSearchParams(location.search).get('role')||'guest');window.setPriceIdentity=role=>{value=make(role);listeners.forEach(fn=>fn())};export const getFirebaseAuthSnapshot=()=>value,waitForFirebaseAuthReady=async()=>value;export const useFirebaseAuthState=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>value);`
   }));
 }}]});
 const server=http.createServer(async(req,res)=>{

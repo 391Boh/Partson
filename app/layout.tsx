@@ -9,6 +9,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Script from "next/script";
 import ClientWrapper from "./client-wrapper";
+import RouteStylesheet from "./components/RouteStylesheet";
 import LayoutHost from "./components/LayoutHost";
 import { WebVitalsReporter } from "./components/WebVitalsReporter";
 import AnalyticsRuntime from "./components/AnalyticsRuntime";
@@ -16,8 +17,9 @@ import DeferredFooter from "./components/DeferredFooter";
 import { trimSeoDescription } from "./lib/seo-metadata";
 import { getSiteUrl } from "./lib/site-url";
 import { safeJsonLd } from "./lib/safe-json-ld";
+import { AI_DISCOVERY_LINKS } from "./lib/ai-discovery";
 import { FONT_FACE_CSS } from "./lib/font-faces";
-import { CRITICAL_CSS_PRECEDENCE, resolveDeferredStylesheetHref } from "./lib/critical-css";
+import { CRITICAL_CSS_PRECEDENCE, resolveDeferredStylesheetHref, resolveHomeStylesheetHref } from "./lib/critical-css";
 
 // The global stylesheet is intentionally NOT `import`-ed here. A plain
 // `import "./globals.css"` gets turned by Next.js/React 19 into an
@@ -56,8 +58,10 @@ const resolveGlobalStylesheetHref = (): string => {
 // Inline, so it runs while <head> is parsed. window.__partsonCssReady lets
 // client code that would otherwise mount unstyled (HomeDeferredStack) wait
 // for the full stylesheet — see app/lib/full-stylesheet.ts.
-const buildStylesheetLoaderScript = (href: string) => {
-  const hrefJson = JSON.stringify(href);
+const buildStylesheetLoaderScript = (href: string, homeHref: string | null = null) => {
+  const hrefJson = homeHref
+    ? `(window.location.pathname==="/"?${JSON.stringify(homeHref)}:${JSON.stringify(href)})`
+    : JSON.stringify(href);
   const criticalSelector = JSON.stringify(
     `link[rel="stylesheet"][data-precedence="${CRITICAL_CSS_PRECEDENCE}"]`
   );
@@ -472,6 +476,9 @@ export default function RootLayout({
   return (
     <html lang="uk" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
+        {AI_DISCOVERY_LINKS.map((link) => (
+          <link key={link.href} rel={link.rel} href={link.href} type="text/plain" title={link.title} />
+        ))}
         <meta name="partson-deferred-css" content={resolveDeferredStylesheetHref() ?? undefined} />
         <style id="partson-font-faces" dangerouslySetInnerHTML={{ __html: FONT_FACE_CSS }} />
         {/* Global stylesheet loader. Pages that load their own critical
@@ -486,7 +493,7 @@ export default function RootLayout({
             separately on intent, outside the storefront stylesheet. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: buildStylesheetLoaderScript(globalStylesheetHref),
+            __html: buildStylesheetLoaderScript(globalStylesheetHref, resolveHomeStylesheetHref()),
           }}
         />
         <script dangerouslySetInnerHTML={{ __html: partnerPriceHintBootstrap }} />
@@ -530,6 +537,7 @@ export default function RootLayout({
         <WebVitalsReporter />
         <div className="page-scale-root">
           <ClientWrapper>
+            <RouteStylesheet href={globalStylesheetHref} />
             <LayoutHost>{children}</LayoutHost>
           </ClientWrapper>
           <DeferredFooter />

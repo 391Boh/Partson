@@ -6,7 +6,7 @@ const source = readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8
 const fn = source.match(/const buildStylesheetLoaderScript = [\s\S]+?\n};/)[0];
 const code = ts.transpileModule(fn, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const build = vm.runInNewContext(`${code};buildStylesheetLoaderScript`, { CRITICAL_CSS_PRECEDENCE: 'critical' });
-function fixture({ critical = true, pathname = '/', readyState = 'loading' } = {}) {
+function fixture({ critical = true, pathname = '/', readyState = 'loading', homeHref = null } = {}) {
   const links = [], listeners = {}, writes = [], timers = [];
   const window = { location: { pathname }, setTimeout: callback => { timers.push(callback); } };
   const document = {
@@ -15,10 +15,15 @@ function fixture({ critical = true, pathname = '/', readyState = 'loading' } = {
     addEventListener: (name, callback) => { listeners[name] = callback; },
     write: html => writes.push(html),
   };
-  vm.runInNewContext(build('/styles/site.test.css'), { document, window });
+  vm.runInNewContext(build('/styles/site.test.css', homeHref), { document, window });
   return { window, links, listeners, writes, timers };
 }
 const home = fixture();
+const homeSheet = fixture({ homeHref: '/styles/home.test.css' });
+homeSheet.listeners.DOMContentLoaded();
+assert.equal(homeSheet.links[0].href, '/styles/home.test.css', 'Homepage loads its own complete stylesheet');
+const otherSheet = fixture({ pathname: '/groups', readyState: 'interactive', homeHref: '/styles/home.test.css' });
+assert.equal(otherSheet.links[0].href, '/styles/site.test.css', 'Other routes keep the full site stylesheet');
 assert.equal(home.links.length, 0, 'Full CSS must not compete with initial homepage scripts/fonts');
 assert(home.window.__partsonCssReady, 'Deferred sections can subscribe before DOMContentLoaded');
 home.listeners.DOMContentLoaded();

@@ -59,6 +59,19 @@ export const resolveSiteStylesheetHref = (): string | null => {
 // Marker the root layout's stylesheet loader looks for in <head>.
 export const CRITICAL_CSS_PRECEDENCE = "critical";
 
+export const resolveHomeStylesheetHref = (): string | null => {
+  const stylesDir = path.join(process.cwd(), "public", "styles");
+  try {
+    if (process.env.NODE_ENV === "production") {
+      const manifest = JSON.parse(readFileSync(path.join(stylesDir, "manifest.json"), "utf8")) as { home?: string };
+      if (!manifest.home || !/^home\.[0-9a-f]{10}\.css$/.test(manifest.home)) return null;
+      statSync(path.join(stylesDir, manifest.home));
+      return `/styles/${manifest.home}`;
+    }
+    return `/styles/dev-home.css?t=${Math.floor(statSync(path.join(stylesDir, "dev-home.css")).mtimeMs)}`;
+  } catch { return null; }
+};
+
 export const resolveDeferredStylesheetHref = (): string | null => {
   const stylesDir = path.join(process.cwd(), "public", "styles");
   try {

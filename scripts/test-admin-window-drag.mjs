@@ -77,6 +77,16 @@ try {
     await page.mouse.move(-1000,-1000,{steps:8});await page.mouse.up();
     const bounded=await panel.boundingBox();assert(bounded.x>=7 && bounded.y>=71,'Cannot lose the header offscreen');
     await page.setViewportSize({width:1000,height:800});
+    await panel.evaluate(el => new Promise((resolve, reject) => {
+      const deadline = performance.now() + 2000;
+      const ready = () => {
+        const rect = el.getBoundingClientRect();
+        if (rect.x >= 0 && rect.right <= innerWidth + 1) resolve();
+        else if (performance.now() > deadline) reject(new Error('Resized window remains outside the viewport'));
+        else requestAnimationFrame(ready);
+      };
+      requestAnimationFrame(ready);
+    }));
     const resized=await panel.boundingBox();assert(resized.x>=0 && resized.x+resized.width<=1001,'Resize keeps window reachable');
     await page.screenshot({path:`/tmp/partson-admin-drag-${mode}-desktop.png`});
     // A header button must keep its click and must not begin a drag.

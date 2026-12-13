@@ -50,3 +50,14 @@ function partition(fullCss, tokens, deferred) {
 export function splitSiteCss(fullCss, tokens = storefrontTokens()) {
   return { site: partition(fullCss, tokens, false), deferred: partition(fullCss, tokens, true) };
 }
+
+// Include lazy homepage pickers and footer, but not unrelated route surfaces
+// or client-only windows that already have their own deferred stylesheet.
+export function homepageCss(fullCss, projectRoot = process.cwd()) {
+  const exclude = new Set(DEFERRED_UI_COMPONENTS.map((name) => path.join(projectRoot, "app/components", `${name}.tsx`)));
+  const sources = collectSourceFiles([
+    "app/layout.tsx", "app/page.tsx", "app/components/Auto.tsx",
+    "app/components/tovar.tsx", "app/components/Brands.tsx",
+  ], { includeDynamic: true, exclude });
+  return partition(fullCss, collectTokens(sources), false);
+}

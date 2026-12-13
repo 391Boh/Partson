@@ -280,7 +280,7 @@ export default function HomeHighlightsSlider({ services, initialArticles = [], s
             <span className="home-highlight-service-media" aria-hidden="true">
               <Image
                 src={service.image}
-                alt="" fill unoptimized sizes="(max-width: 767px) 100vw, 43vw"
+                alt="" fill sizes="(max-width: 767px) 100vw, 43vw"
                 loading="lazy" fetchPriority="low" className="home-highlight-service-cover"
                 onLoad={revealPhoto}
               />

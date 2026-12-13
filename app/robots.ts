@@ -48,6 +48,10 @@ export default function robots(): MetadataRoute.Robots {
         ...publicContentRules,
       },
       {
+        userAgent: ["Claude-SearchBot", "Claude-User"],
+        ...publicContentRules,
+      },
+      {
         userAgent: ["ClaudeBot", "Amazonbot", "CCBot"],
         ...aiTrainingRules,
       },

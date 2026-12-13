@@ -26,7 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildCriticalCss, CRITICAL_TARGETS } from "./build-critical-css.mjs";
-import { splitSiteCss } from "./split-site-css.mjs";
+import { homepageCss, splitSiteCss } from "./split-site-css.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, "..");
@@ -65,6 +65,7 @@ const writeDevCriticalCss = () => {
   const fullCss = split.site;
   writeFileSync(path.join(outputDir, "dev-site.css"), split.site);
   writeFileSync(path.join(outputDir, "dev-deferred.css"), split.deferred);
+  writeFileSync(path.join(outputDir, "dev-home.css"), homepageCss(fullCss));
   for (const target of CRITICAL_TARGET_NAMES) {
     try {
       const { css } = buildCriticalCss(fullCss, target);
@@ -93,6 +94,10 @@ const buildProduction = () => {
 
   const split = splitSiteCss(readFileSync(tempPath, "utf8"));
   const content = Buffer.from(split.site);
+  const homeCss = homepageCss(split.site);
+  const homeHash = createHash("sha1").update(homeCss).digest("hex").slice(0, 10);
+  const home = `home.${homeHash}.css`;
+  writeFileSync(path.join(outputDir, home), homeCss);
   const deferredHash = createHash("sha1").update(split.deferred).digest("hex").slice(0, 10);
   const deferred = `deferred.${deferredHash}.css`;
   writeFileSync(path.join(outputDir, deferred), split.deferred);
@@ -119,7 +124,7 @@ const buildProduction = () => {
   // assets used by the active release. Prune only retired deployment folders.
   writeFileSync(
     path.join(outputDir, "manifest.json"),
-    JSON.stringify({ href: `/styles/${finalName}`, deferred, critical })
+    JSON.stringify({ href: `/styles/${finalName}`, home, deferred, critical })
   );
 
   console.log(

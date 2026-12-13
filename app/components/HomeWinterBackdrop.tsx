@@ -26,7 +26,7 @@ export default function HomeWinterBackdrop() {
       // is close, so they never compete with the first screen's downloads.
       if (visible) section.dataset.seen = "";
       sync();
-    }, { rootMargin: "300px 0px" });
+    });
 
     observer.observe(section);
     reducedMotion.addEventListener("change", sync);

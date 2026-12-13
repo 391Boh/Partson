@@ -1,12 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { startTransition, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, startTransition, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { prepareHomeBackdrop } from "app/lib/home-backdrop-assets";
 import { whenFullStylesheetReady } from "app/lib/full-stylesheet";
 
 import SectionBoundary from "./SectionBoundary";
+import HomePickerHydration, { releaseHomePickerHydration } from "./HomePickerHydration";
 import { prefetchManufacturerCounts } from "app/lib/manufacturer-counts-client";
 import { scheduleBackgroundTask } from "app/lib/schedule-background-task";
 import { HOME_SECTION_IDS } from "app/lib/home-sections";
@@ -42,9 +43,11 @@ const BrandCarousel = dynamic(loadBrandsSection, {
 });
 // Server-rendered variants: the homepage passes the category tree and the
 // maker list, so these arrive in the HTML with no loading preview at all.
-const ServerAuto = dynamic(loadAutoSection);
-const ServerProductFetcher = dynamic(loadProductSection);
-const ServerBrandCarousel = dynamic(loadBrandsSection);
+// React.lazy preserves SSR without next/dynamic's eager script preloads.
+// The surrounding hydration boundary starts each import only near its section.
+const ServerAuto = lazy(loadAutoSection);
+const ServerProductFetcher = lazy(loadProductSection);
+const ServerBrandCarousel = lazy(loadBrandsSection);
 
 const noop = () => {};
 
@@ -56,7 +59,7 @@ function ServerHomeSection({
 }: {
   children: ReactNode;
   className: string;
-  id?: string;
+  id: string;
   label: string;
 }) {
   return (
@@ -67,7 +70,18 @@ function ServerHomeSection({
       aria-label={label}
     >
       <span className="home-scroll-seam" aria-hidden="true" />
-      <div className="home-deferred-content is-ready">{children}</div>
+      <div className="home-deferred-content is-ready">
+        <Suspense fallback={
+          <div className="page-shell-inline py-8">
+            <h2 className="home-loading-title">{label}</h2>
+            <a className="inline-flex min-h-11 items-center underline" href={
+              id === HOME_SECTION_IDS.auto ? "/auto" : id === HOME_SECTION_IDS.categories ? "/groups" : "/manufacturers"
+            }>Відкрити довідник</a>
+          </div>
+        }>
+          <HomePickerHydration id={id}>{children}</HomePickerHydration>
+        </Suspense>
+      </div>
     </section>
   );
 }
@@ -349,6 +363,8 @@ type HomeDeferredStackProps = {
 };
 
 export default function HomeDeferredStack({ initialProductTree, initialSyncedBrands }: HomeDeferredStackProps = {}) {
+  useEffect(() => () => releaseHomePickerHydration(), []);
+
   return (
     <>
       {/* The car picker needs no server data: always in the HTML. */}
@@ -389,7 +405,7 @@ export default function HomeDeferredStack({ initialProductTree, initialSyncedBra
       )}
 
       {initialSyncedBrands && initialSyncedBrands.length > 0 ? (
-        <ServerHomeSection className="home-slot-brands" label="Виробники автозапчастин">
+        <ServerHomeSection id="vyrobnyky-zapchastyn" className="home-slot-brands" label="Виробники автозапчастин">
           <SectionBoundary title="Модуль брендів тимчасово недоступний" onError={noop}>
             <ServerBrandCarousel initialSyncedBrands={initialSyncedBrands} playEntranceAnimations={false} />
           </SectionBoundary>
