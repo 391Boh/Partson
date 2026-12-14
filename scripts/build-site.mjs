@@ -44,7 +44,6 @@ async function main() {
     const endpoints = [...new Set(missing.split("\n").map((line) => JSON.parse(line).endpoint))];
     throw new Error(`Build used missing 1C inputs (${endpoints.join(", ")}); release rejected. Refresh snapshots with npm run sync:catalog.`);
   }
-  if (compileOnly) await run(["build", "--experimental-build-mode", "generate-env"], env);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

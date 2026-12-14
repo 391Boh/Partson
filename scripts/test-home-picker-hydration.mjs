@@ -26,6 +26,11 @@ try {
     });
     await page.goto(origin, { waitUntil: "networkidle" });
     assert.equal(await page.locator("[data-home-hydrated]").count(), 0, "Distant pickers retain server HTML without initialization");
+    assert.equal(await page.locator(".home-section-stage .home-backdrop").count(), 0,
+      "Distant pickers must not mount their decorative artwork before hydration");
+    assert.deepEqual(await page.evaluate(() => performance.getEntriesByType("resource")
+      .filter(entry => entry.name.includes("/Parts/cutout/")).map(entry => entry.name)), [],
+      "Product backdrop files stay out of the initial transfer");
     const initialStyles = await page.locator('link[rel="stylesheet"]').evaluateAll(links => links.map(link => link.href));
     assert(initialStyles.some(href => /\/styles\/home\./.test(href)), "Homepage uses its smaller complete stylesheet");
     assert(!initialStyles.some(href => /\/styles\/site\./.test(href)), "Initial homepage does not fetch other route styles");
@@ -44,6 +49,7 @@ try {
     });
     const auto = page.locator(".home-slot-auto");
     await auto.locator('.section-pagination[aria-label^="Сторінка 2 з"]').waitFor();
+    await auto.locator(".home-backdrop .auto-logos-mark").first().waitFor({ state: "attached" });
     await auto.getByRole("button", { name: "Пошук марки", exact: true }).click();
     await auto.getByRole("textbox", { name: "Пошук марки", exact: true }).waitFor();
     await auto.getByRole("textbox", { name: "Пошук марки", exact: true }).fill("BMW");

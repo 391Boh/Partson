@@ -163,8 +163,12 @@ const setImageBase64Cache = (
   }
 };
 
+// Lookups check expiration themselves. Amortize cleanup across a page of photos.
+let nextMissSweep = 0;
 const pruneImageMissCache = () => {
   const now = Date.now();
+  if (now < nextMissSweep) return;
+  nextMissSweep = now + 30_000;
   for (const [key, expiresAt] of imageMissCache.entries()) {
     if (expiresAt <= now) imageMissCache.delete(key);
   }

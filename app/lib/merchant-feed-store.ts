@@ -7,7 +7,8 @@ import { isPublicCatalogProduct } from "./public-catalog-product";
 import type { ProductSitemapEntry } from "./product-sitemap";
 
 type SavedFeed = { xml: string; pricing: MerchantFeedPricing; catalogEntries?: ProductSitemapEntry[] };
-const directory = () => path.join(process.cwd(), ".cache");
+// Generated at runtime by the feed job, outside the server bundle.
+const directory = () => path.join(/* turbopackIgnore: true */ process.cwd(), ".cache");
 
 export async function readMerchantFeedSnapshot(root = directory()): Promise<SavedFeed | null> {
   try {
@@ -37,7 +38,7 @@ export async function writeMerchantFeedSnapshot(snapshot: SavedFeed, root = dire
     const entries = snapshot.catalogEntries.filter(isPublicCatalogProduct);
     const source = JSON.stringify({ generatedAt: new Date(snapshot.pricing.generatedAt).toISOString(), count: entries.length, entries });
     for (const name of ["product-sitemap-entries.json", "product-sitemap-priced-entries.json"]) {
-      const file = path.join(root, name);
+      const file = path.join(/* turbopackIgnore: true */ root, name);
       await writeFile(`${file}.${token}.tmp`, source, { mode: 0o600 });
       await rename(`${file}.${token}.tmp`, file);
     }

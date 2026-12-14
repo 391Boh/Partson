@@ -49,14 +49,18 @@ assert(!inputs.includes('firebase.js'), 'Compatibility barrel stays outside the 
 console.log(JSON.stringify({ authBundleBytes: bundle.outputFiles[0].contents.length, gzipBytes: gzipSync(bundle.outputFiles[0].contents).length, firestoreInputs: 0, storageInputs: 0 }));
 console.log('PASS isolated Auth dependency graph, no proactive iframe, persistence fallbacks, redirect recovery and shared instances');
 
-const blog = await build({
-  entryPoints: ['app/blog/BlogAdminGate.tsx'], bundle: true, minify: true, write: false,
+const guestEntries = [
+  'app/blog/BlogAdminGate.tsx',
+  'app/partnership/PartnershipDeliveryClient.tsx',
+  'app/reset-password/ResetPasswordClient.tsx',
+];
+const guests = await build({
+  entryPoints: guestEntries, bundle: true, minify: true, write: false,
   platform: 'browser', format: 'esm', splitting: true, outdir: '.cache/tests/blog-gate',
   external: ['react', 'react-dom', 'next/*'], metafile: true, jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' },
 });
-const outputs = blog.metafile.outputs;
-const entry = Object.keys(outputs).find(file => outputs[file].entryPoint === 'app/blog/BlogAdminGate.tsx');
+const outputs = guests.metafile.outputs;
 const visited = new Set();
 function visit(file) {
   if (visited.has(file)) return;
@@ -65,8 +69,12 @@ function visit(file) {
     if (!dependency.external && dependency.kind !== 'dynamic-import') visit(dependency.path);
   }
 }
-visit(entry);
+for (const source of guestEntries) {
+  const entry = Object.keys(outputs).find(file => outputs[file].entryPoint === source);
+  assert(entry, source);
+  visit(entry);
+}
 const guestInputs = [...visited].flatMap(file => Object.keys(outputs[file].inputs));
-assert(!guestInputs.some(file => /(?:@firebase\/|firebase\.js$|BlogAdminComposer|BlogAdminActions)/.test(file)), 'Guest blog entry cannot load the editor or Firebase SDKs');
-assert(Object.keys(blog.metafile.inputs).some(file => file.includes('@firebase/firestore/')), 'The real editor dependencies remain available in lazy chunks');
-console.log('PASS blog guest dependency graph: editor, upload and Firebase code stay in admin-only chunks');
+assert(!guestInputs.some(file => /(?:@firebase\/|firebase\.js$|BlogAdminComposer|BlogAdminActions)/.test(file)), 'Guest entries cannot load the editor or Firebase SDKs');
+assert(Object.keys(guests.metafile.inputs).some(file => file.includes('@firebase/firestore/')), 'The real editor dependencies remain available in lazy chunks');
+console.log('PASS guest dependency graphs for blog, partnership and reset: Firebase loads on demand');

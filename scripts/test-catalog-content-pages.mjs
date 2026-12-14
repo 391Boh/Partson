@@ -7,6 +7,8 @@ const browser = await chromium.launch({ headless: true });
 const output = "output/seo/content-layout";
 mkdirSync(output, { recursive: true });
 const findings = [];
+// VINOVE is a manufacturer in the air freshener directory.
+const vinAdvice = /(?<![\p{L}\p{N}])VIN(?![\p{L}\p{N}])/iu;
 try {
   const context = await browser.newContext({ reducedMotion: "reduce" });
   await context.addCookies(["partson_analytics_consent", "partson_advertising_consent"].map(name => ({ name, value: "denied", url: base })));
@@ -37,7 +39,8 @@ try {
           pathname: location.pathname,
           robots: document.querySelector('meta[name="robots"]')?.content,
           scrollWidth: document.documentElement.scrollWidth,
-          text: guide.textContent.trim(),
+          // Keep word boundaries between blocks and include collapsed FAQ answers.
+          text: [...guide.querySelectorAll("h2,h3,p,a")].map(x => x.textContent.trim()).join("\n"),
           overflow: [guide, ...guide.querySelectorAll("p,h2,h3,a")].filter(x => x.scrollWidth > x.clientWidth + 2).map(x => x.tagName),
           fontSize: getComputedStyle(guide.querySelector("p")).fontSize,
           links: [...guide.querySelectorAll("a")].map(x => ({ href: x.getAttribute("href"), height: x.getBoundingClientRect().height })),
@@ -51,11 +54,12 @@ try {
       assert(Number.parseFloat(data.fontSize) >= 14);
       assert.equal(new URL(data.canonical).pathname, data.pathname, `${route}: canonical follows the resolved directory URL`);
       assert(!data.robots?.includes("noindex"));
-      assert(!data.text.includes("VIN"), `${route} relevant selection advice`);
+      assert.doesNotMatch(data.text, vinAdvice, `${route} relevant selection advice`);
       if (name === "product") {
-        assert(!data.description.includes("VIN"));
+        assert.doesNotMatch(data.description, vinAdvice);
         assert(!data.description.includes("для Areon"));
-        assert(data.overviewText.includes("комплектацію") && !data.overviewText.includes("VIN"));
+        assert(data.overviewText.includes("комплектацію"));
+        assert.doesNotMatch(data.overviewText, vinAdvice);
         const summary = section.locator("summary").nth(1);
         await summary.focus();
         await page.keyboard.press("Enter");

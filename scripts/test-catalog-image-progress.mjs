@@ -36,3 +36,32 @@ try{
  const beforeRetry=calls.length;const retried=api.fetchCatalogImageBatch(retryItems);await waitUntil(()=>pending.length===1);assert.equal(calls.length,beforeRetry+1);assert(calls.at(-1).items.every(i=>Number(i.code.split('-').at(-1))>=4),'Only failed items are retried');pending.shift().finish();assert.equal((await retried).length,8);
  console.log('PASS image progress: 8/12 photos resolve before slow chunk; overlap, cache, subscriber abort, global concurrency 3, partial failure and retry.');
 }finally{for(const id of timers)clearTimeout(id);globalThis.window=previousWindow;globalThis.fetch=previousFetch;await rm(directory,{recursive:true,force:true});stop()}
+
+// Expiration must still take effect between periodic cache sweeps.
+const { getCachedCatalogImageResult: read, writeCatalogImageResultCache: write,
+  clearCatalogImageResultCacheForProduct: invalidate } = await import('../app/lib/catalog-image-result-cache.ts');
+const now = Date.now;
+try {
+  let time = now();
+  Date.now = () => time;
+  const ttl = { ready: 200, missing: 50 };
+  const image = { code: 'IMG', key: 'img::a', status: 'ready', src: '/product-image/IMG' };
+  write(image, false, ttl);
+  assert.deepEqual(read(image.key, true), image);
+  time += ttl.ready;
+  assert.equal(read(image.key, true), null);
+  write({ ...image, status: 'missing' }, true, ttl);
+  assert.equal(read(image.key, true).status, 'missing');
+  assert.equal(read(image.key, false), null);
+  time += ttl.missing;
+  assert.equal(read(image.key, true), null);
+  write(image, false, ttl);
+  invalidate(image.code);
+  assert.equal(read(image.key, false), null);
+  for (let i = 0; i < 8200; i++) write({ ...image, key: String(i) }, false, ttl);
+  assert.equal(read('0', false), null);
+  assert.equal(read('8199', false).status, 'ready');
+} finally {
+  Date.now = now;
+}
+console.log('PASS image cache expiration, explicit invalidation and eviction');

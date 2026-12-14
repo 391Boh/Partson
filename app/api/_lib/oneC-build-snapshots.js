@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 
 const READ_ENDPOINTS = new Set(["getprod", "getauto", "getdata", "allgoods", "getinfo", "sale_v1", "prices", "pricespost", "getimages"]);
 const directory = () => process.env.ONEC_BUILD_SNAPSHOT_DIR || path.join(process.cwd(), ".cache", "build-inputs");
-const filename = (endpoint, key) => path.join(directory(), `${endpoint}-${createHash("sha256").update(key).digest("hex")}.json`);
+const filename = (endpoint, key) => path.join(/* turbopackIgnore: true */ directory(), `${endpoint}-${createHash("sha256").update(key).digest("hex")}.json`);
 
 export function readBuildSnapshot(endpoint, key) {
   if (!READ_ENDPOINTS.has(endpoint)) return null;

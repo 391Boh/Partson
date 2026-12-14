@@ -3,10 +3,14 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { confirmPasswordReset, verifyPasswordResetCode } from "firebase/auth";
 import { CheckCircle2, Eye, EyeOff, KeyRound, XCircle } from "lucide-react";
 
-import { auth } from "../../firebase";
+const loadResetAuth = async () => {
+  const [{ auth }, { confirmPasswordReset, verifyPasswordResetCode }] = await Promise.all([
+    import("app/lib/firebase-auth"), import("firebase/auth"),
+  ]);
+  return { auth, confirmPasswordReset, verifyPasswordResetCode };
+};
 
 type Status = "verifying" | "ready" | "invalid" | "success";
 
@@ -46,12 +50,16 @@ const describeConfirmError = (code: string) => {
 
 const ResetPasswordClient = () => {
   const searchParams = useSearchParams();
-  const oobCode = searchParams.get("oobCode") || "";
-  const mode = searchParams.get("mode");
+  const code = searchParams.get("mode") === "resetPassword" ? searchParams.get("oobCode") || "" : "";
+  return <ResetForm key={code} oobCode={code} />;
+};
 
-  const [status, setStatus] = useState<Status>("verifying");
+function ResetForm({ oobCode }: { oobCode: string }) {
+  const [status, setStatus] = useState<Status>(oobCode ? "verifying" : "invalid");
   const [email, setEmail] = useState("");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    oobCode ? null : "Посилання для відновлення пароля некоректне. Перевірте, чи скопійоване воно повністю з листа."
+  );
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -60,16 +68,10 @@ const ResetPasswordClient = () => {
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (mode !== "resetPassword" || !oobCode) {
-      setErrorMessage(
-        "Посилання для відновлення пароля некоректне. Перевірте, чи скопійоване воно повністю з листа."
-      );
-      setStatus("invalid");
-      return;
-    }
-
+    if (!oobCode) return;
     let cancelled = false;
-    verifyPasswordResetCode(auth, oobCode)
+    loadResetAuth()
+      .then(({ auth, verifyPasswordResetCode }) => cancelled ? "" : verifyPasswordResetCode(auth, oobCode))
       .then((resolvedEmail) => {
         if (cancelled) return;
         setEmail(resolvedEmail);
@@ -84,7 +86,7 @@ const ResetPasswordClient = () => {
     return () => {
       cancelled = true;
     };
-  }, [mode, oobCode]);
+  }, [oobCode]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -101,6 +103,7 @@ const ResetPasswordClient = () => {
 
     setIsSubmitting(true);
     try {
+      const { auth, confirmPasswordReset } = await loadResetAuth();
       await confirmPasswordReset(auth, oobCode, password);
       setStatus("success");
     } catch (error: unknown) {
@@ -212,6 +215,6 @@ const ResetPasswordClient = () => {
       )}
     </section>
   );
-};
+}
 
 export default ResetPasswordClient;

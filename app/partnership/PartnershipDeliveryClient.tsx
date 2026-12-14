@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { useEffect, useRef, useState } from "react";
+import { subscribeUserProfile } from "app/lib/user-profile-store";
 import {
   MapPin, Package, Navigation, Check, ChevronDown,
   Loader2, CheckCircle2, AlertCircle, Pencil, X,
 } from "lucide-react";
 import Image from "next/image";
-import { db } from "../../firebase";
 import { useFirebaseAuthState } from "app/lib/firebase-auth-state";
 
 interface CityOrWarehouse { Description: string; Ref: string }
@@ -20,14 +19,31 @@ interface SavedDelivery {
   deliveryLvivStreet: string | null;
 }
 
-function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number) {
-  let t: ReturnType<typeof setTimeout>;
-  return (...args: T) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
-}
+const isLocation = (value: unknown): value is CityOrWarehouse =>
+  !!value && typeof value === "object" && "Ref" in value && typeof value.Ref === "string" &&
+  "Description" in value && typeof value.Description === "string";
 
 export default function PartnershipDeliveryClient() {
   const { ready, user } = useFirebaseAuthState();
+  if (!ready) return <DeliverySkeleton />;
+  return user ? <DeliverySettings key={user.uid} uid={user.uid} /> : null;
+}
 
+function DeliverySkeleton() {
+  return (
+    <div className="p-5 sm:p-6">
+      <div className="flex items-center gap-3">
+        <div className="h-9 w-9 animate-pulse rounded-[10px] bg-sky-100/60" />
+        <div className="flex-1 space-y-2">
+          <div className="h-3 w-36 animate-pulse rounded-full bg-sky-100/60" />
+          <div className="h-2 w-52 animate-pulse rounded-full bg-sky-100/40" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DeliverySettings({ uid }: { uid: string }) {
   /* saved state */
   const [saved, setSaved] = useState<SavedDelivery | null>(null);
   const [loading, setLoading] = useState(true);
@@ -47,30 +63,32 @@ export default function PartnershipDeliveryClient() {
 
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "ok" | "err">("idle");
 
-  /* load saved */
+  const [profileError, setProfileError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [lookupError, setLookupError] = useState("");
+  const [lookupRetry, setLookupRetry] = useState(0);
+
+  // Share the account's listener. Keying by uid also clears drafts on logout.
+  useEffect(() => subscribeUserProfile(uid, data => {
+    const method = data?.deliveryMethod;
+    setSaved({
+      deliveryMethod: method === "Нова Пошта" || method === "Доставка у Львові" || method === "Самовивіз" ? method : "",
+      deliveryCity: isLocation(data?.deliveryCity) ? data.deliveryCity : null,
+      deliveryWarehouse: isLocation(data?.deliveryWarehouse) ? data.deliveryWarehouse : null,
+      deliveryLvivStreet: typeof data?.deliveryLvivStreet === "string" ? data.deliveryLvivStreet : null,
+    });
+    setLoading(false);
+    setProfileError(false);
+  }, () => {
+    setProfileError(true);
+    setLoading(false);
+  }), [uid, retry]);
+
   useEffect(() => {
-    if (!ready) return;
-    if (!user) { setLoading(false); return; }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const snap = await getDoc(doc(db, "users", user.uid));
-        if (!cancelled && snap.exists()) {
-          const d = snap.data();
-          const s: SavedDelivery = {
-            deliveryMethod: d.deliveryMethod || "",
-            deliveryCity: d.deliveryCity || null,
-            deliveryWarehouse: d.deliveryWarehouse || null,
-            deliveryLvivStreet: d.deliveryLvivStreet || null,
-          };
-          setSaved(s);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [ready, user]);
+    if (saveStatus !== "ok") return;
+    const timer = window.setTimeout(() => { setEditing(false); setSaveStatus("idle"); }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [saveStatus]);
 
   /* open edit — prefill from saved */
   const openEdit = () => {
@@ -87,50 +105,52 @@ export default function PartnershipDeliveryClient() {
     setSaveStatus("idle");
   };
 
-  /* search NP cities as the field changes (the server keeps the full list) */
+  const lookupActive = editing && saveStatus !== "ok";
+  // Only the active field should issue requests. Abort on edits, tab changes
+  // and close so a late response cannot replace a newer address list.
   useEffect(() => {
-    const query = cityInput.trim();
-    if (!editing || method !== "Нова Пошта" || selectedCity || !query) return;
+    setLookupError("");
+    setCities([]);
+    setWarehouses([]);
+    setLvivStreets([]);
+    if (!lookupActive) return;
+    const street = lvivStreet.trim();
+    const city = cityInput.trim();
+    const lviv = method === "Доставка у Львові";
+    if (lviv ? selectedLvivStreet || street.length < 2
+      : method !== "Нова Пошта" || (!selectedCity && !city)) return;
     const controller = new AbortController();
+    const { signal } = controller;
+    const lookup = async () => {
+      const response = lviv
+        ? await fetch(`/api/photon/streets?street=${encodeURIComponent(street)}`, { signal })
+        : await fetch("/api/novaposhta", {
+            method: "POST", signal,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              modelName: "Address",
+              calledMethod: selectedCity ? "getWarehouses" : "getCities",
+              methodProperties: selectedCity ? { CityRef: selectedCity.Ref } : { FindByString: city, Limit: 20 },
+            }),
+          });
+      if (!response.ok) throw new Error("Address lookup failed");
+      const result = await response.json();
+      if (signal.aborted) return;
+      if (lviv && Array.isArray(result)) {
+        setLvivStreets(result.filter(s => typeof s === "string" && s.toLowerCase().includes(street.toLowerCase())));
+      } else if (!lviv && result?.success !== false && Array.isArray(result?.data)) {
+        const locations = result.data.filter(isLocation);
+        if (selectedCity) setWarehouses(locations);
+        else setCities(locations);
+      } else throw new Error("Invalid address response");
+    };
     const timer = window.setTimeout(() => {
-      fetch("/api/novaposhta", {
-        method: "POST",
-        signal: controller.signal,
-        body: JSON.stringify({
-          modelName: "Address",
-          calledMethod: "getCities",
-          methodProperties: { FindByString: query, Limit: 20 },
-        }),
-      })
-        .then(r => r.json())
-        .then(d => { if (Array.isArray(d?.data)) setCities(d.data); })
-        .catch(() => undefined);
-    }, 150);
+      void lookup().catch(() => {
+        if (!signal.aborted) setLookupError("Не вдалося завантажити адреси.");
+      });
+    }, lviv ? 380 : selectedCity ? 0 : 150);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [editing, method, cityInput, selectedCity]);
-
-  /* fetch warehouses when city chosen */
-  useEffect(() => {
-    if (!selectedCity) { setWarehouses([]); return; }
-    let cancelled = false;
-    fetch("/api/novaposhta", {
-      method: "POST",
-      body: JSON.stringify({ modelName: "Address", calledMethod: "getWarehouses", methodProperties: { CityRef: selectedCity.Ref } }),
-    })
-      .then(r => r.json())
-      .then(d => { if (!cancelled && d?.data) setWarehouses(d.data); });
-    return () => { cancelled = true; };
-  }, [selectedCity]);
-
-  /* Lviv street autocomplete */
-  const fetchLvivStreets = useMemo(() => debounce(async (v: string) => {
-    if (v.length < 2) { setLvivStreets([]); return; }
-    try {
-      const r = await fetch(`/api/photon/streets?street=${encodeURIComponent(v)}`);
-      const d = await r.json();
-      if (Array.isArray(d)) setLvivStreets(d.filter((s: string) => s.toLowerCase().includes(v.toLowerCase())));
-    } catch { setLvivStreets([]); }
-  }, 380), []);
+  }, [lookupActive, method, cityInput, selectedCity, lvivStreet, selectedLvivStreet, lookupRetry]);
 
   const handleMethodChange = (m: DeliveryMethodType) => {
     setMethod(m);
@@ -152,7 +172,7 @@ export default function PartnershipDeliveryClient() {
     method === "Самовивіз";
 
   const handleSave = async () => {
-    if (!user || !canSave) return;
+    if (!canSave || saveStatus === "saving" || saveStatus === "ok") return;
     setSaveStatus("saving");
     try {
       const payload: Record<string, unknown> = { deliveryMethod: method };
@@ -169,37 +189,27 @@ export default function PartnershipDeliveryClient() {
         payload.deliveryWarehouse = null;
         payload.deliveryLvivStreet = null;
       }
-      await setDoc(doc(db, "users", user.uid), payload, { merge: true });
-      const newSaved: SavedDelivery = {
-        deliveryMethod: method,
-        deliveryCity: method === "Нова Пошта" ? selectedCity : null,
-        deliveryWarehouse: method === "Нова Пошта" ? selectedWarehouse : null,
-        deliveryLvivStreet: method === "Доставка у Львові" ? selectedLvivStreet : null,
-      };
-      setSaved(newSaved);
+      const [{ db }, { doc, setDoc }] = await Promise.all([
+        import("app/lib/firebase-firestore"), import("firebase/firestore"),
+      ]);
+      await setDoc(doc(db, "users", uid), payload, { merge: true });
       setSaveStatus("ok");
-      setTimeout(() => { setEditing(false); setSaveStatus("idle"); }, 1200);
     } catch {
       setSaveStatus("err");
     }
   };
 
-  /* ── NOT LOGGED IN ── */
-  if (!ready || loading) {
+  if (loading) return <DeliverySkeleton />;
+  if (profileError && !editing) {
     return (
-      <div className="p-5 sm:p-6">
-        <div className="flex items-center gap-3">
-          <div className="h-9 w-9 animate-pulse rounded-[10px] bg-sky-100/60" />
-          <div className="flex-1 space-y-2">
-            <div className="h-3 w-36 animate-pulse rounded-full bg-sky-100/60" />
-            <div className="h-2 w-52 animate-pulse rounded-full bg-sky-100/40" />
-          </div>
-        </div>
+      <div className="p-5 sm:p-6" role="status">
+        Не вдалося завантажити адресу доставки.{" "}
+        <button type="button" className="underline" onClick={() => { setLoading(true); setRetry(n => n + 1); }}>
+          Спробувати ще раз
+        </button>
       </div>
     );
   }
-
-  if (!user) return null;
 
   /* ── VIEW MODE (saved address) ── */
   if (!editing) {
@@ -279,11 +289,12 @@ export default function PartnershipDeliveryClient() {
         <p className="text-[10.5px] font-bold uppercase tracking-[0.20em] text-sky-500/80">
           Налаштування доставки
         </p>
-        <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 transition-colors hover:text-slate-600">
+        <button type="button" aria-label="Закрити налаштування доставки" disabled={saveStatus === "saving"} onClick={() => setEditing(false)} className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 transition-colors hover:text-slate-600">
           <X size={13} strokeWidth={2} />
         </button>
       </div>
 
+      <fieldset className="min-w-0" disabled={saveStatus === "saving" || saveStatus === "ok"}>
       {/* method tabs */}
       <div className="mb-4 grid grid-cols-3 gap-2">
         {([
@@ -350,7 +361,7 @@ export default function PartnershipDeliveryClient() {
             <input
               type="text"
               value={lvivStreet}
-              onChange={e => { setLvivStreet(e.target.value); setSelectedLvivStreet(null); fetchLvivStreets(e.target.value); }}
+              onChange={e => { setLvivStreet(e.target.value); setSelectedLvivStreet(null); }}
               placeholder="вул. Шевченка, 10..."
               className="w-full rounded-[10px] border border-slate-200 bg-white py-2 pl-8 pr-3 text-[13px] text-slate-800 placeholder-slate-400 outline-none focus:border-sky-300 focus:ring-2 focus:ring-sky-100"
             />
@@ -381,6 +392,15 @@ export default function PartnershipDeliveryClient() {
           </div>
         </div>
       )}
+
+      {lookupError && (
+        <p role="status" className="mt-3 text-sm text-red-700">
+          {lookupError}{" "}
+          <button type="button" className="underline" onClick={() => setLookupRetry(n => n + 1)}>Спробувати ще раз</button>
+        </p>
+      )}
+
+      </fieldset>
 
       {/* save */}
       <div className="mt-4 flex items-center justify-between">

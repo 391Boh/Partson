@@ -1558,11 +1558,10 @@ const Data: React.FC<DataProps> = ({
         className="relative w-full px-3 pb-0 pt-0 sm:px-3.5 sm:pb-0 lg:px-4"
         aria-busy={loading || filterLoading || isLoadingNextPage || shouldDimCatalogGrid}
       >
-        {liveCatalogSyncFailed && !loading && (
-          <p role="status" className="mb-2 text-xs text-amber-800">
-            Не всі дані вдалося оновити. Показуємо останні отримані значення; перевірка повториться автоматично.
-          </p>
-        )}
+        {/* Keep the live region in place across background failures and retries. */}
+        <p role="status" className="-mt-2 mb-1 min-h-4 text-xs leading-4 text-amber-900">
+          {liveCatalogSyncFailed && !loading && "Не все оновлено. Спробуємо ще раз."}
+        </p>
         {!loading && correctedQuery && (
           <p role="status" className="mb-3 rounded-xl bg-sky-50 px-4 py-2 text-sm text-sky-900">
             За запитом «{rawSearchQuery}» збігів немає. Показуємо результати для «{correctedQuery}».

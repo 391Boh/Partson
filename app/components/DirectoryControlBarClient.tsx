@@ -161,7 +161,6 @@ export default function DirectoryControlBarClient({
                   role="listitem"
                   href={href}
                   transitionTypes={NAV_TRANSITION}
-                  prefetchOnViewport
                   className="dir-bar__section"
                   aria-current={id === section ? (onHub ? "page" : "true") : undefined}
                 >

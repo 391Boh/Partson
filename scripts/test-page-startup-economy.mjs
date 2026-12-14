@@ -40,7 +40,9 @@ try {
     const speculativePaths = requests.filter(url => url.searchParams.has('_rsc')).map(url => url.pathname);
     assert.equal(response.status(), 200, path);
     assert(cssHeaders.some(value => value?.includes('immutable')), `${path}: critical styles reuse the browser cache`);
-    assert(speculativePaths.every(value => ['/groups', '/manufacturers', '/auto'].includes(value)), `${path}: bulk cards must not fetch their destination data before intent`);
+    assert.deepEqual(speculativePaths, [], `${path}: cards and directory navigation must wait for intent`);
+    assert.equal(await page.locator('link[data-precedence="site"]').count(), 0,
+      'The initial document must not hoist a second render-blocking copy of site CSS');
     if (target === 'product') {
       assert(!requests.some(url => url.pathname.startsWith('/styles/critical-home.')), 'Product breadcrumbs must not download homepage CSS before navigation intent');
       assert(!requests.some(url => url.pathname.includes('manufacturers-warehouse')), 'The producer link must not download directory artwork before intent');

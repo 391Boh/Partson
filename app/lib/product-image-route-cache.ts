@@ -412,8 +412,12 @@ export const routeImageInFlight = new Map<
   Promise<RouteImageValue | null>
 >();
 
+// Lookups check expiration themselves. Amortize cleanup across a page of photos.
+let nextMissSweep = 0;
 export const pruneRouteMissCache = () => {
   const now = Date.now();
+  if (now < nextMissSweep) return;
+  nextMissSweep = now + 30_000;
   for (const [key, expiresAt] of routeMissCache.entries()) {
     if (expiresAt <= now) {
       routeMissCache.delete(key);

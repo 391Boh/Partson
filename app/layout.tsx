@@ -3,8 +3,6 @@ import { telegramWebAppBootstrap } from "app/lib/telegram-webapp-bootstrap";
 import { TELEGRAM_BOT_URL } from "app/lib/telegram-deeplink";
 import { FACEBOOK_PAGE_URL } from "app/lib/social-links";
 import { partnerPriceHintBootstrap } from "app/lib/partner-price-hint";
-import { readFileSync, statSync } from "node:fs";
-import path from "node:path";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Script from "next/script";
@@ -19,7 +17,7 @@ import { getSiteUrl } from "./lib/site-url";
 import { safeJsonLd } from "./lib/safe-json-ld";
 import { AI_DISCOVERY_LINKS } from "./lib/ai-discovery";
 import { FONT_FACE_CSS } from "./lib/font-faces";
-import { CRITICAL_CSS_PRECEDENCE, resolveDeferredStylesheetHref, resolveHomeStylesheetHref } from "./lib/critical-css";
+import { CRITICAL_CSS_PRECEDENCE, resolveDeferredStylesheetHref, resolveHomeStylesheetHref, resolveSiteStylesheetHref } from "./lib/critical-css";
 
 // The global stylesheet is intentionally NOT `import`-ed here. A plain
 // `import "./globals.css"` gets turned by Next.js/React 19 into an
@@ -30,29 +28,11 @@ import { CRITICAL_CSS_PRECEDENCE, resolveDeferredStylesheetHref, resolveHomeStyl
 // a plain static file with an immutable production URL. Keep it synchronous
 // so layout and typography are stable on the first paint.
 const resolveGlobalStylesheetHref = (): string => {
-  if (process.env.NODE_ENV === "production") {
-    try {
-      const manifestPath = path.join(process.cwd(), "public", "styles", "manifest.json");
-      const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { href?: string };
-      if (manifest.href) return manifest.href;
-    } catch (error) {
-      console.error(
-        "[layout] public/styles/manifest.json missing or invalid — did `npm run build:css` run before `next build`?",
-        error
-      );
-    }
-    return "/styles/site.css";
-  }
-
-  // Dev: cache-bust on every request using the watcher's last rebuild time,
-  // so a Tailwind rebuild is never masked by a stale browser cache.
-  try {
-    const devCssPath = path.join(process.cwd(), "public", "styles", "dev-site.css");
-    const mtimeMs = statSync(devCssPath).mtimeMs;
-    return `/styles/dev-site.css?t=${Math.floor(mtimeMs)}`;
-  } catch {
-    return "/styles/dev-site.css";
-  }
+  const href = resolveSiteStylesheetHref();
+  if (href) return href;
+  if (process.env.NODE_ENV !== "production") return "/styles/dev-site.css";
+  console.error("[layout] Missing or invalid stylesheet manifest. Run npm run build:css before building Next.js.");
+  return "/styles/site.css";
 };
 
 // Inline, so it runs while <head> is parsed. window.__partsonCssReady lets

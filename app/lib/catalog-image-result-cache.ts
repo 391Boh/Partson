@@ -16,8 +16,13 @@ const buildReadyResultCacheKey = (key: string) => `ready:${key}`;
 const buildMissingResultCacheKey = (key: string, deep: boolean) =>
   `${deep ? "deep" : "fast"}:missing:${key}`;
 
-const pruneCatalogImageResultCache = () => {
-  const now = Date.now();
+// Each batch can contain dozens of photos. Check the requested key's TTL
+// on every read, but sweep unrelated entries only once per interval.
+const MAX_RESULTS = 8192;
+let nextSweep = 0;
+const pruneCatalogImageResultCache = (now: number) => {
+  if (now < nextSweep) return;
+  nextSweep = now + 30_000;
   for (const [key, entry] of catalogImageResultCache.entries()) {
     if (!entry || entry.expiresAt <= now) {
       catalogImageResultCache.delete(key);
@@ -42,17 +47,18 @@ export const clearCatalogImageResultCacheForProduct = (code: string, article?: s
 };
 
 export const getCachedCatalogImageResult = (key: string, deep: boolean) => {
-  pruneCatalogImageResultCache();
+  const now = Date.now();
+  pruneCatalogImageResultCache(now);
 
   const readyEntry = catalogImageResultCache.get(buildReadyResultCacheKey(key));
-  if (readyEntry && readyEntry.expiresAt > Date.now()) {
+  if (readyEntry && readyEntry.expiresAt > now) {
     return { ...readyEntry.result };
   }
 
   const missingEntry = catalogImageResultCache.get(
     buildMissingResultCacheKey(key, deep)
   );
-  if (missingEntry && missingEntry.expiresAt > Date.now()) {
+  if (missingEntry && missingEntry.expiresAt > now) {
     return { ...missingEntry.result };
   }
 
@@ -78,6 +84,11 @@ export const writeCatalogImageResultCache = (
     catalogImageResultCache.delete(buildReadyResultCacheKey(result.key));
   }
 
+  catalogImageResultCache.delete(cacheKey);
+  if (catalogImageResultCache.size >= MAX_RESULTS) {
+    const oldest = catalogImageResultCache.keys().next().value;
+    if (oldest !== undefined) catalogImageResultCache.delete(oldest);
+  }
   catalogImageResultCache.set(cacheKey, {
     expiresAt: Date.now() + (isReady ? ttlMs.ready : ttlMs.missing),
     result: { ...result },

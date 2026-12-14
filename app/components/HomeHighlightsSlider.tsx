@@ -115,10 +115,12 @@ export default function HomeHighlightsSlider({ services, initialArticles = [], s
     syncVisibility();
     document.addEventListener("visibilitychange", syncVisibility);
     motion.addEventListener("change", syncVisibility);
-    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { threshold: .25 });
-    if (sectionRef.current) observer.observe(sectionRef.current);
+    const observer = typeof IntersectionObserver === "undefined" ? null
+      : new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { threshold: .25 });
+    if (observer && sectionRef.current) observer.observe(sectionRef.current);
+    if (!observer) setInView(true);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       document.removeEventListener("visibilitychange", syncVisibility);
       motion.removeEventListener("change", syncVisibility);
     };
@@ -175,7 +177,7 @@ export default function HomeHighlightsSlider({ services, initialArticles = [], s
   if (!selected) return null;
 
   return (
-    <section ref={sectionRef} data-server-resolved={serverResolved || undefined} className="home-highlights font-ui" aria-labelledby="home-highlights-title">
+    <section ref={sectionRef} data-home-visible={inView ? "" : undefined} data-server-resolved={serverResolved || undefined} className="home-highlights font-ui" aria-labelledby="home-highlights-title">
       {/* Slides carry h3 titles; this keeps the outline h1 → h2 → h3.
           Hidden inline: .sr-only is not in the homepage's critical CSS. */}
       <h2 id="home-highlights-title" style={VISUALLY_HIDDEN}>Статті та послуги PartsON</h2>

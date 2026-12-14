@@ -104,10 +104,15 @@ export default function DeferredSeoPhotosBackdrop() {
   );
 }
 
-/** The parent section already defers the catalogue code and warms its artwork.
- * Render decorations with that first commit instead of a second lazy waterfall. */
+/** The server sends the full picker even when its hydration is deferred.
+ * Mount its decorative masks and backgrounds only after the picker activates.
+ * This also keeps the first client render identical on Save-Data connections. */
 function DeferredCatalogBackdrop({ kind }: { kind: "auto" | "category" | "brands" }) {
-  if (conservesData()) return null;
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (!conservesData()) setShow(true);
+  }, []);
+  if (!show) return null;
   return <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
     {kind === "auto" ? <AutoBackdrop /> : kind === "category" ? <CategoryBackdrop /> : <BrandsBackdrop />}
   </div>;

@@ -9,7 +9,8 @@ const HOVER_SELECTOR = ".card-metal, .home-feature-card, .reveal-adv-cards > art
  * animation in globals.css, so this component never runs on scroll. */
 export default function HomeScrollMotion() {
   useEffect(() => {
-    const stages = document.querySelectorAll(".home-static > section, .home-static > .home-section-stage");
+    // The streamed slider owns its visibility after its Suspense boundary hydrates.
+    const stages = document.querySelectorAll(".home-static > section:not(.home-highlights), .home-static > .home-section-stage");
     if (typeof IntersectionObserver === "undefined") {
       stages.forEach((stage) => stage.setAttribute("data-home-visible", ""));
       return;

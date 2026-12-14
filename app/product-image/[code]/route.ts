@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile, stat } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { NextResponse } from "next/server";
@@ -150,11 +150,13 @@ const FULL_ROUTE_MISS_CACHE_TTL_MS = 0;
 const FULL_ROUTE_AUTHORITATIVE_MISS_CACHE_TTL_MS = 1000 * 60 * 3;
 const FULL_ROUTE_LOOKUP_BUDGET_MS = 3800;
 const DISK_CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7;
-const DISK_CACHE_DIR = path.join(process.cwd(), ".cache", "product-images");
+const DISK_CACHE_DIR = path.join(/* turbopackIgnore: true */ process.cwd(), ".cache", "product-images");
 let diskCacheDirReady: Promise<void> | null = null;
 const ensureDiskCacheDir = () => {
   if (!diskCacheDirReady) {
-    diskCacheDirReady = mkdir(DISK_CACHE_DIR, { recursive: true }).then(() => undefined);
+    diskCacheDirReady = mkdir(/* turbopackIgnore: true */ DISK_CACHE_DIR, { recursive: true })
+      .then(() => undefined)
+      .catch(error => { diskCacheDirReady = null; throw error; });
   }
   return diskCacheDirReady;
 };
@@ -190,18 +192,37 @@ const getFallbackImageHash = async () => {
   return fallbackImageHashPromise;
 };
 
-const pruneOptimizedImageCache = () => {
-  const now = Date.now();
-  for (const [key, entry] of optimizedImageCache.entries()) {
-    if (!entry || entry.expiresAt <= now) {
-      optimizedImageCache.delete(key);
-    }
+// These buffers also back the route cache. A four-hour TTL alone can keep
+// the entire catalog in memory on a busy server. Evict least-recently used
+// images on insertion, with no full-map sweep on thumbnail hits.
+const MAX_OPTIMIZED_BYTES = 32 * 1024 * 1024;
+const MAX_OPTIMIZED_ENTRIES = 512;
+let optimizedBytes = 0;
+
+const forgetOptimizedImage = (key: string) => {
+  const entry = optimizedImageCache.get(key);
+  if (!entry) return;
+  optimizedBytes -= entry.value.buffer.byteLength;
+  optimizedImageCache.delete(key);
+};
+
+const rememberOptimizedImage = (key: string, value: OptimizedImage) => {
+  const size = value.buffer.byteLength;
+  if (size > MAX_OPTIMIZED_BYTES) return value;
+  forgetOptimizedImage(key);
+  while (optimizedBytes + size > MAX_OPTIMIZED_BYTES || optimizedImageCache.size >= MAX_OPTIMIZED_ENTRIES) {
+    const oldest = optimizedImageCache.keys().next().value;
+    if (oldest === undefined) break;
+    forgetOptimizedImage(oldest);
   }
+  optimizedImageCache.set(key, { expiresAt: Date.now() + OPTIMIZED_IMAGE_CACHE_TTL_MS, value });
+  optimizedBytes += size;
+  return value;
 };
 
 const getDiskCachePath = (key: string, ext: string) => {
   const hash = createHash("sha1").update(key).digest("hex");
-  return path.join(DISK_CACHE_DIR, `${hash}.${ext}`);
+  return path.join(/* turbopackIgnore: true */ DISK_CACHE_DIR, `${hash}.${ext}`);
 };
 
 const readDiskCache = async (
@@ -209,18 +230,13 @@ const readDiskCache = async (
   format: "webp" | "avif"
 ): Promise<{ buffer: Buffer; contentType: string } | null> => {
   try {
-    await ensureDiskCacheDir();
     const filePath = getDiskCachePath(cacheKey, format);
-    const metaPath = `${filePath}.meta`;
-    const [fileStat, metaRaw] = await Promise.all([
-      stat(filePath).catch(() => null),
-      readFile(metaPath, "utf8").catch(() => null),
-    ]);
-    if (!fileStat || !metaRaw) return null;
+    const metaRaw = await readFile(/* turbopackIgnore: true */ `${filePath}.meta`, "utf8");
     const meta = JSON.parse(metaRaw) as { expiresAt: number; contentType: string };
-    if (meta.expiresAt < Date.now()) return null;
-    const buffer = await readFile(filePath);
-    return { buffer, contentType: meta.contentType };
+    if (!Number.isFinite(meta.expiresAt) || meta.expiresAt <= Date.now() ||
+        typeof meta.contentType !== "string" || !meta.contentType.startsWith("image/")) return null;
+    const buffer = await readFile(/* turbopackIgnore: true */ filePath);
+    return buffer.length ? { buffer, contentType: meta.contentType } : null;
   } catch {
     return null;
   }
@@ -286,31 +302,23 @@ const optimizeImageBuffer = async (
     acceptsAvif?: boolean;
   }
 ) => {
-  pruneOptimizedImageCache();
-
   const targetFormat = options.acceptsAvif ? "avif" : "webp";
   const cacheKey = `${IMAGE_OPTIMIZATION_VERSION}:${options.variant}:${targetFormat}:${options.hash}`;
   const cached = optimizedImageCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
+    optimizedImageCache.delete(cacheKey);
+    optimizedImageCache.set(cacheKey, cached);
     return cached.value;
   }
-
-  // Check persistent disk cache before re-processing
-  const diskCached = await readDiskCache(cacheKey, targetFormat);
-  if (diskCached) {
-    optimizedImageCache.set(cacheKey, {
-      expiresAt: Date.now() + OPTIMIZED_IMAGE_CACHE_TTL_MS,
-      value: diskCached,
-    });
-    return diskCached;
-  }
+  if (cached) forgetOptimizedImage(cacheKey);
 
   const inFlight = optimizedImageInFlight.get(cacheKey);
-  if (inFlight) {
-    return inFlight;
-  }
+  if (inFlight) return inFlight;
 
   const promise = (async () => {
+    // Share disk reads as well as resizing when requests arrive together.
+    const diskCached = await readDiskCache(cacheKey, targetFormat);
+    if (diskCached) return diskCached;
     const original = {
       buffer: imageBuffer,
       contentType: options.originalContentType,
@@ -320,18 +328,11 @@ const optimizeImageBuffer = async (
       options.originalContentType === "image/gif" ||
       options.originalContentType === "image/svg+xml"
     ) {
-      optimizedImageCache.set(cacheKey, {
-        expiresAt: Date.now() + OPTIMIZED_IMAGE_CACHE_TTL_MS,
-        value: original,
-      });
       return original;
     }
 
     if (options.variant === "catalog") {
       const optimized = await optimizeCatalogImage(imageBuffer, options.originalContentType);
-      optimizedImageCache.set(cacheKey, {
-        expiresAt: Date.now() + OPTIMIZED_IMAGE_CACHE_TTL_MS, value: optimized,
-      });
       void writeDiskCache(cacheKey, "webp", optimized);
       return optimized;
     }
@@ -368,20 +369,12 @@ const optimizeImageBuffer = async (
             }
           : original;
 
-      optimizedImageCache.set(cacheKey, {
-        expiresAt: Date.now() + OPTIMIZED_IMAGE_CACHE_TTL_MS,
-        value: optimized,
-      });
       void writeDiskCache(cacheKey, targetFormat, optimized);
       return optimized;
     } catch {
-      optimizedImageCache.set(cacheKey, {
-        expiresAt: Date.now() + OPTIMIZED_IMAGE_CACHE_TTL_MS,
-        value: original,
-      });
       return original;
     }
-  })().finally(() => {
+  })().then(value => rememberOptimizedImage(cacheKey, value)).finally(() => {
     optimizedImageInFlight.delete(cacheKey);
   });
 
@@ -609,8 +602,12 @@ const startCatalogBackgroundFetch = (code: string, article: string) => {
   return promise;
 };
 
+// Lookups check expiration themselves. Amortize cleanup across a page of photos.
+let nextMissSweep = 0;
 const pruneCatalogBackgroundMisses = () => {
   const now = Date.now();
+  if (now < nextMissSweep) return;
+  nextMissSweep = now + 30_000;
   for (const [key, entry] of catalogBackgroundMisses) {
     if (entry.until <= now) catalogBackgroundMisses.delete(key);
   }

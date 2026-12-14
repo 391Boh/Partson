@@ -7,16 +7,34 @@ const bundle = await build({
   stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
     import React from 'react';import{createRoot}from'react-dom/client';
     import Cta from './app/partnership/PartnershipCtaClient';
-    createRoot(document.getElementById('root')).render(<main className="partner-page"><div className="partner-hero-actions"><Cta/><a className="partner-how-link">Як це працює</a></div><p id="following">Наступний блок</p></main>);
+    import Delivery from './app/partnership/PartnershipDeliveryClient';
+    createRoot(document.getElementById('root')).render(location.search === "?delivery" ? <Delivery/> : <main className="partner-page"><div className="partner-hero-actions"><Cta/><a className="partner-how-link">Як це працює</a></div><p id="following">Наступний блок</p></main>);
   ` },
   bundle: true, write: false, platform: "browser", jsx: "automatic",
   define: { "process.env.NODE_ENV": '"production"' },
   plugins: [{ name: "controlled-auth", setup(builder) {
-    builder.onResolve({ filter: /^(next\/link|app\/lib\/firebase-auth-state)$/ }, args => ({ path: args.path, namespace: "mock" }));
-    builder.onLoad({ filter: /.*/, namespace: "mock" }, ({ path }) => ({ loader: "tsx", resolveDir: process.cwd(), contents: path === "next/link"
-      ? "import React from 'react';export default props=><a {...props}/>;"
-      : "import{useState}from'react';export function useFirebaseAuthState(){const[state,setState]=useState({ready:false,user:null});window.setAuth=setState;return state;}"
-    }));
+    const mocks = {
+      "next/link": "import React from 'react';export default props=><a {...props}/>;",
+      "next/image": "import React from 'react';export default props=><img {...props}/>;",
+      "app/lib/firebase-auth-state": "import{useState}from'react';export function useFirebaseAuthState(){const[state,setState]=useState({ready:false,user:null});window.setAuth=setState;return state;}",
+      "app/lib/user-profile-store": `
+        export function subscribeUserProfile(uid,next,error){
+          window.profileReads = (window.profileReads || 0) + 1;
+          window.publishProfile = next;
+          if (window.profileReads === 1) error(new Error('Offline'));
+          else next(null);
+          return () => { window.publishProfile = null; };
+        }`,
+      "app/lib/firebase-firestore": "export const db={};",
+      "firebase/firestore": `
+        export const doc = (_,collection,uid) => uid;
+        export async function setDoc(uid,data,options){
+          window.saved = {uid,data,options};
+          window.publishProfile(data);
+        }`,
+    };
+    builder.onResolve({ filter: /.*/ }, args => Object.hasOwn(mocks,args.path) ? { path: args.path, namespace: "mock" } : undefined);
+    builder.onLoad({ filter: /.*/, namespace: "mock" }, ({ path }) => ({ loader: "tsx", resolveDir: process.cwd(), contents: mocks[path] }));
   } }],
 });
 const server = http.createServer((request, response) => {
@@ -53,6 +71,46 @@ try {
     await page.close();
   }
   console.log("PASS partnership CTA: pending, guest, restored member and logout keep identical geometry at four widths; both auth actions work.");
+
+  const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  let warehouseCalls = 0;
+  await page.route("**/api/novaposhta", route => {
+    const { calledMethod } = route.request().postDataJSON();
+    if (calledMethod === "getWarehouses" && ++warehouseCalls === 1) return route.abort();
+    const data = calledMethod === "getCities"
+      ? [{ Description: "Львів", Ref: "city" }]
+      : [{ Description: "Відділення №1", Ref: "warehouse" }];
+    return route.fulfill({ json: { data } });
+  });
+  await page.goto(`http://127.0.0.1:${server.address().port}/?delivery`);
+  await page.waitForFunction(() => !!window.setAuth);
+  await page.evaluate(() => window.setAuth({ ready: true, user: null }));
+  await page.locator("#root:empty").waitFor({ state: "attached" });
+  assert.equal(await page.evaluate(() => window.profileReads), undefined);
+  await page.evaluate(() => window.setAuth({ ready: true, user: { uid: "first" } }));
+  const click = name => page.getByRole("button", { name, exact: true }).click();
+  await click("Спробувати ще раз");
+  await click("Налаштувати");
+  await page.getByRole("button", { name: /Нова Пошта/ }).click();
+  await page.getByPlaceholder("Введіть місто...").fill("Льв");
+  await click("Львів");
+  await click("Спробувати ще раз");
+  await page.getByPlaceholder("Номер або адреса відділення...").fill("1");
+  await click("Відділення №1");
+  await click("Зберегти");
+  await page.getByText("Збережено!").waitFor();
+  const saved = await page.evaluate(() => window.saved);
+  assert.equal(saved.uid, "first");
+  assert.equal(saved.data.deliveryWarehouse.Ref, "warehouse");
+  assert.equal(saved.options.merge, true);
+  await page.evaluate(() => window.setAuth({ ready: true, user: { uid: "second" } }));
+  await page.getByRole("button", { name: "Налаштувати" }).waitFor();
+  assert.equal(await page.getByText("Відділення №1").count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("PASS delivery: guest, account switch, profile and warehouse recovery, saved selection");
 } finally {
   await browser.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); stop();
 }

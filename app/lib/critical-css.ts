@@ -2,6 +2,7 @@ import "server-only";
 
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { cache } from "react";
 
 // Pages with their own critical CSS subset, built by
 // scripts/build-static-css.mjs (scripts/build-critical-css.mjs →
@@ -14,13 +15,22 @@ import path from "node:path";
 // the page then keeps the full render-blocking stylesheet like every other.
 export type CriticalCssTarget = "home" | "catalog" | "directory" | "auto" | "groups" | "manufacturers" | "arrivals" | "partnership" | "inform" | "product" | "blog";
 
+// The layout and its route use one manifest snapshot per server render.
+// A later request still picks up an updated release without a restart.
+const readManifest = cache(() => JSON.parse(
+  readFileSync(path.join(process.cwd(), "public", "styles", "manifest.json"), "utf8")
+) as {
+  href?: string;
+  home?: string;
+  deferred?: string;
+  critical?: Partial<Record<CriticalCssTarget, string>>;
+});
+
 export const resolveCriticalCssHref = (target: CriticalCssTarget): string | null => {
   const stylesDir = path.join(process.cwd(), "public", "styles");
   try {
     if (process.env.NODE_ENV === "production") {
-      const manifest = JSON.parse(readFileSync(path.join(stylesDir, "manifest.json"), "utf8")) as {
-        critical?: Partial<Record<CriticalCssTarget, string>>;
-      };
+      const manifest = readManifest();
       const file = manifest.critical?.[target];
       if (!file || !/^critical-[a-z]+\.[0-9a-f]{10}\.css$/.test(file)) return null;
       statSync(path.join(stylesDir, file));
@@ -42,9 +52,7 @@ export const resolveSiteStylesheetHref = (): string | null => {
   const stylesDir = path.join(process.cwd(), "public", "styles");
   try {
     if (process.env.NODE_ENV === "production") {
-      const manifest = JSON.parse(readFileSync(path.join(stylesDir, "manifest.json"), "utf8")) as {
-        href?: string;
-      };
+      const manifest = readManifest();
       return manifest.href && /^\/styles\/site\.[0-9a-f]{10}\.css$/.test(manifest.href)
         ? manifest.href
         : null;
@@ -63,7 +71,7 @@ export const resolveHomeStylesheetHref = (): string | null => {
   const stylesDir = path.join(process.cwd(), "public", "styles");
   try {
     if (process.env.NODE_ENV === "production") {
-      const manifest = JSON.parse(readFileSync(path.join(stylesDir, "manifest.json"), "utf8")) as { home?: string };
+      const manifest = readManifest();
       if (!manifest.home || !/^home\.[0-9a-f]{10}\.css$/.test(manifest.home)) return null;
       statSync(path.join(stylesDir, manifest.home));
       return `/styles/${manifest.home}`;
@@ -76,7 +84,7 @@ export const resolveDeferredStylesheetHref = (): string | null => {
   const stylesDir = path.join(process.cwd(), "public", "styles");
   try {
     if (process.env.NODE_ENV === "production") {
-      const manifest = JSON.parse(readFileSync(path.join(stylesDir, "manifest.json"), "utf8")) as { deferred?: string };
+      const manifest = readManifest();
       return manifest.deferred && /^deferred\.[0-9a-f]{10}\.css$/.test(manifest.deferred) ? `/styles/${manifest.deferred}` : null;
     }
     return `/styles/dev-deferred.css?t=${Math.floor(statSync(path.join(stylesDir, "dev-deferred.css")).mtimeMs)}`;
