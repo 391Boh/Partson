@@ -78,6 +78,7 @@ import {
   lowerFirstSeoWord,
   pickFittingSeoDescription,
 } from "app/lib/seo-metadata";
+import { catalogDescriptionEndings } from "app/lib/catalog-seo-advice";
 import { buildSeoSlug } from "app/lib/seo-slug";
 import { getSiteUrl } from "app/lib/site-url";
 import { safeJsonLd } from "app/lib/safe-json-ld";
@@ -330,13 +331,6 @@ const pushGroupSampleCandidate = (
   candidates.push(product);
 };
 
-const SEO_DESCRIPTION_TAILS = [
-  ". Ціни, наявність у Львові, підбір за артикулом і VIN, доставка по Україні.",
-  ". Ціни, наявність у Львові, підбір за VIN, доставка по Україні.",
-  ". Ціни й наявність у Львові, доставка по Україні.",
-  ". Ціни й наявність у Львові.",
-] as const;
-
 type ManufacturerSeoGroup = { label: string; productCount: number };
 
 const rankManufacturerSeoGroups = (groups: ManufacturerSeoGroup[]) =>
@@ -383,9 +377,11 @@ const buildManufacturerDescription = (
     productCount > 0
       ? formatCountedWord(productCount, "товар", "товари", "товарів")
       : "товари виробника";
-  const rankedGroups = rankManufacturerSeoGroups(groups);
+  const title = buildManufacturerTitle(label, groups).toLowerCase();
+  const allGroups = rankManufacturerSeoGroups(groups);
+  const rankedGroups = allGroups.filter(group => !title.includes(group.toLowerCase()));
   // groups may be a trimmed list; groupsCount is the brand's full total.
-  const totalGroups = Math.max(groupsCount, rankedGroups.length);
+  const totalGroups = Math.max(0, groupsCount - (allGroups.length - rankedGroups.length));
   const buildGroupsClause = (namedCount: number) => {
     const named = rankedGroups.slice(0, namedCount);
     if (!named.length) return "";
@@ -393,10 +389,11 @@ const buildManufacturerDescription = (
     return ` — ${named.join(", ")}${restCount > 0 ? ` та ще ${formatCountedWord(restCount, "група", "групи", "груп")}` : ""}`;
   };
 
+  const endings = catalogDescriptionEndings(allGroups[0] || "");
   return pickFittingSeoDescription(
     [3, 2, 1, 0].flatMap((namedCount) =>
-      SEO_DESCRIPTION_TAILS.map(
-        (tail) => `${normalizedLabel} у PartsON: ${productCountLabel}${buildGroupsClause(namedCount)}${tail}`
+      endings.map(
+        (tail) => `У каталозі ${normalizedLabel} — ${productCountLabel}${buildGroupsClause(namedCount)}${tail}`
       )
     )
   );

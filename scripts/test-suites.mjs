@@ -12,7 +12,7 @@ export const suites = {
     "site-url", "ai-discovery", "indexnow-input", "product-sitemap-canonical", "euro-rate-client", "marketing-attribution", "onec-client", "onec-stock-cache",
     "partner-grants", "partner-prices-route", "partner-status-cache", "profile-appearance-api",
     "order-cancel", "admin-order-analytics", "admin-chat-activity", "admin-catalog-price-loading", "catalog-euro-readiness",
-    "home-blog-cache", "home-highlights-stream", "home-blog-cover", "blog-seo", "product-google-pricing", "merchant-feed-refresh", "product-seo-images", "product-image-sitemap", "product-image-final-miss", "catalog-image-progress", "onec-request-economy", "product-seo-copy", "vitol-feed", "first-accepted",
+    "home-blog-cache", "home-highlights-stream", "home-blog-cover", "blog-seo", "product-google-pricing", "merchant-feed-refresh", "product-seo-images", "product-image-sitemap", "product-image-final-miss", "catalog-image-progress", "onec-request-economy", "product-seo-copy", "warm-pages", "vitol-feed", "first-accepted",
   ].map((name) => `scripts/test-${name}.mjs`),
   browser: ["home-auth-layout", "home-scroll-paint", "home-deferred-loading", "home-reveal-stability", "home-search-loading", "footer-loading", "store-embed-loading", "partnership-layout", "auth-window", "profile-appearance", "order-rewards", "customer-windows", "admin-window-drag", "admin-overview", "product-edit-modal", "order-tracking", "deferred-stylesheet", "catalog-rendering", "catalog-price-visibility", "catalog-layout-stability", "catalog-image-paint", "product-card-responsive", "product-card-back-tabs", "recommendation-layout", "directory-hero", "directory-collections", "navigation-progress"]
     .map((name) => `scripts/test-${name}.mjs`),

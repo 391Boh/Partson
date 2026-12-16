@@ -1,3 +1,4 @@
+import { catalogDescriptionEndings } from "app/lib/catalog-seo-advice";
 import DirectoryCollection from "app/components/DirectoryCollection";
 import CatalogSectionNav from "app/components/CatalogSectionNav";
 import HeroTitleText from "app/components/HeroTitleText";
@@ -257,13 +258,6 @@ const buildGroupSeoTitle = (label: string) =>
     " — каталог запчастин",
   ]);
 
-const SEO_DESCRIPTION_TAILS = [
-  ". Ціни, наявність у Львові, підбір за артикулом і VIN, доставка по Україні.",
-  ". Ціни, наявність у Львові, підбір за VIN, доставка по Україні.",
-  ". Ціни й наявність у Львові, доставка по Україні.",
-  ". Ціни й наявність у Львові.",
-] as const;
-
 type GroupDescriptionSubgroup = { label: string; productCount: number };
 
 // Names the biggest subgroups so the snippet carries the part names people
@@ -285,7 +279,8 @@ const buildGroupDescription = (
   const rankedSubgroups = subgroups
     .filter((subgroup) => subgroup.productCount > 0)
     .sort((a, b) => b.productCount - a.productCount)
-    .map((subgroup) => lowerFirstSeoWord(buildVisibleGroupName(subgroup.label)));
+    .map((subgroup) => lowerFirstSeoWord(buildVisibleGroupName(subgroup.label)))
+    .filter((name) => name.toLowerCase() !== visibleLabel.toLowerCase());
   const buildSubgroupClause = (namedCount: number) => {
     const named = rankedSubgroups.slice(0, namedCount);
     if (!named.length) return "";
@@ -298,7 +293,7 @@ const buildGroupDescription = (
   return appendSeoContactLast(
     pickFittingSeoDescription(
       [3, 2, 1, 0].flatMap((namedCount) =>
-        SEO_DESCRIPTION_TAILS.map(
+        catalogDescriptionEndings(visibleLabel).map(
           (tail) => `${visibleLabel} у PartsON: ${productLabel}${buildSubgroupClause(namedCount)}${tail}`
         )
       )

@@ -8,7 +8,11 @@ export { resolveProducerLogo };
 
 const LOGO_EXTENSION_PATTERN = /\.(png|jpe?g|webp|svg)$/i;
 
+// Reuse the public directory listing across requests in the same worker.
+// An unsuccessful read is retried on the next render.
+let logoListing: { map: Map<string, string>; expires: number } | undefined;
 const loadBrandLogoMap = cache(async () => {
+  if (logoListing && Date.now() < logoListing.expires) return logoListing.map;
   const map = new Map<string, string>();
 
   try {
@@ -29,6 +33,7 @@ const loadBrandLogoMap = cache(async () => {
     return map;
   }
 
+  logoListing = { map, expires: Date.now() + 60_000 };
   return map;
 });
 

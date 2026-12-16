@@ -90,10 +90,31 @@ export const normalizeSeoTitle = (value: string) => {
   while (/\s*[|–—-]\s*PartsON$/iu.test(title)) {
     title = title.replace(/\s*[|–—-]\s*PartsON$/iu, "").trim();
   }
-  return titleIncludesBrand(title) ? title : `${title} | PartsON`;
+  // Repeated hierarchy nodes sometimes arrive as "Фільтри — Фільтри".
+  // Compare entire segments to preserve model years and article numbers.
+  const seen = new Set<string>();
+  title = title.split(/(\s+[|—–]\s+)/u).reduce((result, part, index, parts) => {
+    if (index % 2 === 1) return result;
+    const key = part.toLowerCase();
+    if (seen.has(key)) return result;
+    seen.add(key);
+    return result ? result + parts[index - 1] + part : part;
+  }, "");
+  if (titleIncludesBrand(title) || title.length + TITLE_TEMPLATE_SUFFIX_LENGTH > SEO_TITLE_MAX_LENGTH) {
+    return title;
+  }
+  return `${title} | PartsON`;
 };
 
-const buildSocialTitle = normalizeSeoTitle;
+// Strip a copy of the heading only when another complete description follows.
+// Never remove a matching SKU, vehicle model or a word inside a sentence.
+const descriptionForTitle = (text: string, title: string) => {
+  const sentences = text.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+(?=[A-ZА-ЯІЇЄҐ])/u);
+  const unique = [...new Set(sentences)];
+  const heading = title.replace(/\s*\|\s*PartsON$/iu, "").trim().toLowerCase();
+  if (unique.length > 1 && unique[0].replace(/[.!?]$/u, "").toLowerCase() === heading) unique.shift();
+  return trimSeoDescription(unique.join(" "));
+};
 
 export const trimSeoDescription = (
   value: string,
@@ -204,19 +225,22 @@ export const buildPageMetadata = ({
   follow = true,
   icons,
 }: BuildPageMetadataOptions): Metadata => {
-  const normalizedDescription = trimSeoDescription(description);
+  const pageTitle = normalizeSeoTitle(title);
+  const socialTitle = openGraphTitle ? normalizeSeoTitle(openGraphTitle) : pageTitle;
+  const cardTitle = twitterTitle ? normalizeSeoTitle(twitterTitle) : socialTitle;
+  const normalizedDescription = descriptionForTitle(description, pageTitle);
   const normalizedOpenGraphDescription = openGraphDescription
-    ? trimSeoDescription(openGraphDescription)
+    ? descriptionForTitle(openGraphDescription, socialTitle)
     : normalizedDescription;
   const normalizedTwitterDescription = twitterDescription
-    ? trimSeoDescription(twitterDescription)
+    ? descriptionForTitle(twitterDescription, cardTitle)
     : normalizedOpenGraphDescription;
 
   return {
     // The root layout appends "| PartsON" through its title template. Pages
     // that already name the brand need an absolute title to avoid output such
     // as "PartsON ... | PartsON" in search results.
-    title: { absolute: normalizeSeoTitle(title) },
+    title: { absolute: pageTitle },
     description: normalizedDescription,
     category: "auto parts",
     authors: [{ name: "PartsON" }],
@@ -235,7 +259,7 @@ export const buildPageMetadata = ({
       locale: "uk_UA",
       url: canonicalPath,
       siteName: "PartsON",
-      title: buildSocialTitle(openGraphTitle ?? title),
+      title: socialTitle,
       description: normalizedOpenGraphDescription,
       ...(image
         ? {
@@ -261,7 +285,7 @@ export const buildPageMetadata = ({
     },
     twitter: {
       card: "summary_large_image",
-      title: buildSocialTitle(twitterTitle ?? openGraphTitle ?? title),
+      title: cardTitle,
       description: normalizedTwitterDescription,
       ...(image ? { images: [{ url: image.url, alt: image.alt ?? DEFAULT_IMAGE.alt }] } : {}),
     },

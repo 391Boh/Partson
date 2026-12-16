@@ -1839,8 +1839,13 @@ export async function generateMetadata({
   const siteUrl = getSiteUrl();
   const productImageAlt = buildProductImageAlt({ productName: seoVisibleProductName, producer: productProducer, article: productArticle });
   const presence = getProductFirestorePresence();
-  const metadataGallery = routeProduct && routeProduct.hasPhoto !== true && (!presence || presence.gallery.has(resolvedCode))
-    ? await loadProductPageGallery(resolvedCode) : [];
+  const [metadataGallery, seoPriceForMeta, fitmentSource] = await Promise.all([
+    routeProduct && routeProduct.hasPhoto !== true && (!presence || presence.gallery.has(resolvedCode))
+      ? loadProductPageGallery(resolvedCode) : [],
+    resolveProductSeoPrice(resolvedCode, toPositiveNumberOrNull(routeProduct?.priceEuro)),
+    routeProduct?.description || peekSnapshotProductDescription(routeProduct?.code || resolvedCode)
+      || getProductSnapshotFitment(routeProduct?.code || resolvedCode),
+  ]);
   const metadataImages = buildProductSeoImages({
     siteUrl,
     product: routeProduct
@@ -1855,8 +1860,6 @@ export async function generateMetadata({
     ? buildProductImageVariantPath(routeProduct.code || resolvedCode, "16x9", productImageAlt, routeProduct.article)
     : "";
   const canonicalUrl = `${siteUrl}${canonicalPath}`;
-  const inlinePriceEuroForMeta = toPositiveNumberOrNull(routeProduct?.priceEuro);
-  const seoPriceForMeta = await resolveProductSeoPrice(resolvedCode, inlinePriceEuroForMeta);
   const shouldIndexProduct = !isModalView && Boolean(routeProduct) && seoPriceForMeta.priceEuro != null && Boolean(metadataImages.primary);
 
   const seoTitle = buildProductSeoTitle({
@@ -1872,9 +1875,7 @@ export async function generateMetadata({
     category: productCategory || productGroup,
     group: productCategory ? productGroup : productSubGroup,
     subGroup: productCategory ? productSubGroup : "",
-    fitmentSource: routeProduct?.description
-      || peekSnapshotProductDescription(routeProduct?.code || resolvedCode)
-      || await getProductSnapshotFitment(routeProduct?.code || resolvedCode),
+    fitmentSource,
   });
 
   const keywords = buildProductSeoKeywords({
@@ -2043,30 +2044,9 @@ export default async function ProductPage({ params }: ProductPageProps) {
       : loadProductPageGallery(earlyResolvedCode)
     : null;
 
-  if (resolvedCode && product) {
-    // A live 1C lookup here (name/price/quantity refresh) routinely takes
-    // 1.9-3.7s — the documented per-call latency elsewhere in this file.
-    // This used to be `await`ed with a short (500ms) timeout on this exact
-    // path, on the theory that a short wait for something fresher was worth
-    // it. Measured live, that timeout consistently hit its full budget
-    // without the 1C call ever resolving in time — not "usually enough,
-    // sometimes not", but "never enough" — so it was pure dead time on
-    // every sitemap-hit request, not an occasional cost. The sitemap
-    // snapshot product is real, recently-indexed data (not a placeholder),
-    // and the purchase panel already re-verifies price live client-side
-    // (see ProductPurchasePanelClient's own /api/product-price fetch), so a
-    // slightly-stale SSR price here self-corrects within a second of
-    // hydration regardless — nothing here actually depends on this call
-    // finishing before the response goes out. Firing it without awaiting
-    // still warms 1C's own response cache for whoever loads this product
-    // next. Only when there's no sitemap fallback to show at all (the
-    // `else` path below) does the page have to wait for a real answer.
-    void (
-      directCodeProductPromise && resolvedCode === fallbackCodeFromRoute
-        ? directCodeProductPromise
-        : getCatalogProduct(resolvedCode)
-    ).catch(() => undefined);
-  } else if (resolvedCode) {
+  // The purchase panel rechecks live stock and price. A snapshot hit
+  // needs no second, speculative catalog request during rendering.
+  if (resolvedCode && !product) {
     const freshProduct = await resolveWithTimeout(
       () =>
         directCodeProductPromise && resolvedCode === fallbackCodeFromRoute

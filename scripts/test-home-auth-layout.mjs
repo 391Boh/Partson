@@ -76,14 +76,15 @@ try {
     assert.equal(await page.locator('.hero-benefit:visible').count(), 0, 'Initial introduction hides bonus actions');
     await toggle.focus();
     await toggle.press('Enter');
-    await page.waitForTimeout(400);
+    await page.locator('.hero-benefit-list').waitFor({ state: 'visible', timeout: 2000 });
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('.hero-benefit:visible').count(), 4, 'Keyboard activation reveals four actionable benefits');
     assert.equal(await page.locator('.hero-benefit-list').getAttribute('inert'), null);
     assert.deepEqual(await geometry(), initial, 'Opening bonuses does not shift the layout');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Revealed bonuses fit the viewport');
     await toggle.press('Enter');
-    await page.waitForTimeout(400);
+    await page.locator('.hero-benefit-list').waitFor({ state: 'hidden', timeout: 2000 });
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('.hero-benefit:visible').count(), 0, 'Second activation restores introduction');
     assert.deepEqual(await geometry(), initial, 'Closing bonuses restores the compact introduction');
     await page.evaluate(() => window.restoreGuest());

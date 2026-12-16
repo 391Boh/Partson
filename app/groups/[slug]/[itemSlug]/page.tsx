@@ -1,3 +1,4 @@
+import { catalogDescriptionEndings } from "app/lib/catalog-seo-advice";
 import DirectoryCollection from "app/components/DirectoryCollection";
 import CatalogSectionNav from "app/components/CatalogSectionNav";
 import DirectoryHeroBackdrop from "app/components/DirectoryHeroBackdrop";
@@ -636,13 +637,6 @@ const getGroupItemBySlugs = cache(
   }
 );
 
-const SEO_DESCRIPTION_TAILS = [
-  ". Ціни, наявність у Львові, підбір за артикулом і VIN, доставка по Україні.",
-  ". Ціни, наявність у Львові, підбір за VIN, доставка по Україні.",
-  ". Ціни й наявність у Львові, доставка по Україні.",
-  ". Ціни й наявність у Львові.",
-] as const;
-
 // Names the leading brands so the snippet answers "which makers?" and
 // matches brand-qualified queries ("масляний фільтр bosch").
 const buildGroupItemDescription = (item: GroupItemPageData) => {
@@ -673,7 +667,7 @@ const buildGroupItemDescription = (item: GroupItemPageData) => {
   const guide = getCatalogSelectionGuide(item.label, item.parentSubgroupLabel);
   const tails = guide
     ? [". Ціни й характеристики, самовивіз у Львові та доставка по Україні.", ". Ціни й наявність, доставка по Україні.", ". Ціни й наявність."]
-    : SEO_DESCRIPTION_TAILS;
+    : catalogDescriptionEndings(visibleLabel);
 
   return appendSeoContactLast(
     pickFittingSeoDescription(

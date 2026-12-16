@@ -77,3 +77,24 @@ for (const [input, expected] of Object.entries(titles)) {
 }
 
 console.log('Product SEO copy passed: Latin model marks, named cars first, article-led titles.');
+
+const { buildPageMetadata } = load('app/lib/seo-metadata.ts');
+const meta = buildPageMetadata({
+  title: 'Фільтри — Фільтри | PartsON | PartsON',
+  description: 'Фільтри. Звірте розміри. Звірте розміри.',
+  canonicalPath: '/groups/filtry',
+});
+assert.equal(meta.title.absolute, 'Фільтри | PartsON');
+assert.equal(meta.description, 'Звірте розміри.');
+assert.equal(meta.openGraph.description, meta.description);
+assert.equal(meta.twitter.title, meta.title.absolute);
+const hose = buildProductMetaDescription({
+  productName: 'IMP220173 Шланг гумовий системи охолодження AUDI 80 72-',
+  producer: 'PartsON', article: 'IMP220173', subGroup: 'Патрубок охолодження (Шланг)',
+});
+assert.doesNotMatch(hose, /для еми|PartsON.*PartsON/);
+assert.match(hose, /IMP220173/);
+const longCode = 'AB123456789012345678901234567';
+const complete = buildProductSeoTitle({ name: 'Фільтр оливи автомобільний для легкового автомобіля', producer: 'NO BRAND', article: longCode });
+assert.ok(complete.includes(longCode) && complete.length <= 65);
+assert.doesNotMatch(complete, /NO BRAND/);

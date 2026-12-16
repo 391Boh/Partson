@@ -1,3 +1,4 @@
+import { selectionTip } from "app/lib/catalog-seo-advice";
 import { fixCatalogSpelling, formatCatalogLabel } from "app/lib/catalog-label-format";
 import { splitProductFitmentLine, type ProductFitmentGroup } from "app/lib/product-fitment-format";
 import { buildVisibleProductName } from "app/lib/product-url";
@@ -19,7 +20,7 @@ const articleCarriesMaker = (article: string, maker: string) => {
   return brand.length >= 2 && code.length > brand.length && code.startsWith(brand);
 };
 const identityParts = (producer?: string, article?: string) => {
-  const maker = clean(producer);
+  const maker = clean(producer).replace(/^(?:no[ _-]*brand|partson)$/iu, "");
   const code = clean(article);
   return [maker && code && articleCarriesMaker(code, maker) ? "" : maker, code];
 };
@@ -45,7 +46,7 @@ export function buildProductSeoTitle({ name, producer, article }: { name: string
   const label = fixCatalogSpelling(clean(buildVisibleProductName(name))) || "Автозапчастина";
   const [maker, code] = identityParts(producer, article);
   const makerPart = maker && !contains(label, maker) ? short(maker, 18) : "";
-  const codePart = code && !contains(label, code) ? short(code, 24) : "";
+  const codePart = code && !contains(label, code) ? code : "";
   // Most product impressions come from article searches ("1987945328",
   // "f026402378"): the part, maker and article lead, so the searched code is
   // never cut and sits next to what the part is; the cars follow in readable
@@ -98,8 +99,9 @@ export function buildProductSeoTitle({ name, producer, article }: { name: string
   for (const suffix of suffixes) {
     if (label.length + suffix.length <= SEO_TITLE_MAX_LENGTH) return `${label}${suffix}`;
   }
-  const suffix = suffixes[suffixes.length - 1];
-  return `${short(label, Math.max(20, SEO_TITLE_MAX_LENGTH - suffix.length))}${suffix}`;
+  const suffix = withIdentity(code);
+  const clipped = short(label, Math.max(1, SEO_TITLE_MAX_LENGTH - suffix.length));
+  return code && contains(clipped, code) ? clipped : clipped + suffix;
 }
 
 // The part itself, as people name it: the leading Ukrainian words of the 1C
@@ -227,7 +229,8 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
       label.slice(0, offset).toLocaleLowerCase("uk-UA").includes(note.trim().toLocaleLowerCase("uk-UA")) ? "" : ` ${match.trim()}`
     )))
     .find(value => value && value.toLocaleLowerCase("uk-UA") !== name.toLocaleLowerCase("uk-UA")) || "Автозапчастини";
-  const kind = (name && productKind(name)) || category;
+  const namedPart = name && productKind(name);
+  const kind = namedPart || category;
   const identity = identityParts(options.producer, options.article)
     .filter(value => value && !contains(kind, value)).join(" ");
   // The maker and article always stay; a long name gives way.
@@ -239,7 +242,7 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
   // and how to buy. No price or stock: those change faster than Google
   // recrawls.
   const budget = DESCRIPTION_MAX_LENGTH - DESCRIPTION_ENDING.length - subject.length - " для .".length;
-  const fallbackVehicle = nameVehicle(name, kind);
+  const fallbackVehicle = namedPart ? nameVehicle(name, namedPart) : "";
   // 1C's fitment line is sometimes cut short and misses the very cars the
   // name lists ("…T5 TOURAN GOLF PASSAT" fitted to Audi and Seat only): the
   // named cars lead, the fitment list fills the rest.
@@ -262,6 +265,10 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
       ? `${subject}.`
       : `${subject} — ${lowerFirst(category)}.`;
   const description = `${lead}${DESCRIPTION_ENDING}`;
+  const tip = selectionTip(options.subGroup || "") || selectionTip(options.group || "");
+  if (tip && description.length + tip.length + 1 <= DESCRIPTION_MAX_LENGTH) {
+    return trimSeoDescription(`${lead} ${tip}${DESCRIPTION_ENDING}`);
+  }
   return trimSeoDescription(
     description.length + DESCRIPTION_VIN.length <= DESCRIPTION_MAX_LENGTH ? `${lead}${DESCRIPTION_VIN}${DESCRIPTION_ENDING}` : description
   );

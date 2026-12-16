@@ -7,11 +7,12 @@
 // each page and its sitemap image once, so crawlers and buyers get cache hits.
 //
 //   node scripts/warm-product-pages.mjs [--base=https://partson.shop]
-//     [--concurrency=3] [--limit=0] [--no-images]
-//     [--sections=product,groups,manufacturers,auto]
+//     [--concurrency=3] [--limit=0] [--no-images] [--all]
 //
-// `--sections` adds the directory sitemaps after the products (default:
-// products only); their cold renders also wait on 1C.
+// --sections=product,groups,manufacturers,auto selects individual sections.
+// --all also warms every other child sitemap (car models, groups,
+// manufacturers, blog, info pages). Car-model pages are the slowest cold
+// renders (5-14 s measured on production, 12/2026), so they matter most.
 //
 // Concurrency stays low on purpose: each miss queries 1C, which is slower and
 // less stable under parallel load than the site itself.
@@ -23,10 +24,14 @@ const args = Object.fromEntries(
   })
 );
 
-const base = (args.base || process.env.SITE_URL || "https://partson.shop").replace(/\/+$/, "");
-const concurrency = Math.max(1, Number(args.concurrency) || 3);
-const limit = Math.max(0, Number(args.limit) || 0);
+const base = new URL(args.base || process.env.SITE_URL || "https://partson.shop").origin;
+const concurrency = Number(args.concurrency ?? 3);
+const limit = Number(args.limit ?? 0);
+if (!Number.isSafeInteger(concurrency) || concurrency < 1 || !Number.isSafeInteger(limit) || limit < 0) {
+  throw new Error("Expected --concurrency >= 1 and --limit >= 0 (integers)");
+}
 const warmImages = args["no-images"] !== "true";
+const warmAllSitemaps = args.all === "true";
 const sections = new Set(String(args.sections || "product").split(",").map((value) => value.trim()));
 const SECTION_SITEMAPS = {
   product: /\/product\/sitemap\/\d+\.xml$/,
@@ -34,14 +39,21 @@ const SECTION_SITEMAPS = {
   manufacturers: /\/manufacturers-sitemap\.xml$/,
   auto: /\/auto-sitemap\.xml$/,
 };
+const isProductSitemap = (url) => /\/product\/sitemap\/\d+\.xml$/.test(url);
 const REQUEST_TIMEOUT_MS = 20000;
 const headers = { "user-agent": "PartsON-cache-warmer/1.0", accept: "text/html,*/*" };
 
 const decodeXml = (value) =>
   value.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
 
+// Staging serves canonical production URLs in XML. Always warm the chosen host.
+const targetUrl = (loc) => {
+  const url = new URL(decodeXml(loc.trim()), base);
+  return base + url.pathname + url.search;
+};
+
 const fetchText = async (url) => {
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  const response = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`${response.status} ${url}`);
   return response.text();
 };
@@ -51,22 +63,30 @@ const fetchText = async (url) => {
 const readProductEntries = async () => {
   const index = await fetchText(`${base}/sitemap.xml`);
   const sitemapUrls = [...index.matchAll(/<loc>([^<]+)<\/loc>/g)]
-    .map((match) => decodeXml(match[1]))
-    .filter((url) => [...sections].some((section) => SECTION_SITEMAPS[section]?.test(url)))
-    // Products first: they are most of Googlebot's visits.
-    .sort((a, b) => Number(!SECTION_SITEMAPS.product.test(a)) - Number(!SECTION_SITEMAPS.product.test(b)));
+    .map((match) => targetUrl(match[1]))
+    .filter((url) => warmAllSitemaps || [...sections].some(section => SECTION_SITEMAPS[section]?.test(url)))
+    // Product sitemaps last: the slow non-product pages get warmed first.
+    .sort((a, b) => (warmAllSitemaps ? 1 : -1) * (Number(isProductSitemap(a)) - Number(isProductSitemap(b))));
 
   const entries = [];
+  const seenPages = new Set();
   for (const sitemapUrl of sitemapUrls) {
     const xml = await fetchText(sitemapUrl);
     for (const block of xml.split("<url>").slice(1)) {
       const page = block.match(/<loc>([^<]+)<\/loc>/);
-      // Only product photos come from 1C; directory images are static.
-      const image = SECTION_SITEMAPS.product.test(sitemapUrl) && block.match(/<image:loc>([^<]+)<\/image:loc>/);
-      if (page) entries.push({ page: decodeXml(page[1]), image: image ? decodeXml(image[1]) : "" });
+      const image = block.match(/<image:loc>([^<]+)<\/image:loc>/);
+      if (!page) continue;
+      const pageUrl = targetUrl(page[1]);
+      if (seenPages.has(pageUrl)) continue;
+      seenPages.add(pageUrl);
+      // Only product images come from 1C on a miss; the rest are static files.
+      const imageUrl = image && isProductSitemap(sitemapUrl) ? targetUrl(image[1]) : "";
+      entries.push({ page: pageUrl, image: imageUrl });
+      if (limit && entries.length >= limit) return entries;
     }
   }
-  return limit > 0 ? entries.slice(0, limit) : entries;
+  if (!entries.length) throw new Error("No pages found in sitemap");
+  return entries;
 };
 
 const RETRY_DELAY_MS = 2500;
@@ -83,7 +103,7 @@ const warm = async (url) => {
 const warmOnce = async (url) => {
   const startedAt = performance.now();
   try {
-    const response = await fetch(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const response = await fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     const ttfb = performance.now() - startedAt;
     await response.arrayBuffer();
     return { status: response.status, cache: response.headers.get("x-nextjs-cache") || "-", ttfb };
@@ -100,7 +120,7 @@ const percentile = (values, p) => {
 
 const main = async () => {
   const entries = await readProductEntries();
-  console.log(`Warming ${entries.length} pages (${[...sections].join(", ")}) on ${base} (concurrency ${concurrency}${warmImages ? ", with images" : ""})`);
+  console.log(`Warming ${entries.length} ${warmAllSitemaps ? "sitemap" : [...sections].join(", ")} pages on ${base} (concurrency ${concurrency}${warmImages ? ", with images" : ""})`);
 
   const pageResults = [];
   const imageResults = [];
@@ -149,7 +169,7 @@ const main = async () => {
   }
 };
 
-main().catch((error) => {
+await main().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
