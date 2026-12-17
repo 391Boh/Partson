@@ -704,7 +704,6 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
                           aria-hidden
                           width={48}
                           height={48}
-                          sizes="48px"
                         />
                       ) : (
                         <FolderTree className="h-5 w-5" aria-hidden />
@@ -780,7 +779,6 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
                       aria-hidden
                       width={32}
                       height={32}
-                      sizes="32px"
                       className="h-5 w-auto max-w-[26px] object-contain"
                       style={{ imageRendering: "auto" }}
                       unoptimized={producer.logoPath.endsWith(".svg")}

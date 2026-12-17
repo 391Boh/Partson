@@ -152,15 +152,14 @@ const CarBrandButton = React.memo(function CarBrandButton({
         <Image
           src={brand.logo}
           alt={`Логотип марки автомобіля ${brand.name}`}
-          width={120}
-          height={78}
+          width={52}
+          height={52}
           quality={85}
           draggable={false}
           priority={priority}
           loading={priority ? "eager" : "lazy"}
           className="relative h-11 w-11 object-contain drop-shadow-[0_5px_9px_rgba(14,116,144,0.14)] transition-[filter,opacity,transform] duration-500 ease-out group-hover/category:scale-[1.1] group-hover/category:brightness-[1.06] group-hover/category:saturate-[1.12] group-hover/category:drop-shadow-[0_8px_14px_rgba(2,132,199,0.3)] sm:h-[52px] sm:w-[52px]"
           style={{ imageRendering: "auto" }}
-          sizes="(max-width: 640px) 44px, 52px"
           onError={handleBrandLogoLoadError}
           unoptimized={brand.logo.endsWith('.svg')}
         />
@@ -979,7 +978,6 @@ const AutoSection: React.FC<AutoProps> = ({
                       alt={selectedBrand ? `Логотип марки автомобіля ${selectedBrand.name}` : ""}
                       width={40}
                       height={40}
-                      sizes="28px"
                       quality={90}
                       unoptimized={modelBrandLogo.endsWith(".svg")}
                       className="h-6 w-6 object-contain"

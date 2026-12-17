@@ -376,7 +376,6 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
               alt=""
               width={34}
               height={34}
-              sizes="34px"
               className="mgc-icon"
             />
             <GroupPreviewImage category={categoryLabel} group={group.label} thumb />
@@ -452,7 +451,6 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
             aria-hidden
             width={28}
             height={28}
-            sizes="28px"
             className="h-7 w-7 object-contain"
           />
         </span>
@@ -496,7 +494,6 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
                     .join(" — ")}
                   width={64}
                   height={64}
-                  sizes="64px"
                   loading="lazy"
                   unoptimized
                   className="h-full w-full object-contain text-[0px] text-transparent"

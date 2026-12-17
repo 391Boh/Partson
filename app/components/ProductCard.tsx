@@ -860,13 +860,13 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
                                       {producerPath ? (
                                           <SmartLink href={producerPath} prefetchOnIntent onClick={(event) => event.stopPropagation()} className="flex min-w-0 justify-end no-underline" title={displayProducer}>
                                               {showProducerLogo ? (
-                                                  <Image src={producerLogoSrc || ""} alt={`Логотип виробника ${displayProducer}`} width={112} height={34} sizes="112px" quality={85} loading="lazy" unoptimized={Boolean(producerLogoSrc?.endsWith(".svg"))} onError={() => setProducerLogoFailed(true)} className="aspect-[112/34] h-7 w-auto max-w-[112px] object-contain object-right" />
+                                                  <Image src={producerLogoSrc || ""} alt={`Логотип виробника ${displayProducer}`} width={112} height={34} quality={85} loading="lazy" unoptimized={Boolean(producerLogoSrc?.endsWith(".svg"))} onError={() => setProducerLogoFailed(true)} className="aspect-[112/34] h-7 w-auto max-w-[112px] object-contain object-right" />
                                               ) : (
                                                   <span className="min-w-0 truncate font-extrabold text-blue-700 hover:text-blue-800">{displayProducer}</span>
                                               )}
                                           </SmartLink>
                                       ) : showProducerLogo ? (
-                                          <Image src={producerLogoSrc || ""} alt={`Логотип виробника ${displayProducer}`} width={112} height={34} sizes="112px" quality={85} loading="lazy" unoptimized={Boolean(producerLogoSrc?.endsWith(".svg"))} onError={() => setProducerLogoFailed(true)} className="aspect-[112/34] h-7 w-auto max-w-[112px] object-contain object-right" />
+                                          <Image src={producerLogoSrc || ""} alt={`Логотип виробника ${displayProducer}`} width={112} height={34} quality={85} loading="lazy" unoptimized={Boolean(producerLogoSrc?.endsWith(".svg"))} onError={() => setProducerLogoFailed(true)} className="aspect-[112/34] h-7 w-auto max-w-[112px] object-contain object-right" />
                                       ) : (
                                           <span className="min-w-0 truncate font-extrabold text-slate-800">{displayProducer}</span>
                                       )}

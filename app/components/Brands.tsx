@@ -237,8 +237,8 @@ function BrandTile({
           <Image
             src={brand.logo}
             alt={`Логотип виробника автозапчастин ${brand.name}`}
-            width={120}
-            height={78}
+            width={64}
+            height={64}
             quality={85}
             draggable={false}
             priority={priority}
@@ -261,7 +261,6 @@ function BrandTile({
             // uniform multiplies rather than per-pixel shape tracing.
             className="relative h-14 w-14 object-contain transition-[filter] duration-[380ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/tile:brightness-[1.08] group-hover/tile:saturate-[1.16] group-focus-visible/tile:brightness-[1.08] group-focus-visible/tile:saturate-[1.16] sm:h-16 sm:w-16"
             style={{ imageRendering: "auto" }}
-            sizes="(max-width: 640px) 44px, 52px"
             onError={handleBrandLogoLoadError}
           />
         ) : (

@@ -225,7 +225,6 @@ export default function DirectoryControlBarClient({
                         alt=""
                         width={item.logo ? 40 : 30}
                         height={30}
-                        sizes="40px"
                         unoptimized={item.image.endsWith(".svg")}
                       />
                       <span className="gdir-dock__label" aria-hidden="true">{item.label}</span>

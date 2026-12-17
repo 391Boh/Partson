@@ -25,8 +25,7 @@ function SeasonGrid({ cards, label }: { cards: SeasonCard[]; label: string }) {
         <li key={card.key} style={{ "--i": index } as CSSProperties}>
           <Link href={card.href} prefetch={false} className="home-winter-card" aria-label={card.label}>
             <span className="home-winter-visual" style={{ "--winter-outline": `url("${card.outline}")` } as CSSProperties}>
-              <Image src={card.src} alt="" width={240} height={240}
-                sizes="(max-width: 767px) 132px, (max-width: 1199px) 140px, 150px"
+              <Image src={card.src} alt="" width={150} height={150}
                 quality={75} loading="lazy" fetchPriority="low" draggable={false} />
             </span>
             <span className="home-winter-card-copy">

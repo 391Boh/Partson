@@ -1316,7 +1316,6 @@ const ProductFetcher: React.FC<Props> = ({
                                 alt=""
                                 width={76}
                                 height={76}
-                                sizes="(min-width: 640px) 76px, 64px"
                                 quality={80}
                                 priority={pageIndex === 0 && index < 3}
                                 className="relative h-16 w-16 object-contain drop-shadow-[0_7px_12px_rgba(3,105,161,0.10)] transition-[filter,opacity,transform] duration-500 ease-out group-hover/category:scale-[1.08] group-hover/category:brightness-[1.06] group-hover/category:saturate-[1.08] group-hover/category:drop-shadow-[0_12px_20px_rgba(14,165,233,0.20)] sm:h-[76px] sm:w-[76px]"
