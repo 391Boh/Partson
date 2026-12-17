@@ -454,7 +454,9 @@ export default function ProductImageWithFallback({
             sizes={variant === "catalog"
               ? "(max-width: 767px) 100vw, (max-width: 1279px) 46vw, 520px"
               : "(max-width: 639px) 280px, (max-width: 1023px) 460px, 520px"}
-            placeholder={showCachedPreview ? "empty" : "blur"}
+            // A background SVG can become a separate LCP candidate even
+            // after the preloaded photo paints. Keep blur for lazy photos.
+            placeholder={preferImmediateDecode || showCachedPreview ? "empty" : "blur"}
             blurDataURL={BLUR_DATA_URL}
             // /product-image/[code] used to be listed here too, which made
             // this `unoptimized` for essentially every real product photo —
@@ -471,7 +473,7 @@ export default function ProductImageWithFallback({
             unoptimized={unoptimizedProp || requestSrc.startsWith("data:image/")}
             // The page's primary (eager, high-priority) photo is never hidden
             // behind the hydration-driven fade: server HTML shows it as soon
-            // as it decodes (blur placeholder until then), so it doesn't
+            // as it decodes, so it doesn't
             // depend on JS for users or for crawlers judging what's visible.
             className={`h-full w-full object-contain ${
               preferImmediateDecode
