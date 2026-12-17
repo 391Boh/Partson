@@ -1,3 +1,4 @@
+import type { ProducerRow } from "app/lib/producer-rows";
 import type { Metadata } from "next";
 import { applyProducerPageAvailability, buildCatalogBreadcrumbJsonLd, buildCatalogCollectionJsonLd, normalizeValue, resolveCatalogSeoState, type CatalogSeoState } from "app/lib/catalog-page-seo";
 import Image from "next/image";
@@ -1090,12 +1091,8 @@ export default async function KatalogPage({ searchParams }: KatalogPageProps) {
   // Reuses the seoFacets already fetched above (no extra 1C round-trip) so
   // the producer picker in the filter sidebar renders with real logos/counts
   // on first paint — no static-seed-then-live-swap flicker, no client fetch.
-  const initialProducerBrands = (manufacturersDirectoryData?.clientProducers ?? []).map(
-    (producer) => ({
-      name: producer.label,
-      logo: producer.logoPath,
-      productCount: producer.productCount,
-    })
+  const initialProducerBrands = (manufacturersDirectoryData?.clientProducers ?? []).map<ProducerRow>(
+    ({ label, logoPath, productCount }) => [label, logoPath, productCount]
   );
   const producerLogoByLabel = new Map(
     (manufacturersDirectoryData?.clientProducers ?? []).map((producer) => [

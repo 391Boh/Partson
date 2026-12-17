@@ -1,5 +1,6 @@
 "use client";
 
+import type { HomeProducerRow } from "app/lib/producer-rows";
 import dynamic from "next/dynamic";
 import { lazy, Suspense, startTransition, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -353,13 +354,7 @@ type HomeDeferredStackProps = {
   /** Category tree ({name, children}) rendered on the server when present. */
   initialProductTree?: unknown[] | null;
   /** Maker tiles rendered on the server when present. */
-  initialSyncedBrands?: Array<{
-    name: string;
-    logo: string | null;
-    description: string;
-    productCount?: number;
-    groupsCount?: number;
-  }> | null;
+  initialSyncedBrands?: HomeProducerRow[] | null;
 };
 
 export default function HomeDeferredStack({ initialProductTree, initialSyncedBrands }: HomeDeferredStackProps = {}) {

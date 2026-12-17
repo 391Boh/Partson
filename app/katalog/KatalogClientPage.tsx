@@ -1,5 +1,6 @@
 ﻿'use client';
 
+import type { ProducerRow } from "app/lib/producer-rows";
 import { createPortal } from 'react-dom';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -147,17 +148,11 @@ const scheduleCatalogIdleTask = (task: () => void, timeout = 900) => {
 };
 
 
-interface InitialProducerBrand {
-  name: string;
-  logo: string | null;
-  productCount?: number;
-}
-
 interface KatalogProps {
   initialPagePayload?: InitialCatalogPagePayload | null;
   initialQuerySignature?: string | null;
   initialTotalCount?: number | null;
-  initialProducerBrands?: InitialProducerBrand[];
+  initialProducerBrands?: ProducerRow[];
   initialViewMode?: 'grid' | 'list';
 }
 
@@ -165,9 +160,13 @@ const Katalog: React.FC<KatalogProps> = ({
   initialPagePayload = null,
   initialQuerySignature = null,
   initialTotalCount = null,
-  initialProducerBrands = [],
+  initialProducerBrands: producerRows,
   initialViewMode = 'grid',
 }) => {
+  const initialProducerBrands = useMemo(
+    () => (producerRows ?? []).map(([name, logo, productCount]) => ({ name, logo, productCount })),
+    [producerRows]
+  );
   const [selectedCars, setSelectedCars] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [sortOrder, setSortOrder] = useState<CatalogSortOrder>('none');

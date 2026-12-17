@@ -1,3 +1,4 @@
+import type { ProducerRow } from "app/lib/producer-rows";
 import KatalogClientPage from "app/katalog/KatalogClientPage";
 
 type InitialCatalogPagePayload = {
@@ -22,17 +23,11 @@ type InitialCatalogPagePayload = {
   message?: string;
 };
 
-type InitialProducerBrand = {
-  name: string;
-  logo: string | null;
-  productCount?: number;
-};
-
 export default function KatalogPageShell(props: {
   initialPagePayload?: InitialCatalogPagePayload | null;
   initialQuerySignature?: string | null;
   initialTotalCount?: number | null;
-  initialProducerBrands?: InitialProducerBrand[];
+  initialProducerBrands?: ProducerRow[];
   initialViewMode?: "grid" | "list";
 }) {
   return <KatalogClientPage {...props} />;

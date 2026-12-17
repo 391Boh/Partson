@@ -1,5 +1,6 @@
 "use client";
 
+import type { HomeProducerRow } from "app/lib/producer-rows";
 import Image from "next/image";
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -383,7 +384,7 @@ function BrandInfoPanel({
 
 type BrandCarouselProps = {
   playEntranceAnimations?: boolean;
-  initialSyncedBrands?: BrandItem[];
+  initialSyncedBrands?: HomeProducerRow[];
   onReady?: () => void;
 };
 
@@ -403,8 +404,12 @@ export default function BrandCarousel({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [page, setPage] = useState(0);
   const [selectedBrand, setSelectedBrand] = useState<BrandItem | null>(null);
-  const [syncedBrands, setSyncedBrands] = useState<BrandItem[]>(
-    initialSyncedBrands && initialSyncedBrands.length > 0 ? initialSyncedBrands : INITIAL_BRANDS
+  const [syncedBrands, setSyncedBrands] = useState<BrandItem[]>(() =>
+    initialSyncedBrands?.length
+      ? initialSyncedBrands.map(([label, logoPath, productCount, groupsCount]) =>
+          normalizeSyncedBrand({ label, logoPath, productCount, groupsCount, description: null })
+        )
+      : INITIAL_BRANDS
   );
   const [isSyncReady, setIsSyncReady] = useState(
     Boolean(initialSyncedBrands && initialSyncedBrands.length > 0)
