@@ -35,7 +35,7 @@ type ProductCompactRecommendationCardProps = {
 // Partner verification can add a badge and an old price without shifting
 // neighboring cards or clipping large amounts on narrow product rails.
 const cardClass =
-  "product-compact-card group relative flex h-[248px] w-full min-w-0 shrink-0 snap-start flex-col overflow-hidden rounded-[14px] border border-[#dbe6ec] bg-white text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_22px_-18px_rgba(15,23,42,0.35)] transition-[box-shadow,border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-[#7cc4d6] hover:shadow-[0_2px_4px_rgba(7,85,105,0.06),0_16px_28px_-18px_rgba(7,85,105,0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2";
+  "product-compact-card group";
 
 const stockLabel = (quantity: number) =>
   quantity > 0 ? `${quantity} шт.` : "Під замовлення";

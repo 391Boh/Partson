@@ -478,13 +478,13 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
   const infoDropdownClass = `${dropdownBaseClass} grid grid-cols-2 gap-1 sm:w-[30rem] sm:gap-1.5 md:w-[32rem]`;
 
   const dropdownItemClass =
-    'group flex min-h-10 w-full items-center gap-2.5 rounded-[13px] px-3 py-2.5 text-left text-[13px] font-semibold tracking-[-0.01em] text-slate-100 transition-all duration-150 hover:-translate-y-px hover:bg-sky-500/[0.14] hover:text-white hover:shadow-[0_4px_12px_rgba(14,165,233,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70 active:scale-[0.98] active:translate-y-0 select-none sm:rounded-xl sm:px-3.5 sm:text-[13.5px]';
+    'header-menu-link font-semibold group min-h-10 gap-2.5 px-3 py-2.5 text-[13px] sm:px-3.5 sm:text-[13.5px]';
 
   const infoDropdownItemClass =
     `${dropdownItemClass} min-h-[2.85rem] gap-2 px-2.5 py-2 text-[12.5px] leading-tight sm:min-h-10 sm:px-3 sm:text-[13px]`;
 
   const dropdownIconClass =
-    'flex h-7 w-7 shrink-0 items-center justify-center rounded-[11px] border border-white/12 bg-white/[0.10] text-sky-200 transition-all duration-150 group-hover:border-sky-300/50 group-hover:bg-sky-400/[0.20] group-hover:text-white group-hover:shadow-[0_2px_8px_rgba(14,165,233,0.18)] sm:h-8 sm:w-8 sm:rounded-xl';
+    'header-menu-icon';
 
   const overlayBackdropClass = activeMenu
     ? 'fixed inset-x-0 bottom-0 top-[var(--header-height,4rem)] z-[40] bg-slate-950/15'
@@ -555,12 +555,11 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
             <Image
               src="/partson-logo-v3.webp"
               alt="Логотип інтернет-магазину автозапчастин PartsON"
-              width={184}
-              height={100}
+              width={92}
+              height={50}
               quality={90}
               priority
               fetchPriority="high"
-              sizes="(max-width: 639px) 65px, (max-width: 767px) 82px, 92px"
               className="pointer-events-none h-auto w-[65px] select-none object-contain drop-shadow-[0_3px_10px_rgba(2,132,199,0.28)] sm:w-[82px] md:w-[92px]"
               onError={handleLogoLoadError}
               onContextMenu={preventLogoAssetInteraction}

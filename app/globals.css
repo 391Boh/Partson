@@ -3,6 +3,62 @@
    artifacts must not inflate the render-blocking stylesheet. */
 @source "./";
 
+/* Shared markup across menus, directory results and recommendations.
+   Keep utility overrides on individual items in the higher utilities layer. */
+@layer components {
+  .header-menu-link {
+    @apply flex w-full items-center rounded-[13px] text-left tracking-[-0.01em]
+      text-slate-100 transition-all duration-150 hover:-translate-y-px hover:bg-sky-500/[0.14]
+      hover:text-white hover:shadow-[0_4px_12px_rgba(14,165,233,0.12)] focus-visible:outline-none
+      focus-visible:ring-2 focus-visible:ring-sky-300/70 active:scale-[0.98] active:translate-y-0
+      select-none sm:rounded-xl;
+  }
+  .header-menu-icon {
+    @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-[11px] border border-white/12
+      bg-white/[0.10] text-sky-200 transition-all duration-150 group-hover:border-sky-300/50
+      group-hover:bg-sky-400/[0.20] group-hover:text-white
+      group-hover:shadow-[0_2px_8px_rgba(14,165,233,0.18)] sm:h-8 sm:w-8 sm:rounded-xl;
+  }
+  .group-maker-link {
+    @apply inline-flex items-center gap-2 rounded-[14px] border border-slate-200/75
+      bg-[linear-gradient(145deg,#ffffff_0%,#f6fafc_62%,#f0f9f7_100%)] px-3 py-2
+      shadow-[0_3px_10px_rgba(15,23,42,0.045)] transition-[border-color,box-shadow,background-color]
+      duration-300 hover:border-teal-300/75
+      hover:bg-[linear-gradient(145deg,#ffffff_0%,#eaf8fb_56%,#e1f8f1_100%)]
+      hover:shadow-[0_9px_22px_rgba(13,148,136,0.11)];
+  }
+  .group-maker-icon {
+    @apply flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border
+      border-cyan-200/70 bg-[linear-gradient(145deg,#ffffff_0%,#e7f5fb_54%,#def7f0_100%)]
+      shadow-[0_6px_16px_rgba(14,165,233,0.08),inset_0_1px_0_white]
+      transition-[border-color,box-shadow] duration-300 group-hover/brand:border-teal-300
+      group-hover/brand:shadow-[0_9px_20px_rgba(13,148,136,0.12)];
+  }
+  .group-maker-name {
+    @apply text-[12px] text-slate-700 transition-colors duration-200
+      group-hover/brand:text-teal-700;
+  }
+  .directory-list-card {
+    @apply relative overflow-hidden rounded-[14px] border border-slate-200/90 bg-white/95
+      shadow-[0_10px_26px_rgba(15,23,42,0.045)] transition-[border-color,background-color,box-shadow]
+      duration-300 ease-out before:pointer-events-none before:absolute before:inset-y-0 before:left-0
+      before:w-[3px] before:bg-gradient-to-b before:from-sky-400 before:via-cyan-400
+      before:to-teal-400 before:opacity-0 before:transition-opacity before:duration-300
+      hover:border-teal-200 hover:bg-teal-50/40 hover:shadow-[0_18px_36px_rgba(13,148,136,0.10)]
+      hover:before:opacity-100 focus-within:border-teal-200 focus-within:before:opacity-100;
+  }
+  .product-compact-card {
+    @apply relative flex h-[248px] w-full min-w-0 shrink-0 snap-start flex-col overflow-hidden
+      rounded-[14px] border border-[#dbe6ec] bg-white text-left
+      shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_22px_-18px_rgba(15,23,42,0.35)]
+      transition-[box-shadow,border-color,transform] duration-200 hover:-translate-y-0.5
+      hover:border-[#7cc4d6]
+      hover:shadow-[0_2px_4px_rgba(7,85,105,0.06),0_16px_28px_-18px_rgba(7,85,105,0.45)]
+      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500
+      focus-visible:ring-offset-2;
+  }
+}
+
 /* This CTA bar's own soft aurora glow (reusing the drift keyframes already
    established for the catalog loader / footer, for one consistent "slow
    glow" motion language) plus a glass-edge border/shadow, replacing the

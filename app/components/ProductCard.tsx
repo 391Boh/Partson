@@ -602,17 +602,7 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
             >
                 {/* ---------- FRONT ---------- */}
                 <div
-                    className={`
-                        catalog-card-face catalog-card-face-front absolute inset-0 w-full h-full backface-hidden
-                        rounded-[1.35rem] border
-                        ${isAdmin ? "border-violet-200/80 hover:border-violet-300" : "border-slate-200 hover:border-sky-200/90"}
-                        shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_12px_rgba(15,23,42,0.07),0_12px_24px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,1)]
-                        hover:shadow-[0_2px_4px_rgba(14,165,233,0.05),0_8px_20px_rgba(14,165,233,0.10),0_20px_36px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,1)]
-                        bg-[linear-gradient(155deg,rgba(255,255,255,1)_0%,rgba(248,250,252,0.98)_50%,rgba(238,246,255,0.95)_100%)]
-                        p-2.5 flex flex-col text-[11px] sm:text-[12px] relative overflow-hidden
-                        transition-[box-shadow,border-color,opacity] duration-200
-                        ${frontVisibilityClass}
-                    `}
+                    className={`catalog-card-face catalog-card-face-front relative inset-0 flex h-full w-full flex-col overflow-hidden border backface-hidden text-[11px] sm:text-[12px] transition-[box-shadow,border-color,opacity] duration-200 ${frontVisibilityClass}`}
                     style={{
                         transform: "rotateY(0deg)",
                         ...safBackface,
@@ -623,12 +613,7 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
                 >
                     {/* Фото + назва */}
                     <div
-                        className={`
-                            catalog-card-hero group flex flex-row w-full ${quickEditName ? "h-auto min-h-20" : "h-20"} mb-2 p-1.5 rounded-xl
-                            bg-[linear-gradient(135deg,rgba(248,252,255,1),rgba(232,246,254,0.96),rgba(238,251,247,0.94))]
-                            transition-all duration-300 border border-sky-100/90 hover:border-cyan-200
-                            shadow-sm hover:shadow-md
-                        `}
+                        className={`catalog-card-hero group flex w-full flex-row border ${quickEditName ? "h-auto min-h-20" : "h-20"}`}
                     >
                         <div className="catalog-card-image relative mr-2 flex h-full w-[28%] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white group/imgarea">
                             {/* Pinned to the photo's own corner (not the card's), so it

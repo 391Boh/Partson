@@ -769,9 +769,9 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
               <Link
                 key={producer.slug}
                 href={buildManufacturerPath(producer.slug)}
-                className="group/brand inline-flex items-center gap-2 rounded-[14px] border border-slate-200/75 bg-[linear-gradient(145deg,#ffffff_0%,#f6fafc_62%,#f0f9f7_100%)] px-3 py-2 shadow-[0_3px_10px_rgba(15,23,42,0.045)] transition-[border-color,box-shadow,background-color] duration-300 hover:border-teal-300/75 hover:bg-[linear-gradient(145deg,#ffffff_0%,#eaf8fb_56%,#e1f8f1_100%)] hover:shadow-[0_9px_22px_rgba(13,148,136,0.11)]"
+                className="group/brand group-maker-link"
               >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-cyan-200/70 bg-[linear-gradient(145deg,#ffffff_0%,#e7f5fb_54%,#def7f0_100%)] shadow-[0_6px_16px_rgba(14,165,233,0.08),inset_0_1px_0_white] transition-[border-color,box-shadow] duration-300 group-hover/brand:border-teal-300 group-hover/brand:shadow-[0_9px_20px_rgba(13,148,136,0.12)]">
+                <span className="group-maker-icon">
                   {producer.logoPath ? (
                     <Image
                       src={producer.logoPath}
@@ -789,7 +789,7 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
                     </span>
                   )}
                 </span>
-                <span className="text-[12px] font-semibold text-slate-700 transition-colors duration-200 group-hover/brand:text-teal-700">
+                <span className="group-maker-name font-semibold">
                   {producer.label}
                 </span>
               </Link>
