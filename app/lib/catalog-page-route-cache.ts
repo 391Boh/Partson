@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { CatalogProduct } from "app/lib/catalog-server";
+import { BoundedMap } from "app/lib/bounded-map";
 
 export type CatalogPageApiPayload = {
   items: CatalogProduct[];
@@ -38,7 +39,8 @@ export type RouteSuccessCacheEntry = {
 // new image/article/producer/price kept showing on /katalog listings for up
 // to the fresh window (10 min) — or the stale window (4h) if a live refetch
 // failed — after clearAllOneCCache() had already cleared the 1C layer.
-export const routeSuccessCache = new Map<string, RouteSuccessCacheEntry>();
+// Filter + search + cursor combinations can grow for up to four hours.
+export const routeSuccessCache = new BoundedMap<string, RouteSuccessCacheEntry>(512);
 
 // Other derived catalog caches (e.g. the parameter-filter base in
 // catalog-params-server.ts) register here so the same admin-write clear

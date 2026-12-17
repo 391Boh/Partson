@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import { setTimeout as sleep } from "node:timers/promises";
+import { parseArgs } from "node:util";
+import { prioritizeByClicks } from "./warm-gsc-priority.mjs";
+
 // Every release starts with an empty ISR cache, so the first request for each
 // product page renders from scratch: 1-2.4 s to the first byte on production
 // against ~0.2 s for a cached one, and the hero photo (/product-image, fetched
@@ -7,7 +11,12 @@
 // each page and its sitemap image once, so crawlers and buyers get cache hits.
 //
 //   node scripts/warm-product-pages.mjs [--base=https://partson.shop]
-//     [--concurrency=3] [--limit=0] [--no-images] [--all]
+//     [--concurrency=1] [--delay-ms=1000] [--limit=0] [--no-images] [--all]
+//     [--offset=0] [--gsc=Pages.csv]
+//
+// --offset (alias --start) skips N unique pages after ranking and before
+// --limit. Use the same sitemap selection and GSC export when resuming.
+// --delay-ms pauses each worker between completed page/image pairs.
 //
 // --sections=product,groups,manufacturers,auto selects individual sections.
 // --all also warms every other child sitemap (car models, groups,
@@ -17,21 +26,39 @@
 // Concurrency stays low on purpose: each miss queries 1C, which is slower and
 // less stable under parallel load than the site itself.
 
-const args = Object.fromEntries(
-  process.argv.slice(2).map((arg) => {
-    const [key, value = "true"] = arg.replace(/^--/, "").split("=");
-    return [key, value];
-  })
-);
-
-const base = new URL(args.base || process.env.SITE_URL || "https://partson.shop").origin;
-const concurrency = Number(args.concurrency ?? 3);
-const limit = Number(args.limit ?? 0);
-if (!Number.isSafeInteger(concurrency) || concurrency < 1 || !Number.isSafeInteger(limit) || limit < 0) {
-  throw new Error("Expected --concurrency >= 1 and --limit >= 0 (integers)");
+const { values: args } = parseArgs({
+  options: {
+    base: { type: "string" },
+    concurrency: { type: "string" },
+    limit: { type: "string" },
+    "delay-ms": { type: "string" },
+    offset: { type: "string" },
+    start: { type: "string" },
+    gsc: { type: "string" },
+    sections: { type: "string" },
+    all: { type: "boolean" },
+    "no-images": { type: "boolean" },
+  },
+});
+function integerOption(key, fallback, min = 0, max = Number.MAX_SAFE_INTEGER) {
+  if (args[key] === undefined) return fallback;
+  const value = Number(args[key]);
+  if (!/^\d+$/.test(args[key]) || value < min || value > max) {
+    throw new Error(`Expected --${key} to be an integer between ${min} and ${max}`);
+  }
+  return value;
 }
-const warmImages = args["no-images"] !== "true";
-const warmAllSitemaps = args.all === "true";
+if (args.start !== undefined && args.offset !== undefined) {
+  throw new Error("Specify either --offset or --start, not both");
+}
+if (args.gsc !== undefined && !args.gsc.trim()) throw new Error("Expected --gsc=Pages.csv");
+const base = new URL(args.base || process.env.SITE_URL || "https://partson.shop").origin;
+const concurrency = integerOption("concurrency", 1, 1);
+const limit = integerOption("limit", 0);
+const delayMs = integerOption("delay-ms", 1000, 0, 2_147_483_647);
+const offset = integerOption(args.start !== undefined ? "start" : "offset", 0);
+const warmImages = !args["no-images"];
+const warmAllSitemaps = args.all ?? false;
 const sections = new Set(String(args.sections || "product").split(",").map((value) => value.trim()));
 const SECTION_SITEMAPS = {
   product: /\/product\/sitemap\/\d+\.xml$/,
@@ -82,11 +109,13 @@ const readProductEntries = async () => {
       // Only product images come from 1C on a miss; the rest are static files.
       const imageUrl = image && isProductSitemap(sitemapUrl) ? targetUrl(image[1]) : "";
       entries.push({ page: pageUrl, image: imageUrl });
-      if (limit && entries.length >= limit) return entries;
+      if (!args.gsc && limit && entries.length - offset >= limit) return entries.slice(offset);
     }
   }
   if (!entries.length) throw new Error("No pages found in sitemap");
-  return entries;
+  const ordered = args.gsc ? await prioritizeByClicks(entries, args.gsc) : entries;
+  if (offset > ordered.length) throw new Error(`Offset ${offset} exceeds ${ordered.length} pages`);
+  return ordered.slice(offset, limit ? offset + limit : undefined);
 };
 
 const RETRY_DELAY_MS = 2500;
@@ -96,7 +125,7 @@ const RETRY_DELAY_MS = 2500;
 const warm = async (url) => {
   const first = await warmOnce(url);
   if (first.status !== 0 && first.status < 500) return first;
-  await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+  await sleep(RETRY_DELAY_MS);
   return { ...(await warmOnce(url)), retried: true };
 };
 
@@ -105,7 +134,8 @@ const warmOnce = async (url) => {
   try {
     const response = await fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     const ttfb = performance.now() - startedAt;
-    await response.arrayBuffer();
+    // Drain the body for keep-alive without retaining a full page or photo.
+    if (response.body) for await (const chunk of response.body) void chunk;
     return { status: response.status, cache: response.headers.get("x-nextjs-cache") || "-", ttfb };
   } catch (error) {
     return { status: 0, cache: "ERR", ttfb: performance.now() - startedAt, error: String(error?.message || error) };
@@ -120,29 +150,41 @@ const percentile = (values, p) => {
 
 const main = async () => {
   const entries = await readProductEntries();
-  console.log(`Warming ${entries.length} ${warmAllSitemaps ? "sitemap" : [...sections].join(", ")} pages on ${base} (concurrency ${concurrency}${warmImages ? ", with images" : ""})`);
+  console.log(`Warming ${entries.length} ${warmAllSitemaps ? "sitemap" : [...sections].join(", ")} pages on ${base} (concurrency ${concurrency}, delay ${delayMs}ms, offset ${offset}${warmImages ? ", with images" : ""})`);
 
   const pageResults = [];
   const imageResults = [];
-  const failures = [];
+  let failures = 0;
+  const recordFailure = (index, message) => {
+    // Keep individual retries possible even if the process stops mid-run.
+    failures += 1;
+    console.warn(`  Failed ${message} · retry --offset=${offset + index} --limit=1`);
+  };
   let next = 0;
   let done = 0;
+  // A slower worker may still be processing an earlier page.
+  const active = new Set();
 
   const worker = async () => {
     while (next < entries.length) {
-      const entry = entries[next++];
+      const index = next++;
+      active.add(index);
+      const entry = entries[index];
       const page = await warm(entry.page);
       pageResults.push(page);
-      if (page.status !== 200) failures.push(`${page.status || page.error} ${entry.page}`);
+      if (page.status !== 200) recordFailure(index, `${page.status || page.error} ${entry.page}`);
       if (warmImages && entry.image) {
         const image = await warm(entry.image);
         imageResults.push(image);
-        if (image.status !== 200 && image.status !== 404) failures.push(`image ${image.status || image.error} ${entry.image}`);
+        if (image.status !== 200 && image.status !== 404) recordFailure(index, `image ${image.status || image.error} ${entry.image}`);
       }
+      active.delete(index);
       done += 1;
       if (done % 100 === 0 || done === entries.length) {
-        console.log(`  ${done}/${entries.length}`);
+        const resume = offset + Math.min(next, ...active);
+        console.log(`  ${done}/${entries.length} · resume --offset=${resume}`);
       }
+      if (delayMs && next < entries.length) await sleep(delayMs);
     }
   };
 
@@ -162,9 +204,8 @@ const main = async () => {
     const imageTimes = imageResults.map((result) => result.ttfb);
     console.log(`Images: ${imageResults.length} · TTFB p50 ${Math.round(percentile(imageTimes, 50))} ms, p90 ${Math.round(percentile(imageTimes, 90))} ms`);
   }
-  if (failures.length > 0) {
-    console.log(`Failures (${failures.length}):`);
-    for (const failure of failures.slice(0, 30)) console.log(`  ${failure}`);
+  if (failures > 0) {
+    console.log(`Failures (${failures})`);
     process.exitCode = 1;
   }
 };

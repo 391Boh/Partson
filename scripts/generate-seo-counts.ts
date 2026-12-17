@@ -46,7 +46,7 @@ async function main() {
 
   let entries: Awaited<ReturnType<typeof getAllProductSitemapEntries>>;
   try {
-    entries = await getAllProductSitemapEntries();
+    entries = await getAllProductSitemapEntries({ includeSearchOnly: true });
   } catch (error) {
     // 1C being fully unreachable used to fail this step, which - via the
     // `&&`-chained build script - killed `next build` too, blocking a
@@ -62,13 +62,7 @@ async function main() {
     }
     throw error;
   }
-  const pricedEntries = entries.filter(
-    (entry) =>
-      typeof entry.priceEuro === "number" &&
-      Number.isFinite(entry.priceEuro) &&
-      entry.priceEuro > 0 &&
-      entry.hasPhoto === true
-  );
+  const pricedEntries = entries;
   const publicEntries = entries.filter(
     (entry) =>
       typeof entry.priceEuro === "number" &&

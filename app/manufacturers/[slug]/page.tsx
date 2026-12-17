@@ -2,7 +2,7 @@ import DirectoryCollection from "app/components/DirectoryCollection";
 import CatalogSectionNav from "app/components/CatalogSectionNav";
 import HeroTitleText from "app/components/HeroTitleText";
 import DirectoryHeroBackdrop from "app/components/DirectoryHeroBackdrop";
-import { cache } from "react";
+import { cache, Suspense } from "react";
 import type { Metadata } from "next";
 import { unstable_cache } from "next/cache";
 import Image from "next/image";
@@ -133,6 +133,7 @@ type ManufacturerPageData = {
   description: string;
   logoPath: string | null;
   initials: string;
+  snapshotTotal?: number;
   productCount: number;
   groupsCount: number;
   categoriesCount: number;
@@ -355,15 +356,13 @@ const rankManufacturerSeoGroups = (groups: ManufacturerSeoGroup[]) =>
 const buildManufacturerTitle = (label: string, groups: ManufacturerSeoGroup[] = []) => {
   const name = normalizeValue(label);
   const [first, second] = rankManufacturerSeoGroups(groups);
-  // Brand searches read "caffaro каталог", "continental інтернет магазин":
-  // the word "каталог" leads, the biggest groups follow when they fit.
   const tails = [
-    ...(first && second ? [` — каталог: ${first}, ${second}`] : []),
-    ...(first ? [` — каталог запчастин: ${first}`, ` — каталог: ${first}`] : []),
-    " — каталог запчастин, ціни у Львові",
-    " — каталог запчастин",
+    ...(first && second ? [" — " + first + ", " + second] : []),
+    ...(first ? [" — " + first + " у Львові", " — " + first] : []),
+    " — запчастини, ціни у Львові",
+    " — запчастини",
   ];
-  return buildFirstFittingSeoTitle(name, tails);
+  return buildFirstFittingSeoTitle(name + " каталог", tails, 65);
 };
 
 const buildManufacturerDescription = (
@@ -372,7 +371,7 @@ const buildManufacturerDescription = (
   groups: ManufacturerSeoGroup[],
   groupsCount: number
 ) => {
-  const normalizedLabel = normalizeValue(label);
+  const normalizedLabel = /^kyb$/i.test(label.trim()) ? "KYB (Каяба)" : normalizeValue(label);
   const productCountLabel =
     productCount > 0
       ? formatCountedWord(productCount, "товар", "товари", "товарів")
@@ -807,14 +806,14 @@ const getManufacturerTopProducts = cache(getManufacturerTopProductsCached);
 // plain links so Google can reach all of them — the product block shows only
 // a few. No 1C request.
 const MANUFACTURER_ALL_PRODUCTS_LINK_LIMIT = 300;
-const getManufacturerProductLinks = async (producerLabel: string, skipCodes: Set<string>) => {
+const readProductSnapshot = cache(() => getAllProductSitemapSnapshotEntries().catch(() => [] as ProductSitemapEntry[]));
+const getManufacturerProductLinks = async (producerLabel: string) => {
   const producer = normalizeValue(producerLabel).toLocaleLowerCase("uk-UA");
   if (!producer) return [];
-  const entries = await getAllProductSitemapSnapshotEntries().catch(() => [] as ProductSitemapEntry[]);
+  const entries = await readProductSnapshot();
   return entries
     .filter(
       (entry) =>
-        !skipCodes.has(entry.code) &&
         normalizeValue(entry.producer).toLocaleLowerCase("uk-UA") === producer
     )
     .slice(0, MANUFACTURER_ALL_PRODUCTS_LINK_LIMIT);
@@ -834,7 +833,7 @@ const getManufacturerTopProductsFromSnapshot = cache(
     // fallback for a 1C lookup that already timed out.
     const entries = await (isProductionBuildPhase
       ? getAllProductSitemapEntries()
-      : getAllProductSitemapSnapshotEntries()
+      : readProductSnapshot()
     ).catch(() => [] as ProductSitemapEntry[]);
 
     for (const entry of entries) {
@@ -917,7 +916,8 @@ const fetchManufacturerGroupSampleCandidates = async (
 const buildManufacturerGroupProductSamples = async (
   producerLabel: string,
   groups: ManufacturerTopGroup[],
-  manufacturerProducts: CatalogProduct[]
+  manufacturerProducts: CatalogProduct[],
+  snapshotOnly: boolean
 ) => {
   if (groups.length === 0) {
     return new Map<string, ManufacturerGroupProductSample[]>();
@@ -937,7 +937,7 @@ const buildManufacturerGroupProductSamples = async (
     candidatesByGroup.set(groupKey, candidates);
   }
 
-  if (isProductionBuildPhase) {
+  if (snapshotOnly) {
     const snapshotProducts = await getManufacturerTopProductsFromSnapshot(
       producerLabel,
       MANUFACTURER_GROUP_SAMPLE_IMAGE_MAX_KEYS
@@ -1041,8 +1041,9 @@ const findBrandMeta = (label: string) => {
   );
 };
 
+const getSeoSnapshot = cache(readCatalogSeoFacetsSnapshot);
 const findFallbackProducerBySlug = cache(async (slug: string) => {
-  const snapshot = await readCatalogSeoFacetsSnapshot();
+  const snapshot = await getSeoSnapshot();
   const facets = snapshot || buildCatalogSeoFacetsFromSitemapEntries(
     await getAllProductSitemapEntries().catch(() => [])
   );
@@ -1063,16 +1064,12 @@ const getManufacturerBySlug = cache(
   async (slug: string): Promise<ManufacturerPageData | null> => {
     const fallbackBrand =
       brands.find((brand) => buildSeoSlug(brand.name) === slug) || null;
-    // The build already generated a complete local SEO snapshot. Avoid starting
-    // a live 1C lookup for every static manufacturer page: timed-out promises
-    // continue running in the background and previously exhausted build workers.
-    const producer = isProductionBuildPhase
-      ? await findFallbackProducerBySlug(slug)
-      : await resolveWithTimeout<SeoProducerFacet | null>(
-          () => findSeoProducerBySlug(slug),
-          null,
-          MANUFACTURER_SEO_LOOKUP_TIMEOUT_MS
-        ).catch(() => null) || await findFallbackProducerBySlug(slug);
+    const snapshot = await getSeoSnapshot();
+    const localProducer = await findFallbackProducerBySlug(slug);
+    const producer = localProducer || (isProductionBuildPhase ? null :
+      await resolveWithTimeout<SeoProducerFacet | null>(
+        () => findSeoProducerBySlug(slug), null, MANUFACTURER_SEO_LOOKUP_TIMEOUT_MS
+      ));
     if (!producer && !fallbackBrand) return null;
 
     const label = producer?.label || fallbackBrand?.name || "";
@@ -1092,7 +1089,10 @@ const getManufacturerBySlug = cache(
       fallbackBrand?.description ||
       `Сторінка бренду ${label} з переходом у каталог PartsON, добіркою популярних груп і швидким доступом до товарів виробника.`;
 
-    const topGroups = (producer?.topGroups ?? [])
+    const facetGroups = producer?.topGroups?.length
+      ? producer.topGroups
+      : (producer?.topCategories ?? []).flatMap(category => category.groups);
+    const topGroups = facetGroups
       .map((group) => ({
         label: group.label,
         filterValue: group.filterValue,
@@ -1148,7 +1148,7 @@ const getManufacturerBySlug = cache(
         .filter((g) => normalizeValue(g.label).length > 0),
     })).filter((cat) => normalizeValue(cat.label).length > 0 && cat.groups.length > 0);
     const shouldUseFallbackCounts =
-      !isProductionBuildPhase &&
+      !isProductionBuildPhase && !localProducer &&
       !(
         productCount > 0 &&
         groupsCount > 0 &&
@@ -1201,10 +1201,9 @@ const getManufacturerBySlug = cache(
       return false;
     });
 
-    const validatedTopGroups = await filterManufacturerGroupsWithCatalogResults(
-      label,
-      safeTopGroups
-    );
+    const validatedTopGroups = localProducer
+      ? safeTopGroups
+      : await filterManufacturerGroupsWithCatalogResults(label, safeTopGroups);
 
     // Filter topCategories.groups to only keep groups that passed catalog validation.
     const validatedGroupSlugs = new Set(validatedTopGroups.map((g) => g.slug));
@@ -1221,6 +1220,7 @@ const getManufacturerBySlug = cache(
       description,
       logoPath,
       initials: getProducerInitials(label),
+      snapshotTotal: localProducer ? Math.max(productCount, snapshot?.producerTotalCounts?.[canonicalSlug] ?? 0) : undefined,
       productCount: Math.max(productCount, fallbackCounts?.productCount || 0),
       groupsCount: validatedTopGroups.length,
       categoriesCount: validatedTopGroups.reduce(
@@ -1237,6 +1237,7 @@ const getManufacturerBySlug = cache(
 // SEO snapshot (the index/noindex rule relies on that). Visitors are told the
 // same unfiltered total as the manufacturers list and the catalog they land in.
 const getManufacturerVisibleTotal = async (producer: ManufacturerPageData) => {
+  if (producer.snapshotTotal != null) return producer.snapshotTotal;
   const directoryEntry = await resolveWithTimeout(
     () =>
       getFullManufacturersDirectoryData().then(
@@ -1336,48 +1337,18 @@ export async function generateMetadata({
   });
 }
 
-export default async function ManufacturerDetailPage({
-  params,
-}: ManufacturerPageProps) {
-  const { slug } = await params;
-  const producer = await getManufacturerBySlug(slug);
-
-  if (!producer) {
-    const redirectPath = await resolveMissingManufacturerRedirect(slug);
-    if (redirectPath) permanentRedirect(redirectPath);
-    notFound();
-  }
-  if (slug !== producer.slug) {
-    permanentRedirect(buildManufacturerPath(producer.slug));
-  }
-
-  const liveTopProducts = isProductionBuildPhase
-    ? []
-    : await resolveWithTimeout(
-        () => getManufacturerTopProducts(producer.label),
-        [] as CatalogProduct[],
-        MANUFACTURER_TOP_PRODUCTS_TIMEOUT_MS
-      );
-  // A slow 1C used to leave brand pages without a single product (ISR then
-  // kept that empty render); the build-time snapshot fills them instead.
-  const topProducts = liveTopProducts.length > 0
-    ? liveTopProducts
-    : await getManufacturerTopProductsFromSnapshot(producer.label);
-  const manufacturerProducts = topProducts.filter((p) => Boolean(p.code) && Boolean(p.name));
-  // No productCount guard: during `next build` and on 1C timeouts the count
-  // can be missing too, so it can't tell a slow render from an empty brand.
-  // A snapshot-filled render still retries 1C soon for live prices.
-  if (manufacturerProducts.length === 0 || (!isProductionBuildPhase && liveTopProducts.length === 0)) {
-    await shortenRevalidateForIncompleteRender();
-  }
-  const visibleProducts = manufacturerProducts.slice(0, MANUFACTURER_VISIBLE_PRODUCTS_LIMIT);
-  const manufacturerProductLinks = await getManufacturerProductLinks(
-    producer.label,
-    new Set(visibleProducts.map((product) => product.code))
+// Resolve inventory and prices inside their own Suspense boundary.
+async function ManufacturerInventory({ label, slug, initial }: {
+  label: string;
+  slug: string;
+  initial: CatalogProduct[];
+}) {
+  const live = isProductionBuildPhase ? [] : await resolveWithTimeout(
+    () => getManufacturerTopProducts(label), [] as CatalogProduct[], MANUFACTURER_TOP_PRODUCTS_TIMEOUT_MS
   );
-  // These two only depend on topProducts/visibleProducts above, not on each
-  // other — group sampling and image resolution used to run back-to-back,
-  // each paying its own full timeout on the tail case.
+  if (!live.length && !isProductionBuildPhase) await shortenRevalidateForIncompleteRender();
+  const visibleProducts = (live.length ? live : initial).slice(0, MANUFACTURER_VISIBLE_PRODUCTS_LIMIT);
+  if (!visibleProducts.length) return null;
   // Same confirmed rate as the product page, so a brand card never shows a
   // price that differs from the product it links to.
   const euroRatePromise = visibleProducts.some(
@@ -1387,13 +1358,8 @@ export default async function ManufacturerDetailPage({
         .then((rate) => rate ?? resolveWithTimeout(() => fetchEuroRate(), null, 500))
         .catch(() => null)
     : Promise.resolve(null);
-  const [productSamplesByGroup, visibleProductImages, euroRate] = await Promise.all([
-    buildManufacturerGroupProductSamples(
-      producer.label,
-      producer.topGroups,
-      manufacturerProducts
-    ),
-    isProductionBuildPhase
+  const [visibleProductImages, euroRate] = await Promise.all([
+    isProductionBuildPhase || !live.length
       ? Promise.resolve(
           new Map(
             visibleProducts
@@ -1421,6 +1387,77 @@ export default async function ManufacturerDetailPage({
       return imageKey && imageSrc ? [[imageKey, imageSrc]] : [];
     })
   );
+
+  const siteUrl = getSiteUrl();
+  const canonicalPageUrl = siteUrl + buildManufacturerPath(slug);
+  // Product + Offer markup belongs on each product's own page (Google limits
+  // product rich results and merchant listings to single-product pages); the
+  // brand page lists its products by URL only, and only public products whose
+  // pages are indexable.
+  const schemaProducts = visibleProducts.filter(isPublicCatalogProduct);
+  const productItemListJsonLd = schemaProducts.length > 0
+    ? {
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        "@id": `${canonicalPageUrl}#product-list`,
+        name: `Товари бренду ${label}`,
+        numberOfItems: schemaProducts.length,
+        itemListElement: schemaProducts.map((product, index) => ({
+          "@type": "ListItem",
+          position: index + 1,
+          url: `${siteUrl}${buildProductPath({
+            code: product.code,
+            article: product.article,
+            name: product.name,
+            producer: product.producer,
+            group: product.group,
+            subGroup: product.subGroup,
+            category: product.category,
+          })}`,
+          name: buildVisibleProductName(product.name),
+        })),
+      }
+    : null;
+
+  return (
+    <>
+      <ManufacturerCatalogProducts
+        products={visibleProducts.map(withoutCostPrice)}
+        images={visibleProductImagePayload}
+        euroRate={euroRate ?? undefined}
+      />
+      {productItemListJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: safeJsonLd(productItemListJsonLd) }}
+        />
+      )}
+    </>
+  );
+}
+
+export default async function ManufacturerDetailPage({
+  params,
+}: ManufacturerPageProps) {
+  const { slug } = await params;
+  const producer = await getManufacturerBySlug(slug);
+
+  if (!producer) {
+    const redirectPath = await resolveMissingManufacturerRedirect(slug);
+    if (redirectPath) permanentRedirect(redirectPath);
+    notFound();
+  }
+  if (slug !== producer.slug) {
+    permanentRedirect(buildManufacturerPath(producer.slug));
+  }
+
+  const snapshotOnly = isProductionBuildPhase || producer.snapshotTotal != null;
+  const manufacturerProducts = await getManufacturerTopProductsFromSnapshot(producer.label);
+  const visibleProducts = manufacturerProducts.slice(0, MANUFACTURER_VISIBLE_PRODUCTS_LIMIT);
+  const [manufacturerProductLinks, productSamplesByGroup] = await Promise.all([
+    getManufacturerProductLinks(producer.label),
+    buildManufacturerGroupProductSamples(producer.label, producer.topGroups, manufacturerProducts, snapshotOnly),
+  ]);
 
   const siteUrl = getSiteUrl();
   const pagePath = buildManufacturerPath(producer.slug);
@@ -1502,35 +1539,6 @@ export default async function ManufacturerDetailPage({
         }
       : undefined,
   };
-
-  // Product + Offer markup belongs on each product's own page (Google limits
-  // product rich results and merchant listings to single-product pages); the
-  // brand page lists its products by URL only, and only public products whose
-  // pages are indexable.
-  const schemaProducts = visibleProducts.filter(isPublicCatalogProduct);
-  const productItemListJsonLd = schemaProducts.length > 0
-    ? {
-        "@context": "https://schema.org",
-        "@type": "ItemList",
-        "@id": `${canonicalPageUrl}#product-list`,
-        name: `Товари бренду ${producer.label}`,
-        numberOfItems: schemaProducts.length,
-        itemListElement: schemaProducts.map((product, index) => ({
-          "@type": "ListItem",
-          position: index + 1,
-          url: `${siteUrl}${buildProductPath({
-            code: product.code,
-            article: product.article,
-            name: product.name,
-            producer: product.producer,
-            group: product.group,
-            subGroup: product.subGroup,
-            category: product.category,
-          })}`,
-          name: buildVisibleProductName(product.name),
-        })),
-      }
-    : null;
 
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
@@ -1881,7 +1889,7 @@ export default async function ManufacturerDetailPage({
           )}
         </section>
 
-        {visibleProducts.length > 0 && (
+        {(visibleProducts.length > 0 || (!isProductionBuildPhase && totalProductCount > 0)) && (
           <section id="manufacturer-products" className={`${directoryPanelClass} scroll-mt-24`}>
             <div className={directoryHeaderClass}>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -1902,11 +1910,9 @@ export default async function ManufacturerDetailPage({
                 </CatalogPrefetchLink>
               </div>
             </div>
-            <ManufacturerCatalogProducts
-              products={visibleProducts.map(withoutCostPrice)}
-              images={visibleProductImagePayload}
-              euroRate={euroRate ?? undefined}
-            />
+            <Suspense fallback={null}>
+              <ManufacturerInventory label={producer.label} slug={producer.slug} initial={visibleProducts} />
+            </Suspense>
           </section>
         )}
         {manufacturerProductLinks.length > 0 && (
@@ -1914,7 +1920,7 @@ export default async function ManufacturerDetailPage({
             <details className="group-all-products mfr-index" id="manufacturer-all-products">
               <summary className="mfr-index-summary">
                 <span>
-                  {visibleProducts.length > 0 ? "Інші товари" : "Усі товари"} {producer.label}{" "}
+                  Товари {producer.label}{" "}
                   <span className="mfr-index-count">{formatCount(manufacturerProductLinks.length)}</span>
                 </span>
                 <span className="mfr-index-toggle" aria-hidden="true">
@@ -2001,12 +2007,6 @@ export default async function ManufacturerDetailPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbJsonLd) }}
       />
-      {productItemListJsonLd && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: safeJsonLd(productItemListJsonLd) }}
-        />
-      )}
     </div>
   );
 }

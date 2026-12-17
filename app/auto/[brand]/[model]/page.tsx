@@ -31,7 +31,7 @@ import {
   buildAutoModelKey,
   findCarModelInBrand,
   assertModelBreakdownAvailable,
-  MIN_INDEXABLE_MODEL_PRODUCTS,
+  getIndexableAutoModelKeys,
   getModelGroupBreakdown,
   getVerifiedAutoModelKeys,
   getCarModelYears,
@@ -82,7 +82,7 @@ export async function generateStaticParams() {
   );
   if (limit <= 0) return [];
 
-  const verifiedKeys = await getVerifiedAutoModelKeys();
+  const verifiedKeys = await getIndexableAutoModelKeys();
   if (!verifiedKeys) return [];
 
   const params: Array<{ brand: string; model: string }> = [];
@@ -234,24 +234,14 @@ export async function generateMetadata({ params }: AutoModelPageProps): Promise<
   // getModelGroupBreakdown is React cache()-wrapped, so calling it here and
   // again in the page body for the same (brand, model) is deduped within the
   // same request — no extra 1C round-trip, just a richer, accurate description.
-  const [breakdown, verifiedModelKeys, years] = await Promise.all([
+  const [breakdown, indexableKeys, years] = await Promise.all([
     getModelGroupBreakdown(brand, model),
-    getVerifiedAutoModelKeys(),
+    getIndexableAutoModelKeys(),
     getCarModelYears(brand, model),
   ]);
   assertModelBreakdownAvailable(breakdown, brand, model);
   const { groups } = breakdown;
-  // Only models with real products are indexed (the same verified set the
-  // auto sitemap submits). A model with no matching groups is a thin page;
-  // a verified one stays indexable even if this render's 1C breakdown timed
-  // out to empty. Without the snapshot, keep the previous behaviour.
-  const thin =
-    breakdown.status !== "unavailable" && breakdown.totalProducts < MIN_INDEXABLE_MODEL_PRODUCTS;
-  const indexable =
-    !thin &&
-    (!verifiedModelKeys ||
-      groups.length > 0 ||
-      verifiedModelKeys.has(buildAutoModelKey(brand, model)));
+  const indexable = indexableKeys?.has(buildAutoModelKey(brand, model)) ?? false;
   const brandLower = brand.toLowerCase();
   const modelLower = model.toLowerCase();
   const seoFacts: ModelSeoFacts = {
@@ -361,14 +351,16 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
   const fitmentHrefs = new Set(fitmentProducts.items.map((product) => product.href));
   const nameMatchProducts = sampleProducts.filter((product) => !fitmentHrefs.has(product.href));
 
+  // Flight can reference this object across all cards instead of repeating
+  // the encoded vehicle selection for each group.
+  const catalogFilter = { searchTerm, catalogVehicle };
   const renderModelGroupCard = (group: AutoModelGroupSummary, categoryLabel: string) => (
     <ModelGroupCard
       key={group.slug}
       group={group}
       categoryLabel={categoryLabel}
       icon={getCategoryIconPath(group.categoryLabel || categoryLabel || group.filterGroup || group.label)}
-      searchTerm={searchTerm}
-      catalogVehicle={catalogVehicle}
+      catalogFilter={catalogFilter}
     />
   );
 

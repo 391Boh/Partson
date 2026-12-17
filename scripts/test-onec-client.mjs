@@ -5,13 +5,18 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 
+const heldReads = [];
+const fullPool = Promise.withResolvers();
 let getprodCalls = 0;
 const sockets = new Set();
 const server = http.createServer((request, response) => {
   request.resume();
   request.on('end', () => {
     response.setHeader('Content-Type', 'application/json');
-    if (request.url.endsWith('/getprod')) {
+    if (request.url.includes('/hold-')) {
+      heldReads.push(response);
+      if (heldReads.length === 4) fullPool.resolve();
+    } else if (request.url.endsWith('/getprod')) {
       getprodCalls++;
       setTimeout(() => response.end(JSON.stringify({ version: getprodCalls })), 40);
     } else if (request.url.endsWith('/trickle')) {
@@ -32,6 +37,7 @@ process.env.ONEC_BASE_URL = `http://127.0.0.1:${port}`;
 process.env.ONEC_AUTH_HEADER = 'test-only';
 process.env.ONEC_DEV_DISK_CACHE = '0';
 process.env.ONEC_SLOW_CONCURRENCY = '1';
+for (const key of ['ONEC_MAX_SOCKETS', 'ONEC_MAX_CONCURRENT_REQUESTS', 'ONEC_GLOBAL_CONCURRENCY']) delete process.env[key];
 const source = readFileSync(new URL('../app/api/_lib/oneC.js', import.meta.url), 'utf8').replace('from \"./oneC-build-snapshots.js\"', `from ${JSON.stringify(new URL('../app/api/_lib/oneC-build-snapshots.js', import.meta.url).href)}`);
 const { oneCRequest } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -39,6 +45,19 @@ const warn = console.warn;
 console.warn = () => {};
 
 try {
+  // Saturating the four read slots with different endpoints must not
+  // strand a non-retryable order in the HTTP agent's socket queue.
+  const reads = Array.from({ length: 4 }, (_, n) => oneCRequest('hold-' + n, { retries: 0, timeoutMs: 4000 }));
+  await Promise.race([fullPool.promise, sleep(1500)]);
+  assert.equal(heldReads.length, 4);
+  const blocked = await oneCRequest('hold-extra', { retries: 0, timeoutMs: 120 });
+  assert.equal(blocked.status, 503);
+  assert.equal(heldReads.length, 4);
+  const order = await oneCRequest('edit', { method: 'POST', body: { Реалізація: 1 }, timeoutMs: 1000 });
+  assert.equal(order.status, 200);
+  for (const response of heldReads) response.end('{}');
+  for (const result of await Promise.all(reads)) assert.equal(result.status, 200);
+
   // Stale-while-revalidate: an expired tree is answered at once while one
   // background call refreshes it.
   const tree = { method: 'POST', body: {}, retries: 0, timeoutMs: 1000, cacheTtlMs: 60 };

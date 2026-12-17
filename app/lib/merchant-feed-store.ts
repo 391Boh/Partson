@@ -4,6 +4,7 @@ import { readFile, mkdir, writeFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { isMerchantFeedPricing, type MerchantFeedPricing } from "./merchant-feed-pricing";
 import { isPublicCatalogProduct } from "./public-catalog-product";
+import { isIndexableProduct } from "./product-indexing";
 import type { ProductSitemapEntry } from "./product-sitemap";
 
 type SavedFeed = { xml: string; pricing: MerchantFeedPricing; catalogEntries?: ProductSitemapEntry[] };
@@ -35,9 +36,12 @@ export async function writeMerchantFeedSnapshot(snapshot: SavedFeed, root = dire
   await rename(`${json}.${token}.tmp`, json);
   await rename(`${xml}.${token}.tmp`, xml);
   if (snapshot.catalogEntries) {
-    const entries = snapshot.catalogEntries.filter(isPublicCatalogProduct);
-    const source = JSON.stringify({ generatedAt: new Date(snapshot.pricing.generatedAt).toISOString(), count: entries.length, entries });
-    for (const name of ["product-sitemap-entries.json", "product-sitemap-priced-entries.json"]) {
+    for (const [name, eligible] of [
+      ["product-sitemap-entries.json", isPublicCatalogProduct],
+      ["product-sitemap-priced-entries.json", isIndexableProduct],
+    ] as const) {
+      const entries = snapshot.catalogEntries.filter(eligible);
+      const source = JSON.stringify({ generatedAt: new Date(snapshot.pricing.generatedAt).toISOString(), count: entries.length, entries });
       const file = path.join(/* turbopackIgnore: true */ root, name);
       await writeFile(`${file}.${token}.tmp`, source, { mode: 0o600 });
       await rename(`${file}.${token}.tmp`, file);

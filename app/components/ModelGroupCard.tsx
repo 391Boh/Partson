@@ -13,13 +13,12 @@ const formatCount = (value: number) => value.toLocaleString("uk-UA");
 // Next still renders the links into HTML. Only the group data crosses
 // Flight, avoiding a second copy of the markup and encoded vehicle URLs.
 export default function ModelGroupCard({
-  group, categoryLabel, icon, searchTerm, catalogVehicle, hidden,
+  group, categoryLabel, icon, catalogFilter, hidden,
 }: {
   group: AutoModelGroupSummary;
   categoryLabel: string;
   icon: string;
-  searchTerm: string;
-  catalogVehicle: string;
+  catalogFilter: { searchTerm: string; catalogVehicle: string };
   // DirectoryCollection clones direct children to filter the flat list.
   hidden?: boolean;
 }) {
@@ -30,6 +29,7 @@ export default function ModelGroupCard({
   // filterSubcategory on the main link — see resolveGroupFilterParams and
   // the subgroups-building comment in collectModelGroupBreakdown for why
   // that filter is load-bearing there.
+  const { searchTerm, catalogVehicle } = catalogFilter;
   const hasSubgroups = group.subgroups.length > 0;
   const groupHref = buildCatalogCarSearchPath(
     searchTerm,

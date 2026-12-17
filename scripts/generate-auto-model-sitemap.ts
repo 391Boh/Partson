@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const parsePositiveInt = (value: string | undefined, fallbackValue: number) => {
@@ -76,6 +76,7 @@ async function mapWithConcurrency<T, R>(
 
 type StoredSnapshot = {
   verifiedKeys?: unknown;
+  indexableKeys?: unknown;
   resumeIndex?: unknown;
 };
 
@@ -90,9 +91,11 @@ const readPreviousSnapshot = (outputPath: string) => {
       typeof parsed.resumeIndex === "number" && Number.isFinite(parsed.resumeIndex)
         ? Math.max(0, Math.floor(parsed.resumeIndex))
         : 0;
-    return { verifiedKeys, resumeIndex };
+    const indexableKeys = Array.isArray(parsed.indexableKeys)
+      ? parsed.indexableKeys.filter((key): key is string => typeof key === "string") : [];
+    return { verifiedKeys, resumeIndex, indexableKeys };
   } catch {
-    return { verifiedKeys: [] as string[], resumeIndex: 0 };
+    return { verifiedKeys: [] as string[], resumeIndex: 0, indexableKeys: [] as string[] };
   }
 };
 
@@ -195,7 +198,7 @@ async function verifyByFitment(pairs: Array<{ brand: string; model: string }>): 
 async function run(outputPath: string, startedAt: number) {
   const { carBrands } = await import("app/components/carBrands");
   const { fetchBrandModels } = await import("app/lib/auto-seo");
-  const { hasAnyModelProducts } = await import("app/lib/auto-directory-data");
+  const { hasAnyModelProducts, collectIndexableModelKeys } = await import("app/lib/auto-directory-data");
 
   const brandGroups = await mapWithConcurrency(
     carBrands,
@@ -216,7 +219,7 @@ async function run(outputPath: string, startedAt: number) {
     throw new Error("1C returned no car models for any brand");
   }
 
-  const { verifiedKeys: previousVerifiedKeys, resumeIndex: previousResumeIndex } =
+  const { verifiedKeys: previousVerifiedKeys, resumeIndex: previousResumeIndex, indexableKeys: previousIndexable } =
     readPreviousSnapshot(outputPath);
   const verifiedKeys = new Set(previousVerifiedKeys);
 
@@ -270,9 +273,10 @@ async function run(outputPath: string, startedAt: number) {
         return;
       }
 
-      const hasProducts = await hasAnyModelProducts(pair.brand, pair.model).catch(() => false);
+      const hasProducts = await hasAnyModelProducts(pair.brand, pair.model).catch(() => null);
       checked += 1;
       const key = `${pair.brand}::${pair.model}`;
+      if (hasProducts === null) return;
       if (hasProducts) {
         verifiedKeys.add(key);
       } else {
@@ -297,21 +301,26 @@ async function run(outputPath: string, startedAt: number) {
 
   const resumeIndex = remainingPairs.length > 0 ? (startIndex + checked) % remainingPairs.length : 0;
 
+  if (!verifiedKeys.size) throw new Error("Empty model verification result");
+  const indexableKeys = await collectIndexableModelKeys([...verifiedKeys], previousIndexable);
+  const temp = outputPath + "." + process.pid + ".tmp";
   mkdirSync(dirname(outputPath), { recursive: true });
   writeFileSync(
-    outputPath,
+    temp,
     `${JSON.stringify({
       generatedAt: new Date().toISOString(),
       totalModelsChecked: allPairs.length,
       checkedCount: checked,
       skippedForBudget,
       resumeIndex,
+      indexableKeys,
       verifiedCount: verifiedKeys.size,
       verifiedKeys: Array.from(verifiedKeys),
     })}\n`,
     "utf8"
   );
 
+  renameSync(temp, outputPath);
   const elapsedSeconds = ((Date.now() - startedAt) / 1000).toFixed(1);
   console.log(`✅ Моделей з реальними товарами (накопичено): ${verifiedKeys.size}/${allPairs.length}`);
   console.log(`🎉 Знімок збережено: ${outputPath}`);

@@ -29,7 +29,7 @@ try {
            if (endpoint !== 'getimages') return { status: 404, text: '' };
            if (!Array.isArray(body.codes)) return ok({ success: false, error_message: 'Ошибка запроса фото' });
            return ok({ success: true, count: 1, items: body.codes.flatMap((code) =>
-             code === 'NO-PHOTO' ? [{ success: false, code, image_base64: '', error_message: 'Для товара не указана ссылка на файл ФайлКартинки' }] :
+             code.startsWith('NO-PHOTO') ? [{ success: false, code, image_base64: '', error_message: 'Для товара не указана ссылка на файл ФайлКартинки' }] :
              code === 'HAS-PHOTO' ? [{ success: true, code, image_base64: png }] : []) });
          };`,
         loader: 'js' }));
@@ -53,6 +53,18 @@ try {
 
   api.clearProductImageCacheForProduct('NO-PHOTO');
   assert.equal(api.wasImageAuthoritativelyMissing('no-photo'), false, 'a photo upload clears the confirmed miss');
+
+  const cachedMiss = { ...options, skipMissCache: false };
+  for (let i = 0; i <= 4096; i++) {
+    await api.fetchProductImageBase64('NO-PHOTO-' + i, cachedMiss);
+  }
+  assert.equal(api.wasImageAuthoritativelyMissing('no-photo-0'), false, 'old confirmation evicted');
+  assert.equal(api.wasImageAuthoritativelyMissing('no-photo-4096'), true);
+  t.requests.length = 0;
+  await api.fetchProductImageBase64('NO-PHOTO-4096', cachedMiss);
+  assert.equal(t.requests.length, 0, 'fresh negative lookup hits cache');
+  await api.fetchProductImageBase64('NO-PHOTO-0', cachedMiss);
+  assert.equal(t.requests.length, 1, 'evicted negative lookup retries 1C');
 
   console.log('Image final miss passed: one 1C request per photo-less product, unknown codes not confirmed, upload clears it.');
 } finally {

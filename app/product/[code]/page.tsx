@@ -76,7 +76,8 @@ import { safeJsonLd } from "app/lib/safe-json-ld";
 import { buildProductFaqJsonLd } from "app/lib/product-faq";
 import { buildPlainSeoSlug } from "app/lib/seo-slug";
 import { normalizeProductDisplayName } from "app/lib/product-display-name";
-import { buildProductMetaDescription, buildProductSeoTitle, buildProductImageAlt } from "app/lib/product-seo-copy";
+import { isIndexableProduct } from "app/lib/product-indexing";
+import { buildProductSeoHeading, buildProductMetaDescription, buildProductSeoTitle, buildProductImageAlt } from "app/lib/product-seo-copy";
 import { getCatalogSelectionGuide } from "app/lib/catalog-selection-guide";
 import { buildVisibleCatalogGroupName, isAccessoriesCatalogGroup } from "app/lib/catalog-group-label";
 import { resolveWithTimeout } from "app/lib/resolve-with-timeout";
@@ -88,7 +89,7 @@ import { getProductPageGallery, getProductPageReviews } from "app/lib/product-pa
 import {
   getAllPricedProductSitemapEntries,
   getAllProductSitemapEntries,
-  getAllProductSitemapSnapshotEntries,
+  getProductSearchSnapshotEntries,
   type ProductSitemapEntry,
 } from "app/lib/product-sitemap";
 import { getBrandLogoMap, resolveProducerLogo } from "app/lib/brand-logo";
@@ -509,7 +510,8 @@ const buildFrontendProductHeading = (
 
 const buildCatalogProductFromSitemapEntry = (
   entry: ProductSitemapEntry
-): CatalogProduct => ({
+): CatalogProduct & { hasSeoDetails?: boolean } => ({
+  hasSeoDetails: entry.hasSeoDetails,
   code: (entry.code || entry.article || "").trim(),
   article: (entry.article || "").trim(),
   name: (entry.name || entry.article || entry.code || "Товар").trim(),
@@ -1240,7 +1242,7 @@ let sitemapProductLookupIndexPromise: Promise<Map<string, CatalogProduct>> | nul
 let sitemapProductLookupIndexLoadedAt = 0;
 
 const buildSitemapProductLookupIndex = async () => {
-  const snapshotEntries = await getAllProductSitemapSnapshotEntries().catch(
+  const snapshotEntries = await getProductSearchSnapshotEntries().catch(
     () => []
   );
   const entries = snapshotEntries.length > 0
@@ -1784,12 +1786,8 @@ export async function generateMetadata({
       };
     }
   }
-  // The sitemap holds only public products (price + photo), so the lookups
-  // above miss every other product. The page body still finds those through
-  // the 1C route resolution below and renders them, but the metadata used to
-  // fall back to a transliterated slug title/description ("Tros hazu t3 80
-  // ad550336"). Mirror the page's own fallback chain — both helpers are
-  // request-cached, so this shares the page's lookup rather than adding one.
+  // Products missing from the sitemap may still have a valid page.
+  // Share its request-cached lookup to avoid a transliterated slug title.
   if (!routeData.code && !(canUseDirectFallbackCode && fallbackCode && !routeSlugs)) {
     const resolvedRouteData = await resolveWithTimeout(
       () => getResolvedProductRouteData(rawCode || ""),
@@ -1860,10 +1858,16 @@ export async function generateMetadata({
     ? buildProductImageVariantPath(routeProduct.code || resolvedCode, "16x9", productImageAlt, routeProduct.article)
     : "";
   const canonicalUrl = `${siteUrl}${canonicalPath}`;
-  const shouldIndexProduct = !isModalView && Boolean(routeProduct) && seoPriceForMeta.priceEuro != null && Boolean(metadataImages.primary);
+  const shouldIndexProduct = !isModalView && Boolean(routeProduct && isIndexableProduct({
+    ...routeProduct,
+    priceEuro: seoPriceForMeta.priceEuro,
+    hasPhoto: Boolean(metadataImages.primary),
+    description: fitmentSource,
+  }));
 
   const seoTitle = buildProductSeoTitle({
     name: seoVisibleProductName,
+    fitmentSource,
     producer: productProducer,
     article: productArticle,
   });
@@ -2252,10 +2256,26 @@ export default async function ProductPage({ params }: ProductPageProps) {
   ]);
   const initialPriceUah = pagePrice.priceUah;
   const recommendationEuroRate = pagePrice.euroRate ?? undefined;
+  // Both recommendation sections share the same public fields in Flight.
+  const recommendationProduct = {
+    code: product.code,
+    article: product.article,
+    name: product.name,
+    producer: product.producer,
+    quantity: product.quantity,
+    priceEuro: product.priceEuro,
+    group: product.group,
+    subGroup: product.subGroup,
+    category: product.category,
+    hasPhoto: product.hasPhoto,
+  };
   const initialCostPriceUah =
     product.costPriceEuro != null && pagePrice.euroRate != null
       ? toPriceUah(product.costPriceEuro, pagePrice.euroRate)
       : null;
+  const fitmentSource = product.description
+    || peekSnapshotProductDescription(product.code || resolvedCode)
+    || await getProductSnapshotFitment(product.code || resolvedCode);
   const schemaDescription = buildProductMetaDescription({
     productName: visibleProductName,
     producer: product.producer,
@@ -2263,9 +2283,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
     category: productCategory || productGroup,
     group: productCategory ? productGroup : productSubgroup,
     subGroup: productCategory ? productSubgroup : "",
-    fitmentSource: product.description
-      || peekSnapshotProductDescription(product.code || resolvedCode)
-      || await getProductSnapshotFitment(product.code || resolvedCode),
+    fitmentSource,
   });
   const categoryCatalogGroupValue =
     productGroup || productCategory || productSubgroup;
@@ -2328,10 +2346,9 @@ export default async function ProductPage({ params }: ProductPageProps) {
     Boolean(initialReviews && initialReviews.length > 0) ||
     Boolean(reviewStats && reviewStats.ratingCount >= 3);
   const productSupplierOrder = !(product.quantity > 0) && await isSupplierAvailable(product.code || resolvedCode);
-  // Merchant listings and product snippets show the Product name: the same
-  // "part + maker + article — cars" line as the <title> matches article
-  // searches and reads better than 1C's upper-case "… MEGANE 02-".
+  // Share the article-led title with the Product schema.
   const schemaProductName = buildProductSeoTitle({
+    fitmentSource,
     name: visibleProductName,
     producer: product.producer,
     article: product.article,
@@ -2443,20 +2460,9 @@ export default async function ProductPage({ params }: ProductPageProps) {
     group: productGroup,
     subGroup: productSubgroup,
   });
-  // The H1 keeps what people search by an article: maker + article
-  // ("ALPHA AF1912") as a second line, unless the name already has them or
-  // the article starts with the maker ("KYB335808").
-  const productHeadingIdentity = (() => {
-    const article = normalizedProductArticle;
-    if (!article) return "";
-    const lowerHeading = productHeadingText.toLocaleLowerCase("uk-UA");
-    const maker = (product.producer || "").trim().replace(/^(?:no[ _-]*brand|partson)$/iu, "");
-    const squash = (value: string) => value.toLocaleUpperCase("uk-UA").replace(/[^\p{L}\p{N}]/gu, "");
-    const makerInArticle = maker.length >= 2 && squash(article).startsWith(squash(maker));
-    const makerPart = maker && !makerInArticle && !lowerHeading.includes(maker.toLocaleLowerCase("uk-UA")) ? maker : "";
-    const articlePart = lowerHeading.includes(article.toLocaleLowerCase("uk-UA")) ? "" : article;
-    return articlePart ? [makerPart, articlePart].filter(Boolean).join(" ") : "";
-  })();
+  const heading = buildProductSeoHeading({
+    name: productHeadingText, producer: product.producer, article: normalizedProductArticle, fitmentSource,
+  });
   const productAnalogCodes = hasResolvedCatalogProduct
     ? parseAnalogCodesFromName(product.name).filter(
         (code) => code.toLowerCase() !== normalizedProductArticle.toLowerCase()
@@ -2632,13 +2638,13 @@ export default async function ProductPage({ params }: ProductPageProps) {
                     </div>
                     <div className="product-title-wrap relative">
                       <h1
-                        title={productHeadingText}
+                        title={[heading.main, heading.detail].filter(Boolean).join(" ")}
                         className="product-title font-display w-full break-words text-[clamp(1.45rem,3.2vw,2.65rem)] font-extrabold leading-[1.14] tracking-[-0.025em] text-slate-950 [overflow-wrap:break-word] [text-wrap:pretty]"
                       >
-                        {productHeadingText}
-                        {productHeadingIdentity ? (
+                        {heading.main}{" "}
+                        {heading.detail ? (
                           <span className="product-title-identity mt-1 block text-[0.5em] font-bold leading-[1.3] tracking-normal text-slate-500">
-                            {productHeadingIdentity}
+                            {heading.detail}
                           </span>
                         ) : null}
                       </h1>
@@ -2789,15 +2795,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                         <div id="product-alternatives" className="scroll-mt-24 space-y-3">
                           <Suspense fallback={<ProductRelatedItemsFallback />}>
                             <ProductRelatedItemsSection
-                              product={{
-                                code: product.code,
-                                article: product.article,
-                                name: product.name,
-                                producer: product.producer,
-                                group: product.group,
-                                subGroup: product.subGroup,
-                                category: product.category,
-                              }}
+                              product={recommendationProduct}
                               euroRate={recommendationEuroRate}
                               crossReferenceCodes={productAnalogCodes}
                               displayName={productHeadingText}
@@ -2812,18 +2810,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                             />
                           </Suspense>
                           <ProductDeferredRecommendations
-                            product={{
-                              code: product.code,
-                              article: product.article,
-                              name: product.name,
-                              producer: product.producer,
-                              quantity: product.quantity,
-                              priceEuro: product.priceEuro,
-                              group: product.group,
-                              subGroup: product.subGroup,
-                              category: product.category,
-                              hasPhoto: product.hasPhoto,
-                            }}
+                            product={recommendationProduct}
                             euroRate={recommendationEuroRate}
                           />
                         </div>

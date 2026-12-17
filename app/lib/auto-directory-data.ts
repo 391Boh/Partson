@@ -138,12 +138,9 @@ export const findCarModelInBrand = async (
     if (isProductionBuildPhase) return null;
     throw new AutoModelsUnavailableError(brand);
   }
-  if (lookup.status === "empty") return null;
-  const data = lookup.data;
-
-  return (
-    data.models.find((model) => buildPlainSeoSlug(model.name) === normalizedSlug)?.name ?? null
-  );
+  const match = lookup.status === "empty" ? null :
+    lookup.data.models.find((model) => buildPlainSeoSlug(model.name) === normalizedSlug);
+  return match?.name ?? findModelInVerifiedSnapshot(brand, normalizedSlug);
 };
 
 /** Production years of a model from the make's 1C model list (null when 1C has none or is unavailable). */
@@ -834,17 +831,17 @@ const collectFitmentBreakdown = async (
 // "Discovered/unknown" while ~1000 model pages with 3–9 products took crawls.
 export const MIN_INDEXABLE_MODEL_PRODUCTS = 10;
 
-// Whether the last saved scan says the model is too thin to index; null when
-// no scan was saved (the model is then kept — nothing says it is thin).
+// A complete empty scan supersedes an older positive breakdown until another
+// successful scan clears its marker. No evidence preserves the prior decision.
 export const isThinModelBySnapshot = async (brand: string, model: string): Promise<boolean | null> => {
+  if (await hasRecentModelEmptyMarker(brand, model)) return true;
   try {
     const text = await readFile(/* turbopackIgnore: true */ modelBreakdownSnapshotPath(brand, model), "utf8");
     const parsed = JSON.parse(text) as { version?: number; data?: { totalProducts?: number } };
     const total = parsed.version === MODEL_BREAKDOWN_SNAPSHOT_VERSION ? parsed.data?.totalProducts : undefined;
     return typeof total === "number" ? total < MIN_INDEXABLE_MODEL_PRODUCTS : null;
   } catch {
-    // No breakdown saved: thin when the last complete scan found nothing.
-    return (await hasRecentModelEmptyMarker(brand, model)) ? true : null;
+    return null;
   }
 };
 
@@ -949,7 +946,7 @@ const queryHasAnyProduct = async (searchQuery: string, vehicle?: VehicleSelectio
     retries: 1,
     retryDelayMs: 300,
     cacheTtlMs: 1000 * 60 * 60 * 12,
-  }).catch(() => ({ items: [] as CatalogProduct[], hasMore: false, nextCursor: "", cursorField: null }));
+  });
 
   return result.items.length > 0;
 };
@@ -975,26 +972,47 @@ const AUTO_MODEL_SITEMAP_SNAPSHOT_PATH =
 
 export const buildAutoModelKey = (brand: string, model: string) => `${brand}::${model}`;
 
-// Verifying "does this model actually have matching products" live (a full
-// description-search scan per model) is far too expensive to run for ~4-5k
-// brand+model pairs on every sitemap build/revalidation or generateStaticParams
-// call — see scripts/generate-auto-model-sitemap.ts, which precomputes this
-// once (bounded concurrency, cheap limit:1 lookups) into a snapshot file read
-// here. Shared by auto-sitemap.xml AND both /auto/[brand]/[model]'s and
-// /auto/[brand]'s generateStaticParams, so build-time pre-rendering only ever
-// covers the same verified set the sitemap advertises to Google — never more.
-// Returns null if the snapshot is missing (script never run) or empty.
-export const getVerifiedAutoModelKeys = async (): Promise<Set<string> | null> => {
-  const text = await readFile(/* turbopackIgnore: true */ AUTO_MODEL_SITEMAP_SNAPSHOT_PATH, "utf8").catch(() => "");
-  if (!text) return null;
-
-  try {
-    const parsed = JSON.parse(text) as { verifiedKeys?: unknown };
-    if (!Array.isArray(parsed.verifiedKeys)) return null;
-
-    const keys = parsed.verifiedKeys.filter((key): key is string => typeof key === "string");
-    return keys.length > 0 ? new Set(keys) : null;
-  } catch {
-    return null;
+// Verification drives navigation. A complete scan with >=10 products is
+// required for search. Freeze those decisions at sync time: ISR can write
+// newer breakdowns without changing either robots or the sitemap mid-release.
+export async function collectIndexableModelKeys(verified: string[], previous: string[] = []) {
+  const lastGood = new Set(previous);
+  const keys: string[] = [];
+  for (let i = 0; i < verified.length; i += 16) {
+    const batch = verified.slice(i, i + 16);
+    const keep = await Promise.all(batch.map(async (key) => {
+      const [brand, model] = key.split("::");
+      if (!brand || !model || !carBrands.some(item => item.name === brand)) return false;
+      const thin = await isThinModelBySnapshot(brand, model);
+      return thin === null ? lastGood.has(key) : !thin;
+    }));
+    keys.push(...batch.filter((_, j) => keep[j]));
   }
-};
+  return keys;
+}
+
+type AutoSearchSnapshot = { verified: Set<string>; indexable: Set<string> };
+let lastSnapshot: AutoSearchSnapshot | null = null;
+let lastSource = "";
+const readAutoSearchSnapshot = cache(async () => {
+  const text = await readFile(/* turbopackIgnore: true */ AUTO_MODEL_SITEMAP_SNAPSHOT_PATH, "utf8").catch(() => "");
+  if (!text || text === lastSource) return lastSnapshot;
+  try {
+    const data = JSON.parse(text);
+    if (!Array.isArray(data.verifiedKeys) || !data.verifiedKeys.length) return lastSnapshot;
+    const verified = new Set<string>(data.verifiedKeys.filter((key: unknown) => typeof key === "string"));
+    if (data.verifiedCount != null && data.verifiedCount !== verified.size) return lastSnapshot;
+    // One-time compatibility for snapshots created before indexableKeys.
+    const selected: string[] = Array.isArray(data.indexableKeys)
+      ? data.indexableKeys : await collectIndexableModelKeys([...verified]);
+    const indexable = new Set(selected.filter(key => verified.has(key)));
+    lastSource = text;
+    lastSnapshot = { verified, indexable };
+  } catch {
+    // Never replace a good selection with a partial write.
+  }
+  return lastSnapshot;
+});
+
+export const getVerifiedAutoModelKeys = async () => (await readAutoSearchSnapshot())?.verified ?? null;
+export const getIndexableAutoModelKeys = async () => (await readAutoSearchSnapshot())?.indexable ?? null;

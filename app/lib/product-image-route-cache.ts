@@ -1,5 +1,6 @@
 import "server-only";
 import { CATALOG_IMAGE_VARIANT } from "app/lib/catalog-image-optimize";
+import { BoundedMap } from "app/lib/bounded-map";
 import { purgeNginxProductImageCache } from "app/lib/nginx-image-cache";
 
 import { createHash, randomUUID } from "node:crypto";
@@ -399,13 +400,14 @@ export const isRouteImageCacheInvalidating = (code: string, article?: string) =>
 // clearProductImageCacheForProduct (app/lib/product-image.ts) and
 // clearCatalogImageResultCacheForProduct (app/lib/catalog-image-result-cache.ts).
 
-export const routeMissCache = new Map<string, number>();
+export const routeMissCache = new BoundedMap<string, number>(4096);
 
-export const routeImageHitCache = new Map<
+// Batch materialization also writes here, even without an image route
+// request to prune the cache. Bound buffers at insertion time.
+export const routeImageHitCache = new BoundedMap<
   string,
   { expiresAt: number; value: RouteImageValue }
->();
-const ROUTE_IMAGE_HIT_CACHE_MAX_ENTRIES = 512;
+>(512);
 
 export const routeImageInFlight = new Map<
   string,
@@ -431,11 +433,6 @@ export const pruneRouteImageHitCache = () => {
     if (!entry || entry.expiresAt <= now) {
       routeImageHitCache.delete(key);
     }
-  }
-  while (routeImageHitCache.size > ROUTE_IMAGE_HIT_CACHE_MAX_ENTRIES) {
-    const oldestKey = routeImageHitCache.keys().next().value;
-    if (!oldestKey) break;
-    routeImageHitCache.delete(oldestKey);
   }
 };
 

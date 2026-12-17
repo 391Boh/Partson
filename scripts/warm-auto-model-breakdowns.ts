@@ -8,7 +8,8 @@
 // is fresh are skipped, so repeated builds stay cheap. Never fails the build:
 // a model it can't load just keeps whatever snapshot it already had.
 
-export {};
+import { readFile, writeFile, rename } from "node:fs/promises";
+import { join } from "node:path";
 
 const parsePositiveInt = (value: string | undefined, fallbackValue: number) => {
   const numeric = Number(value);
@@ -28,11 +29,14 @@ if (!process.env.ONEC_ALLGOODS_CONCURRENCY) {
 }
 
 const main = async () => {
-  const { getModelGroupBreakdown, getVerifiedAutoModelKeys, readModelBreakdownSnapshot } =
+  const { getModelGroupBreakdown, collectIndexableModelKeys, readModelBreakdownSnapshot } =
     await import("app/lib/auto-directory-data");
 
-  const keys = await getVerifiedAutoModelKeys();
-  if (!keys) {
+  const path = process.env.AUTO_MODEL_SITEMAP_SNAPSHOT_PATH || join(process.cwd(), ".cache", "auto-model-sitemap.json");
+  const source = await readFile(path, "utf8").catch(() => "");
+  const snapshot = source ? JSON.parse(source) : null;
+  const keys: string[] = snapshot?.verifiedKeys;
+  if (!Array.isArray(keys) || !keys.length) {
     console.log("[warm-auto-model-breakdowns] no verified model snapshot — skipped");
     return;
   }
@@ -75,6 +79,14 @@ const main = async () => {
   };
 
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, pairs.length) }, runner));
+  // Publish once at the end, including the newly completed scans. A
+  // concurrent catalog sync owns its own snapshot, so do not overwrite it.
+  snapshot.indexableKeys = await collectIndexableModelKeys(keys, snapshot.indexableKeys);
+  if (source === await readFile(path, "utf8")) {
+    const temp = path + "." + process.pid + ".tmp";
+    await writeFile(temp, JSON.stringify(snapshot) + "\n");
+    await rename(temp, path);
+  }
   console.log(
     `[warm-auto-model-breakdowns] ${pairs.length} models in ${Math.round((Date.now() - startedAt) / 1000)}s:`,
     JSON.stringify(counts)

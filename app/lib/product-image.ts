@@ -1,6 +1,7 @@
 ﻿import "server-only";
 
 import { oneCRequest } from "app/api/_lib/oneC";
+import { BoundedMap } from "app/lib/bounded-map";
 import {
   PRODUCT_IMAGE_BATCH_MAX_ITEMS,
   PRODUCT_IMAGE_FALLBACK_PATH,
@@ -111,13 +112,12 @@ const DATA_URI_REGEX =
 const URL_LIKE_REGEX = /^(https?:)?\/\/|^\//i;
 const FILE_NAME_LIKE_REGEX =
   /^[A-Za-z0-9._~!$&'()*+,;=:@%/-]+\.(?:png|jpe?g|webp|gif|bmp|svg)(?:\?.*)?$/i;
-const imageMissCache = new Map<string, number>();
-const imageBase64Cache = new Map<string, { expiresAt: number; value: string }>();
-const IMAGE_BASE64_CACHE_MAX_ENTRIES = 96;
+const imageMissCache = new BoundedMap<string, number>(4096);
+const imageBase64Cache = new BoundedMap<string, { expiresAt: number; value: string }>(96);
 const imageInFlightCache = new Map<string, Promise<string | null>>();
 // Keys 1C itself answered for: the product exists and has no ФайлКартинки.
 // Lets the full image route cache that miss instead of retrying every view.
-const authoritativeImageMisses = new Map<string, number>();
+const authoritativeImageMisses = new BoundedMap<string, number>(4096);
 const AUTHORITATIVE_IMAGE_MISS_TTL_MS = 1000 * 60;
 const IMAGE_URL_DOWNLOAD_TIMEOUT_MS = 1200;
 const IMAGE_BATCH_ENDPOINT_RETRY_TTL_MS = 1000 * 60 * 5;
@@ -149,19 +149,6 @@ const safeDecode = (value: string) => {
 };
 
 const safeTrim = (value: string) => value.replace(/[\u0000-\u001f]+/g, "").trim();
-
-const setImageBase64Cache = (
-  key: string,
-  entry: { expiresAt: number; value: string }
-) => {
-  imageBase64Cache.delete(key);
-  imageBase64Cache.set(key, entry);
-  while (imageBase64Cache.size > IMAGE_BASE64_CACHE_MAX_ENTRIES) {
-    const oldestKey = imageBase64Cache.keys().next().value;
-    if (!oldestKey) break;
-    imageBase64Cache.delete(oldestKey);
-  }
-};
 
 // Lookups check expiration themselves. Amortize cleanup across a page of photos.
 let nextMissSweep = 0;
@@ -663,7 +650,7 @@ const fetchProductImageBase64BatchFromEndpoint = async (
     lastImageBatchEndpointProbeAt = 0;
 
     for (const [lookupKey, imageBase64] of Object.entries(parsed.resolved)) {
-      setImageBase64Cache(lookupKey.toLowerCase(), {
+      imageBase64Cache.set(lookupKey.toLowerCase(), {
         value: imageBase64,
         expiresAt: Date.now() + cacheTtlMs,
       });
@@ -919,7 +906,7 @@ export const fetchProductImageBase64 = async (
         if (resolved === IMAGE_LOOKUP_FINAL_MISS) break lookup;
         if (typeof resolved === "string" && resolved) {
           resolvedImageBatchEndpoint = endpoint;
-          setImageBase64Cache(positiveCacheKey, {
+          imageBase64Cache.set(positiveCacheKey, {
             value: resolved,
             expiresAt: Date.now() + cacheTtlMs,
           });
@@ -1089,7 +1076,7 @@ export const seedProductImageBase64Cache = (
   for (const lookupKey of lookupKeys) {
     const normalized = (lookupKey || "").trim().toLowerCase();
     if (!normalized) continue;
-    setImageBase64Cache(normalized, { value, expiresAt: Date.now() + ttlMs });
+    imageBase64Cache.set(normalized, { value, expiresAt: Date.now() + ttlMs });
   }
 };
 

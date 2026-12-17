@@ -135,8 +135,12 @@ const buildRouteCacheKey = (body: Record<string, unknown>) => {
   });
 };
 
+// getRouteCacheEntry checks each read, so expired entries never wait on a sweep.
+let nextRouteSweep = 0;
 const pruneRouteSuccessCache = () => {
   const now = Date.now();
+  if (now < nextRouteSweep) return;
+  nextRouteSweep = now + 30_000;
   for (const [key, entry] of routeSuccessCache.entries()) {
     if (!entry || entry.staleUntil <= now) {
       routeSuccessCache.delete(key);

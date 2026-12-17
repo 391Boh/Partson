@@ -42,66 +42,55 @@ type ProductDescriptionInput = ProductIdentity & {
 
 const SEO_TITLE_MAX_LENGTH = 65;
 
-export function buildProductSeoTitle({ name, producer, article }: { name: string; producer?: string; article?: string }) {
+type ProductHeadingInput = { name: string; producer?: string; article?: string; fitmentSource?: string };
+const headingParts = ({ name, producer, article, fitmentSource }: ProductHeadingInput) => {
   const label = fixCatalogSpelling(clean(buildVisibleProductName(name))) || "Автозапчастина";
   const [maker, code] = identityParts(producer, article);
-  const makerPart = maker && !contains(label, maker) ? short(maker, 18) : "";
-  const codePart = code && !contains(label, code) ? code : "";
-  // Most product impressions come from article searches ("1987945328",
-  // "f026402378"): the part, maker and article lead, so the searched code is
-  // never cut and sits next to what the part is; the cars follow in readable
-  // case ("T5 TOURAN GOLF PASSAT 03-" → "T5 Touran Golf Passat (з 2003)").
   const kind = productKind(label);
-  // A name cut mid-abbreviation ("Тяга рульова лів./прав. Megane") leaves
-  // punctuation at the start of the tail: keep the name as written then.
-  const tail = label.slice(kind.length);
-  const vehicle = kind && /^\s+[\p{L}\p{N}]/u.test(tail)
-    ? nameVehicle(label, kind).replace(/[\s,;:/.-]+$/u, "")
-    : "";
-  const identity = [makerPart, codePart].filter(Boolean).join(" ");
-  if (kind && vehicle && codePart) {
-    // Too long: drop the site name, then the years, then the maker; finally
-    // keep as many whole models as fit — never a dangling "(з…".
-    const models = vehicle.replace(/\s*\([^)]*\)$/u, "");
-    const part = kind[0].toLocaleUpperCase("uk-UA") + kind.slice(1);
-    for (const head of [`${part} ${identity}`, `${part} ${codePart}`]) {
-      for (const cars of [vehicle, models]) {
-        for (const suffix of [" | PartsON", ""]) {
-          const full = `${head} — ${cars}${suffix}`;
-          if (full.length <= SEO_TITLE_MAX_LENGTH) return full;
-        }
-      }
+  const tail = label.slice(kind.length).trim();
+  const firstLine = clean((fitmentSource || "").split(/\r?\n/, 1)[0]);
+  const groups = firstLine && splitProductFitmentLine(firstLine);
+  // Keep technical measurements, viscosities and part numbers in the name.
+  // Only replace a vehicle suffix when it matches the actual fitment.
+  const words = nameWords(tail);
+  const matches = (value: string) => Array.from(nameWords(value)).some(word => words.has(word));
+  const cars: string[] = [];
+  if (groups && kind) {
+    for (const { brand, models } of groups.groups) {
+      const model = models.find(matches) || (!tail || matches(brand) ? models[0] : "");
+      if (!model) continue;
+      const car = readableVehicle(brand + " " + model.replace(/\s*\([^)]*\)/g, "")).trim();
+      if (!cars.includes(car)) cars.push(car);
+      if (cars.length === 2) break;
     }
-    const head = `${part} ${identity}`;
-    const kept: string[] = [];
-    for (const word of models.split(" ")) {
-      if (`${head} — ${[...kept, word].join(" ")}`.length > SEO_TITLE_MAX_LENGTH) break;
-      kept.push(word);
+  }
+  const namedVehicle = kind && /^[a-z]/i.test(tail) && /(?:^|\s)\d{2}-(?:\d{2})?$/.test(tail)
+    ? nameVehicle(label, kind) : "";
+  const vehicle = (!tail || namedVehicle) && cars.length ? cars.join(", ") : namedVehicle;
+  const part = vehicle ? kind : label.replace(/\s+\d{2}-$/u, "");
+  return { part, code, maker: maker && !contains(part, maker) ? maker : "", vehicle };
+};
+
+export function buildProductSeoHeading(input: ProductHeadingInput) {
+  const { part, code, maker, vehicle } = headingParts(input);
+  const identity = [maker, code && !contains(part, code) ? code : ""].filter(Boolean).join(" ");
+  return vehicle
+    ? { main: [part, identity].filter(Boolean).join(" "), detail: "для " + vehicle }
+    : { main: part, detail: identity };
+}
+
+export function buildProductSeoTitle(input: ProductHeadingInput) {
+  const { part, code, maker, vehicle } = headingParts(input);
+  const identity = [code && !contains(part, code) ? code : "", maker].filter(Boolean).join(" ");
+  const head = identity ? identity + " — " + lowerFirst(part) : part;
+  const cars = vehicle.replace(/\s*\(з \d{4}\)$/u, "");
+  for (const tail of [vehicle, cars, cars.split(", ")[0], ""]) {
+    const title = [head, tail].filter(Boolean).join(" ");
+    if (title.length <= SEO_TITLE_MAX_LENGTH) {
+      return !tail && title.length + " | PartsON".length <= SEO_TITLE_MAX_LENGTH ? title + " | PartsON" : title;
     }
-    const cars = kept.join(" ").replace(/[\s,;:/.-]+$/u, "");
-    if (cars.length >= 4) return `${head} — ${cars}`;
   }
-  const withIdentity = (...parts: string[]) => {
-    const identity = parts.filter(Boolean).join(" ");
-    return identity ? ` — ${identity}` : "";
-  };
-  // The name ends with the fitment (model, engine, years) — what people
-  // search for next to the article. Rather than cutting it, drop the least
-  // useful parts first: the site name (Google shows it separately), then the
-  // manufacturer (still in the H1, description and Product schema). The
-  // article always stays. The character budget is editorial; Google
-  // truncates by rendered width.
-  const suffixes = [
-    `${withIdentity(makerPart, codePart)} | PartsON`,
-    withIdentity(makerPart, codePart),
-    withIdentity(codePart),
-  ];
-  for (const suffix of suffixes) {
-    if (label.length + suffix.length <= SEO_TITLE_MAX_LENGTH) return `${label}${suffix}`;
-  }
-  const suffix = withIdentity(code);
-  const clipped = short(label, Math.max(1, SEO_TITLE_MAX_LENGTH - suffix.length));
-  return code && contains(clipped, code) ? clipped : clipped + suffix;
+  return short(head, SEO_TITLE_MAX_LENGTH);
 }
 
 // The part itself, as people name it: the leading Ukrainian words of the 1C
@@ -120,7 +109,7 @@ const productKind = (name: string) => {
 // codes and short marks (BMW, II, W203, T5) stay as written.
 const readableVehicleWord = (word: string) =>
   word.split("-").map(part =>
-    /^[A-Z]{4,}$/.test(part) ? part[0] + part.slice(1).toLowerCase() : part
+    /^(?:[A-Z]{4,}|RIO)$/.test(part) ? part[0] + part.slice(1).toLowerCase() : part
   ).join("-");
 const readableVehicle = (text: string) => text.split(" ").map(readableVehicleWord).join(" ");
 
@@ -231,8 +220,12 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
     .find(value => value && value.toLocaleLowerCase("uk-UA") !== name.toLocaleLowerCase("uk-UA")) || "Автозапчастини";
   const namedPart = name && productKind(name);
   const kind = namedPart || category;
-  const identity = identityParts(options.producer, options.article)
-    .filter(value => value && !contains(kind, value)).join(" ");
+  const [maker, article] = identityParts(options.producer, options.article);
+  // Bosch uses a 1-3-3-3 grouping for numeric ten-digit part numbers.
+  const displayArticle = /^bosch$/i.test(maker)
+    ? article.replace(/^(\d)(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3 $4")
+    : article;
+  const identity = [maker, displayArticle].filter(value => value && !contains(kind, value)).join(" ");
   // The maker and article always stay; a long name gives way.
   const subject = [short(kind, Math.max(24, 70 - identity.length - 1)), identity].filter(Boolean).join(" ");
   const firstLine = clean((options.fitmentSource || "").split(/\r?\n/)[0]);

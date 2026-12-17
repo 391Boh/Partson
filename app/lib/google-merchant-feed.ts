@@ -582,13 +582,16 @@ export const getGoogleMerchantFeedSnapshot = async (options?: {
   const siteUrl = normalizeSiteUrl(options?.siteUrl || process.env.NEXT_PUBLIC_SITE_URL);
   const requestedMaxItems =
     options?.maxItems === undefined ? MERCHANT_FEED_MAX_ITEMS : options.maxItems;
-  const [euroRate, entries, galleryImages, supplierCodes] = await Promise.all([
+  const [euroRate, catalogEntries, galleryImages, supplierCodes] = await Promise.all([
     fetchConfirmedEuroRate(),
-    getAllProductSitemapEntries(),
+    getAllProductSitemapEntries({ includeSearchOnly: true }),
     getMerchantGalleryImages(),
     getSupplierAvailableCodes(),
   ]);
   if (euroRate == null) throw new Error("Cannot publish Merchant prices without a confirmed exchange rate");
+  // The cron job also refreshes the organic sitemap. Only photographed
+  // products can enter Merchant pricing, XML and availability processing.
+  const entries = catalogEntries.filter(entry => entry.hasPhoto === true);
 
   const maxItems =
     typeof requestedMaxItems === "number" &&
@@ -635,7 +638,7 @@ export const getGoogleMerchantFeedSnapshot = async (options?: {
   return {
     xml,
     pricing: createMerchantFeedPricing(xml, Object.fromEntries(items.map(item => [item.id, item.priceEuro]))),
-    catalogEntries: entries.map(entry => ({ ...entry, priceEuro: resolvePublicProductPriceEuro(entry) })),
+    catalogEntries: catalogEntries.map(entry => ({ ...entry, priceEuro: resolvePublicProductPriceEuro(entry) })),
     itemCount: items.length,
     skippedCount: Math.max(0, sourceCount - items.length),
     sourceCount,

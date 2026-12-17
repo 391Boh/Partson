@@ -6,8 +6,7 @@ import { unstable_cache } from "next/cache";
 import { brands } from "app/components/brandsData";
 import { carBrands } from "app/components/carBrands";
 import { getInformationPath, informationSections } from "app/inform/section-config";
-import { getAutoSeoData } from "app/lib/auto-seo";
-import { getVerifiedAutoModelKeys, isThinModelBySnapshot } from "app/lib/auto-directory-data";
+import { getIndexableAutoModelKeys } from "app/lib/auto-directory-data";
 import { getBrandLogoMap, resolveProducerLogo } from "app/lib/brand-logo";
 import { buildAutoBrandPath, buildAutoModelPath, buildGroupItemPath, buildManufacturerPath } from "app/lib/catalog-links";
 import { getCatalogSeoFacets } from "app/lib/catalog-seo";
@@ -72,13 +71,6 @@ const parseOptionalPositiveInt = (value: string | undefined) => {
 const SITEMAP_MANUFACTURERS_SOURCE_TIMEOUT_MS = parsePositiveInt(
   process.env.SITEMAP_MANUFACTURERS_SOURCE_TIMEOUT_MS,
   4000
-);
-
-// getAutoSeoData() fetches models for every brand from 1C — generous timeout
-// since it's cached for hours afterward (see getAutoSitemapEntriesCached).
-const SITEMAP_AUTO_SOURCE_TIMEOUT_MS = parsePositiveInt(
-  process.env.SITEMAP_AUTO_SOURCE_TIMEOUT_MS,
-  8000
 );
 
 const buildGroupSitemapImage = (options: {
@@ -429,9 +421,6 @@ const getManufacturersSitemapEntriesCached = unstable_cache(
   }
 );
 
-// Brand pages are cheap (static list, no live fetch). Model pages need
-// getAutoSeoData()'s per-brand 1C lookups — reuse it rather than duplicating
-// that fetch/parse logic here (see app/lib/auto-seo.ts).
 const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
   const contentLastModified = getConfiguredSitemapLastModified();
   const entries: SitemapPathEntry[] = [];
@@ -490,30 +479,11 @@ const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
     );
   };
 
-  // The verified snapshot already lists every model with products, so it is
-  // the whole list: per-brand 1C lookups that time out (as they do under the
-  // post-deploy warm-up) used to cut the sitemap to the brands that answered
-  // and keep it that way for hours.
-  const verifiedModelKeys = await getVerifiedAutoModelKeys();
-  if (verifiedModelKeys) {
-    const pairs = Array.from(verifiedModelKeys, (key) => key.split("::")).filter(
-      (pair): pair is [string, string] => Boolean(pair[0] && pair[1])
-    );
-    // Thin model pages (< MIN_INDEXABLE_MODEL_PRODUCTS) are noindex: keep them out of the sitemap.
-    const thin = await Promise.all(pairs.map(([brand, model]) => isThinModelBySnapshot(brand, model)));
-    pairs.forEach(([brand, model], index) => {
-      if (thin[index] !== true) pushModel(brand, model);
-    });
-    return entries;
-  }
-
-  const seoData = await resolveWithTimeout(
-    () => getAutoSeoData(),
-    null,
-    SITEMAP_AUTO_SOURCE_TIMEOUT_MS
-  ).catch(() => null);
-  for (const group of seoData?.brandGroups ?? []) {
-    for (const model of group.models) pushModel(group.brand, model.name);
+  const indexableKeys = await getIndexableAutoModelKeys();
+  if (!indexableKeys) throw new Error("Auto sitemap snapshot unavailable");
+  for (const key of indexableKeys) {
+    const [brand, model] = key.split("::");
+    if (brand && model) pushModel(brand, model);
   }
 
   return entries;
@@ -521,7 +491,7 @@ const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
 
 const getAutoSitemapEntriesCached = unstable_cache(
   buildAutoSitemapEntries,
-  ["auto-sitemap-v4-min10-models"],
+  ["auto-sitemap-v5-indexable-snapshot"],
   {
     revalidate: SITEMAP_REVALIDATE_SECONDS,
     tags: ["auto-sitemap"],

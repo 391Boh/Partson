@@ -2,17 +2,17 @@
 // separate from regression tests and never run against production by default.
 export const suites = {
   unit: [
-    "firebase-auth-initialization", "firebase-auth-dependencies", "route-prefetch", "home-stylesheet-startup", "manufacturer-counts-client",
+    "firebase-auth-initialization", "firebase-auth-dependencies", "route-prefetch", "home-stylesheet-startup", "manufacturer-counts-client", "manufacturer-search",
     "user-profile-store", "vin-request", "admin-notification-counts", "admin-notification-client", "style-splitting", "build-snapshots", "recommendation-prices",
     "catalog-request-lifecycle", "catalog-prefetch-freshness", "catalog-photo-filter", "catalog-page-seo",
     "catalog-name-sort", "catalog-priced-first", "catalog-analog-index",
     "search-relevance", "catalog-search", "search-article-slashes", "search-suggestion-payload", "group-seo-freshness", "groups-discovery", "catalog-content-seo",
     "catalog-codes-batch", "catalog-count", "product-stock", "product-admin-mutations",
-    "product-form-validation", "product-params", "vehicle-fitment", "fitment-editor-data",
+    "product-form-validation", "product-params", "vehicle-fitment", "fitment-editor-data", "auto-search-snapshot",
     "site-url", "ai-discovery", "indexnow-input", "product-sitemap-canonical", "euro-rate-client", "marketing-attribution", "onec-client", "onec-stock-cache",
     "partner-grants", "partner-prices-route", "partner-status-cache", "profile-appearance-api",
     "order-cancel", "admin-order-analytics", "admin-chat-activity", "admin-catalog-price-loading", "catalog-euro-readiness",
-    "home-blog-cache", "home-highlights-stream", "home-blog-cover", "blog-seo", "product-google-pricing", "merchant-feed-refresh", "product-seo-images", "product-image-sitemap", "product-image-final-miss", "catalog-image-progress", "onec-request-economy", "product-seo-copy", "warm-pages", "vitol-feed", "first-accepted",
+    "home-blog-cache", "home-highlights-stream", "home-blog-cover", "blog-seo", "product-google-pricing", "merchant-feed-refresh", "product-seo-images", "product-image-sitemap", "product-image-final-miss", "server-cache-bounds", "catalog-image-progress", "onec-request-economy", "product-seo-copy", "warm-pages", "vitol-feed", "first-accepted",
   ].map((name) => `scripts/test-${name}.mjs`),
   browser: ["home-auth-layout", "home-scroll-paint", "home-deferred-loading", "home-reveal-stability", "home-search-loading", "footer-loading", "store-embed-loading", "partnership-layout", "auth-window", "profile-appearance", "order-rewards", "customer-windows", "admin-window-drag", "admin-overview", "product-edit-modal", "order-tracking", "deferred-stylesheet", "catalog-rendering", "catalog-price-visibility", "catalog-layout-stability", "catalog-image-paint", "product-card-responsive", "product-card-back-tabs", "recommendation-layout", "directory-hero", "directory-collections", "navigation-progress"]
     .map((name) => `scripts/test-${name}.mjs`),

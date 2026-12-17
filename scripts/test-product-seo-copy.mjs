@@ -62,19 +62,32 @@ const cutFitment = buildProductMetaDescription({
 assert.match(cutFitment, /для T5 Touran Golf Passat \(з 2003\); Audi A1/, 'cars the cut 1C fitment misses still lead');
 assert.ok(cutFitment.length <= 160);
 
-const { buildProductSeoTitle } = load('app/lib/product-seo-copy.ts');
-const titles = {
-  'Комплект ГРМ T5 TOURAN GOLF PASSAT 03-|BOSCH|1987945328': 'Комплект ГРМ BOSCH 1987945328 — T5 Touran Golf Passat (з 2003)',
-  'Фільтр повітря KIA RIO HYUNDAI ACCENT 02-|ALPHA|AF1741': 'Фільтр повітря ALPHA AF1741 — KIA RIO Hyundai Accent (з 2002)',
-  'Фільтр паливний MASTER TRAFIC 10-|BOSCH|F026402378': 'Фільтр паливний BOSCH F026402378 — Master Trafic (з 2010)',
-  'Фільтр масляний|MANN|W712': 'Фільтр масляний — MANN W712 | PartsON',
-};
-for (const [input, expected] of Object.entries(titles)) {
-  const [name, producer, article] = input.split('|');
-  const title = buildProductSeoTitle({ name, producer, article });
-  assert.equal(title, expected, input);
+const { buildProductSeoTitle, buildProductSeoHeading } = load('app/lib/product-seo-copy.ts');
+const titles = [
+  ['Комплект ГРМ T5 TOURAN GOLF PASSAT 03-', 'BOSCH', '1987945328', '', '1987945328 BOSCH — комплект ГРМ T5 Touran Golf Passat (з 2003)'],
+  ['Фільтр повітря KIA RIO HYUNDAI ACCENT 02-', 'ALPHA', 'AF1741', 'KIA RIO II (JB); HYUNDAI ACCENT II (LC)', 'AF1741 ALPHA — фільтр повітря KIA Rio II, Hyundai Accent II'],
+  ['Прокладка теплообмінника VAG 88-', 'ELRING', 'EL634380', '', 'EL634380 ELRING — прокладка теплообмінника VAG (з 1988)'],
+  ['Фільтр паливний', 'BOSCH', '1457429656', 'VW GOLF V (1K1)', '1457429656 BOSCH — фільтр паливний VW Golf V'],
+  ['Фільтр паливний MASTER TRAFIC 10-', 'BOSCH', 'F026402378', '', 'F026402378 BOSCH — фільтр паливний Master Trafic (з 2010)'],
+  ['Фільтр масляний', 'MANN', 'W712', '', 'W712 MANN — фільтр масляний | PartsON'],
+];
+for (const [name, producer, article, fitmentSource, expected] of titles) {
+  const input = {name, producer, article, fitmentSource};
+  const title = buildProductSeoTitle(input);
+  assert.equal(title, expected);
   assert.ok(title.length <= 65, title);
+  const {main, detail} = buildProductSeoHeading(input);
+  const heading = main + ' ' + detail;
+  assert.equal(heading.split(article).length, 2, heading);
+  assert.doesNotMatch(heading, /(?:^|\s)\d{2}-(?:\s|$)/);
+  if (article === 'AF1741') assert.equal(heading, 'Фільтр повітря ALPHA AF1741 для KIA Rio II, Hyundai Accent II');
+  if (article === 'EL634380') assert.equal(heading, 'Прокладка теплообмінника ELRING EL634380 для VAG (з 1988)');
+  const desc = buildProductMetaDescription({...input, productName:name});
+  assert.ok(desc.length <= 160);
+  if (article === '1457429656') assert.match(desc, /1 457 429 656/);
+  if (article === '1987945328') assert.match(desc, /1 987 945 328/);
 }
+assert.match(buildProductSeoHeading({name:'Олива 5W-30 4л'}).main, /5W-30 4л/);
 
 console.log('Product SEO copy passed: Latin model marks, named cars first, article-led titles.');
 

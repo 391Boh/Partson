@@ -6,6 +6,7 @@ import {
   type CatalogProduct,
 } from "app/lib/catalog-server";
 import { isPublicCatalogProduct } from "app/lib/public-catalog-product";
+import { isIndexableProduct } from "app/lib/product-indexing";
 import { buildProductPath } from "app/lib/product-url";
 
 const parsePositiveInt = (value: string | undefined, fallbackValue: number) => {
@@ -148,6 +149,7 @@ export type ProductSitemapEntry = {
   // The fitment line (first line of the 1C description), saved at build so
   // product and brand pages have it without a warm in-memory catalog.
   fitment?: string;
+  hasSeoDetails?: boolean;
 };
 
 const FITMENT_LINE_MAX_LENGTH = 400;
@@ -157,7 +159,7 @@ const firstDescriptionLine = (value?: string) => {
 };
 
 const toProductSitemapEntry = (product: CatalogProduct): ProductSitemapEntry | null => {
-  if (!isPublicCatalogProduct(product)) {
+  if (!isIndexableProduct(product)) {
     return null;
   }
 
@@ -185,6 +187,7 @@ const toProductSitemapEntry = (product: CatalogProduct): ProductSitemapEntry | n
     quantity: Number.isFinite(product.quantity) ? Math.max(0, product.quantity) : 0,
     priceEuro,
     fitment: firstDescriptionLine(product.description),
+    hasSeoDetails: product.hasPhoto === true ? undefined : true,
   };
 };
 
@@ -224,6 +227,7 @@ const toSnapshotProductSitemapEntry = (value: unknown): ProductSitemapEntry | nu
     quantity,
     priceEuro,
     fitment: firstDescriptionLine(record.fitment),
+    hasSeoDetails: record.hasSeoDetails === true || undefined,
   };
 };
 
@@ -270,7 +274,7 @@ const readPricedProductSitemapEntriesSnapshot = async () => {
     return rawEntries
       .map(toSnapshotProductSitemapEntry)
       .filter((entry): entry is ProductSitemapEntry =>
-        Boolean(entry && isPricedProductSitemapEntry(entry))
+        Boolean(entry && isIndexableProduct(entry))
       );
   } catch (error) {
     logProductSitemapFailure("Failed to read priced product sitemap snapshot", error);
@@ -345,6 +349,7 @@ const buildProductSitemapEntryBatches = async (): Promise<ProductSitemapEntry[][
         limit: PRODUCT_SITEMAP_QUERY_PAGE_SIZE,
         cursor,
         includePriceEnrichment: false,
+        includeDescription: true,
         preferLegacySource: false,
         forceAllgoodsSource: true,
         pricedItemsOnly: true,
@@ -476,12 +481,6 @@ const getProductSitemapEntryBatchesSafe = async () => {
   }
 };
 
-const isPricedProductSitemapEntry = (entry: ProductSitemapEntry) =>
-  typeof entry.priceEuro === "number" &&
-  Number.isFinite(entry.priceEuro) &&
-  entry.priceEuro > 0 &&
-  entry.hasPhoto === true;
-
 const getProductSitemapEntryLookupKeys = (entry: ProductSitemapEntry) =>
   Array.from(
     new Set(
@@ -558,7 +557,7 @@ const enrichProductSitemapEntriesWithPrices = async (
   entries: ProductSitemapEntry[]
 ) => {
   const missingPriceEntries = entries
-    .filter((entry) => !isPricedProductSitemapEntry(entry))
+    .filter((entry) => !isIndexableProduct(entry))
     .slice(0, PRODUCT_SITEMAP_PRICE_LOOKUP_LIMIT);
 
   if (missingPriceEntries.length === 0) {
@@ -587,7 +586,7 @@ const enrichProductSitemapEntriesWithPrices = async (
   }
 
   return entries.map((entry) => {
-    if (isPricedProductSitemapEntry(entry)) {
+    if (isIndexableProduct(entry)) {
       return entry;
     }
 
@@ -639,7 +638,7 @@ const getPricedProductSitemapEntryBatchesSafe = async () => {
     const allEntries = (await buildProductSitemapEntryBatches()).flat();
     const enrichedEntries = await enrichProductSitemapEntriesWithPrices(allEntries);
     return chunkCanonicalProductSitemapEntries(
-      enrichedEntries.filter(isPricedProductSitemapEntry)
+      enrichedEntries.filter(isIndexableProduct)
     );
   }
 
@@ -660,7 +659,7 @@ const getPricedProductSitemapEntryBatchesSafe = async () => {
           }
 
           const allSnapshotEntries = await readProductSitemapEntriesSnapshot();
-          return allSnapshotEntries.filter(isPricedProductSitemapEntry);
+          return allSnapshotEntries.filter(isIndexableProduct);
         })
         .then((entries) => chunkCanonicalProductSitemapEntries(entries))
         .then((batches) => {
@@ -692,11 +691,7 @@ const getPricedProductSitemapEntryBatchesSafe = async () => {
       enrichProductSitemapEntriesWithPrices(batches.flat())
     )
     .then((entries) =>
-      chunkCanonicalProductSitemapEntries(
-        entries.filter(
-          (entry) => isPricedProductSitemapEntry(entry) && entry.hasPhoto === true
-        )
-      )
+      chunkCanonicalProductSitemapEntries(entries.filter(isIndexableProduct))
     )
     .then((batches) => {
       pricedProductSitemapEntryBatchesMemory = batches;
@@ -714,9 +709,26 @@ const getPricedProductSitemapEntryBatchesSafe = async () => {
   }
 };
 
-export const getAllProductSitemapEntries = async () => {
+// Keep the complete, non-deduplicated search source for exact-code lookups.
+// The directory, cards and the ordinary snapshot still require real photos.
+export const getProductSearchSnapshotEntries = async () => {
+  const entries = await readPricedProductSitemapEntriesSnapshot();
+  return entries.length ? entries : readProductSitemapEntriesSnapshot();
+};
+
+export const getAllProductSitemapEntries = async (options?: { includeSearchOnly?: boolean }) => {
+  if (options?.includeSearchOnly && shouldUseProductSitemapSnapshot()) {
+    return getProductSearchSnapshotEntries();
+  }
   const batches = await getProductSitemapEntryBatchesSafe();
-  return batches.flat();
+  const entries = batches.flat();
+  if (shouldUseProductSitemapSnapshot()) return entries;
+  const publicEntries = entries.filter(isPublicCatalogProduct);
+  // If two records share a canonical URL, the photographed item which
+  // already owns that URL in Merchant must remain first in the search source.
+  return options?.includeSearchOnly
+    ? publicEntries.concat(entries.filter(entry => !entry.hasPhoto))
+    : publicEntries;
 };
 
 export const getAllPricedProductSitemapEntries = async () => {
@@ -730,7 +742,7 @@ export const getAllProductSitemapSnapshotEntries = async () =>
 // The build-time fitment line of one product, or "" (see ProductSitemapEntry).
 let snapshotFitmentByCode: Promise<Map<string, string>> | null = null;
 export const getProductSnapshotFitment = async (code: string) => {
-  snapshotFitmentByCode ??= readProductSitemapEntriesSnapshot().then((entries) =>
+  snapshotFitmentByCode ??= getProductSearchSnapshotEntries().then((entries) =>
     new Map(entries.filter((entry) => entry.fitment).map((entry) => [entry.code.toLowerCase(), entry.fitment!]))
   );
   return (await snapshotFitmentByCode).get((code || "").trim().toLowerCase()) || "";

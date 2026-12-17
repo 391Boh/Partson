@@ -59,12 +59,13 @@ function writeDevDiskCache(endpoint, key, value) {
 
 function parsePositiveIntEnv(name, fallbackValue) {
   const numeric = Number(process.env[name]);
-  if (!Number.isFinite(numeric) || numeric <= 0) return fallbackValue;
-  return Math.floor(numeric);
+  return Number.isSafeInteger(numeric) && numeric > 0 ? numeric : fallbackValue;
 }
 
-const ONEC_MAX_SOCKETS = parsePositiveIntEnv("ONEC_MAX_SOCKETS", 12);
-const ONEC_DEFAULT_CONCURRENCY = parsePositiveIntEnv("ONEC_MAX_CONCURRENT_REQUESTS", 12);
+// Keep the transport and per-endpoint defaults aligned with the read gate.
+const ONEC_GLOBAL_CONCURRENCY = parsePositiveIntEnv("ONEC_GLOBAL_CONCURRENCY", 4);
+const ONEC_MAX_SOCKETS = parsePositiveIntEnv("ONEC_MAX_SOCKETS", ONEC_GLOBAL_CONCURRENCY);
+const ONEC_DEFAULT_CONCURRENCY = parsePositiveIntEnv("ONEC_MAX_CONCURRENT_REQUESTS", ONEC_GLOBAL_CONCURRENCY);
 
 const ONEC_HTTP_AGENT = new http.Agent({
   keepAlive: true,
@@ -122,15 +123,14 @@ function getEndpointConcurrencyLimit(endpoint) {
 
 // --- One gate for every 1C request in this process ---------------------------
 // Apache serves the 1C publication with mpm_prefork MaxRequestWorkers 4, so 1C
-// answers at most 4 requests at a time. The per-endpoint limits above add up to
-// ~12, and Next.js loads this module more than once (pages and route handlers
+// answers at most 4 requests at a time. Per-endpoint limits add up, and
+// Next.js loads this module more than once (pages and route handlers
 // get separate copies), so the site used to open far more connections than
 // that: the surplus queued inside Apache, timed out here, and 1C still did the
 // work for requests nobody was waiting for any more (hundreds of allgoods/
 // getimages timeouts a day on 2026-11-20). Waiting here instead costs 1C
 // nothing, and a request whose budget runs out in this queue is never sent.
 // Anchored on globalThis so every module copy shares the one gate.
-const ONEC_GLOBAL_CONCURRENCY = parsePositiveIntEnv("ONEC_GLOBAL_CONCURRENCY", 4);
 const globalOneCGate =
   globalThis.__partsonOneCGate ??
   (globalThis.__partsonOneCGate = { active: 0, queue: [] });
@@ -696,7 +696,9 @@ export async function oneCRequest(endpoint, options = {}) {
               port: parsedUrl.port,
               path: `${parsedUrl.pathname}${parsedUrl.search}`,
               method,
-              agent,
+              // Orders bypass the read gate. Do not queue them a second
+              // time behind a full pool of read sockets in Node.
+              agent: stockMovement ? false : agent,
               headers: {
                 ...headers,
                 ...(payload

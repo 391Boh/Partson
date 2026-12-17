@@ -1,3 +1,4 @@
+import { isIndexableProduct } from '../app/lib/product-indexing.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile, stat } from 'node:fs/promises';
@@ -43,11 +44,14 @@ now+=25*3_600_000;assert.equal(await state.exports.read(),null,'An indefinitely 
 state.refreshEuroRate=async()=>{state.cachedEuroRate=51.37;state.lastEuroFetchAt=now;return state.cachedEuroRate;};assert.equal(await state.exports.read(),51.37);
 
 const root=await mkdtemp(path.join(tmpdir(),'partson-merchant-test-'));
-const store=load('app/lib/merchant-feed-store.ts',{'server-only':{},'node:fs/promises':await import('node:fs/promises'),'node:path':path,'./merchant-feed-pricing':pricing,'./public-catalog-product':{isPublicCatalogProduct:p=>p.hasPhoto===true&&p.priceEuro>0}});
+const store=load('app/lib/merchant-feed-store.ts',{'server-only':{},'node:fs/promises':await import('node:fs/promises'),'node:path':path,'./merchant-feed-pricing':pricing,'./product-indexing':{isIndexableProduct},'./public-catalog-product':{isPublicCatalogProduct:p=>p.hasPhoto===true&&p.priceEuro>0}});
 const snapshot={xml,pricing:saved,catalogEntries:[{...source,quantity:1,hasPhoto:true},{code:'NO-PHOTO',priceEuro:10,hasPhoto:false,quantity:1}]};
+snapshot.catalogEntries.push({code:'WITH-FITMENT',article:'GDB311',producer:'TRW',quantity:3,priceEuro:15,fitment:'AUDI A4 B5 (8D2)',hasPhoto:false});
 await store.writeMerchantFeedSnapshot(snapshot,root);assert.equal((await store.readMerchantFeedSnapshot(root)).xml,xml);
 assert.equal((await stat(path.join(root,'google-merchant-feed.xml'))).mode & 0o777,0o644,'The public nginx feed remains readable by a different worker UID');
 const index=JSON.parse(await readFile(path.join(root,'product-sitemap-entries.json'),'utf8'));assert.equal(index.count,1);assert.equal(index.entries[0].priceEuro,6.93,'Feed and product page snapshots are published together');
+const indexed = JSON.parse(await readFile(path.join(root,'product-sitemap-priced-entries.json'),'utf8'));
+assert.deepEqual(indexed.entries.map(item=>item.code),[source.code,'WITH-FITMENT'],'Publishing the feed must preserve organic-only entries');
 await writeFile(path.join(root,'google-merchant-feed.xml'),xml+'broken');assert.equal(await store.readMerchantFeedSnapshot(root),null,'Partial/concurrent writes never expose mismatched prices');
 
 // After PRODUCT_PAGE_REVISED_AT, which floors every lastmod.
