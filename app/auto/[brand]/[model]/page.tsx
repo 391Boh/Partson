@@ -9,7 +9,7 @@ import { notFound } from "next/navigation";
 import { ChevronDown, ChevronRight, Layers3, PackageSearch, ShieldCheck } from "lucide-react";
 
 import CatalogSeoTextSection from "app/components/CatalogSeoTextSection";
-import GroupPreviewImage from "app/components/GroupPreviewImage";
+import ModelGroupCard from "app/components/ModelGroupCard";
 import OpenChatButton from "app/components/OpenChatButton";
 import SmartLink from "app/components/SmartLink";
 import {
@@ -341,96 +341,16 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
   const fitmentHrefs = new Set(fitmentProducts.items.map((product) => product.href));
   const nameMatchProducts = sampleProducts.filter((product) => !fitmentHrefs.has(product.href));
 
-  // showIcon mirrors renderManufacturerGroupCard's convention: category
-  // blocks already show the icon once in their own header, so per-group
-  // icons only appear in the flat fallback list (no categories resolved).
-  // categoryLabel scopes the representative product photo — the same
-  // (category, group) pair the homepage's category browser (tovar.tsx) uses,
-  // via the shared GroupPreviewImage component, so a group's card shows the
-  // same photo here as it would there instead of a text-only row.
-  const renderModelGroupCard = (group: AutoModelGroupSummary, categoryLabel: string) => {
-    // A group with real subgroups links to the whole group (all subgroups
-    // included) — the individual subcategory filter is only meaningful once
-    // a genuine subgroup tier exists to narrow into via the chips below.
-    // Groups with no subgroups (including the "promoted" 2-tier case) keep
-    // filterSubcategory on the main link — see resolveGroupFilterParams and
-    // the subgroups-building comment in collectModelGroupBreakdown for why
-    // that filter is load-bearing there.
-    const hasSubgroups = group.subgroups.length > 0;
-    const groupHref = buildCatalogCarSearchPath(
-      searchTerm,
-      group.filterGroup,
-      hasSubgroups ? undefined : group.filterSubcategory,
-      catalogVehicle
-    );
-
-    return (
-      <article
-        key={group.slug}
-        className="model-group-card"
-      >
-        <div className="mgc-row">
-          <span className="mgc-media">
-            <Image
-              src={getCategoryIconPath(group.categoryLabel || categoryLabel || group.filterGroup || group.label)}
-              alt=""
-              width={34}
-              height={34}
-              className="mgc-icon"
-            />
-            <GroupPreviewImage category={categoryLabel} group={group.label} thumb />
-          </span>
-
-          <div className="mgc-body">
-            {/* The stretched link makes the whole card one target; subgroup
-                links below sit above it. */}
-            <SmartLink
-              href={groupHref}
-              prefetchOnViewport
-              className="mgc-link"
-            >
-              {group.label}
-            </SmartLink>
-            <span className="mgc-count">
-              {formatCount(group.productCount)}{" "}
-              {pluralize(group.productCount, "товар", "товари", "товарів")}
-            </span>
-          </div>
-
-          <span
-            aria-hidden="true"
-            className="mgc-go"
-          >
-            <ChevronRight size={18} />
-          </span>
-        </div>
-
-        {hasSubgroups ? (
-          <ul className="mgc-subs" aria-label={`Підгрупи «${group.label}»`}>
-            {group.subgroups.map((subgroup) => (
-              <li key={subgroup.slug}>
-                <SmartLink
-                  href={buildCatalogCarSearchPath(
-                    searchTerm,
-                    group.filterGroup,
-                    subgroup.filterSubcategory,
-                    catalogVehicle
-                  )}
-                  prefetchOnViewport
-                  className="mgc-sub"
-                >
-                  <span className="mgc-sub-name">{subgroup.label}</span>
-                  <span className="mgc-sub-count">
-                    {formatCount(subgroup.productCount)}
-                  </span>
-                </SmartLink>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </article>
-    );
-  };
+  const renderModelGroupCard = (group: AutoModelGroupSummary, categoryLabel: string) => (
+    <ModelGroupCard
+      key={group.slug}
+      group={group}
+      categoryLabel={categoryLabel}
+      icon={getCategoryIconPath(group.categoryLabel || categoryLabel || group.filterGroup || group.label)}
+      searchTerm={searchTerm}
+      catalogVehicle={catalogVehicle}
+    />
+  );
 
   // One make system per row; it opens to its groups. Native <details> keeps
   // every group link in the server HTML and works before hydration.
