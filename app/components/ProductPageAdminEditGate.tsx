@@ -11,11 +11,11 @@ import type { ProductPageAdminEditPanelProps } from "./ProductPageAdminEditPanel
 
 const AdminPreviewContext = createContext<ProductPageAdminEditPanelProps | null>(null);
 
-function AdminPricePreview({ firstPaint = false }: { firstPaint?: boolean } = {}) {
+function AdminPricePreview() {
   const product = useContext(AdminPreviewContext);
   const money = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value.toLocaleString("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
   return (
-    <div className={firstPaint ? "product-admin-price-preview" : "product-admin-bar"} aria-busy="true" data-nosnippet>
+    <div className="product-admin-bar" aria-busy="true" data-nosnippet>
       <div className="flex items-center gap-1.5">
         <button type="button" disabled className="product-admin-bar-toggle flex h-9 min-w-0 flex-1 items-center gap-2 rounded-[12px] px-1.5 pr-2.5 text-left">
           <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-[9px] bg-violet-600 px-2 text-white"><Settings2 size={13} aria-hidden="true" /><span className="text-[10px] font-black uppercase tracking-[0.12em]">Адмін</span></span>
@@ -78,7 +78,10 @@ export default function ProductPageAdminEditGate(
 
   return (
     <AdminPreviewContext.Provider value={props}>
-      {isAdmin ? <ProductPageAdminEditPanel {...props} /> : <AdminPricePreview firstPaint />}
+      {/* Nothing in the server HTML: visitors and Googlebot never get the
+          admin bar's markup. For an admin the <head> hint reserves the row
+          (.product-admin-slot:empty), so the page doesn't jump on hydration. */}
+      {isAdmin ? <ProductPageAdminEditPanel {...props} /> : null}
     </AdminPreviewContext.Provider>
   );
 }

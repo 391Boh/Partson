@@ -137,7 +137,7 @@ const FitmentCard = ({
     fitment.every((group) => group.volume === first.volume && group.period === first.period);
   return (
     <section
-      aria-label="Застосування"
+      aria-label="Сумісність з авто"
       className="rounded-[16px] border border-sky-100 bg-[linear-gradient(180deg,#f3f9fc_0%,#ffffff_70%)] p-3.5 sm:p-4"
     >
       <header className="flex items-center gap-3">
@@ -145,7 +145,7 @@ const FitmentCard = ({
           <CarFront size={18} strokeWidth={2.1} />
         </span>
         <div className="min-w-0">
-          <h3 className="text-[15px] font-bold leading-5 text-slate-900">Застосування</h3>
+          <h3 className="text-[15px] font-bold leading-5 text-slate-900">Сумісність з авто</h3>
           <p className="text-[12.5px] font-medium leading-5 text-slate-500">
             {modelCount} {plural(modelCount, "модель", "моделі", "моделей")}
             {makeCount > 1 ? ` · ${makeCount} ${plural(makeCount, "марка", "марки", "марок")}` : ""}

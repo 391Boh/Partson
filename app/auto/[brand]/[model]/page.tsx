@@ -1,3 +1,4 @@
+import { getCarModelMarketAlias } from "app/lib/car-model-aliases";
 import DirectoryCollection from "app/components/DirectoryCollection";
 import { formatCarModelName } from "app/lib/catalog-label-format";
 import CatalogSectionNav from "app/components/CatalogSectionNav";
@@ -164,14 +165,31 @@ const arabicModelAlias = (display: string) => {
   return `${match[1]} ${ROMAN_GENERATIONS[match[2]]}`;
 };
 
+// Market generation name ("A7", "Camry 70", "J11") — how people search.
+const marketModelAlias = (brand: string, model: string) => getCarModelMarketAlias(brand, displayModel(model));
+
+// Every alias people search by: market name first, then "Octavia 3". A
+// market name that is itself "<model> <number>" ("Camry 70") replaces the
+// Roman-numeral one ("Camry 8"), which nobody searches.
+const modelAliases = (brand: string, model: string) => {
+  const market = marketModelAlias(brand, model);
+  const arabic = arabicModelAlias(displayModel(model));
+  const sameModel = market && arabic && market.split(" ")[0] === arabic.split(" ")[0];
+  return [market, sameModel ? "" : arabic].filter(Boolean);
+};
+
 const buildModelTitle = (brand: string, model: string, facts: ModelSeoFacts) => {
   const years = formatModelYears(facts.years);
-  const alias = arabicModelAlias(displayModel(model));
-  const build = (withAlias: boolean) =>
-    `Запчастини ${brand} ${displayModel(model)}${withAlias && alias ? ` (${alias})` : ""}${years ? ` ${years}` : ""}`;
-  const name = build(false);
-  const candidates = [true, false].flatMap((withAlias) => {
-    const head = build(withAlias);
+  const aliases = modelAliases(brand, model);
+  // Both aliases, then only the first (market name wins), then none.
+  const aliasVariants = [aliases.join(", "), aliases[0] ?? "", ""].filter(
+    (value, index, all) => all.indexOf(value) === index,
+  );
+  const build = (alias: string) =>
+    `Запчастини ${brand} ${displayModel(model)}${alias ? ` (${alias})` : ""}${years ? ` ${years}` : ""}`;
+  const name = build("");
+  const candidates = aliasVariants.flatMap((alias) => {
+    const head = build(alias);
     return facts.products > 0
       ? [`${head}: ціни, ${formatCount(facts.products)} ${pluralize(facts.products, "товар", "товари", "товарів")}`, `${head}: ціни`, head]
       : [`${head}: підбір і ціни`, head];
@@ -181,8 +199,7 @@ const buildModelTitle = (brand: string, model: string, facts: ModelSeoFacts) => 
 
 const buildModelGroupsDescription = (brand: string, model: string, facts: ModelSeoFacts) => {
   const years = formatModelYears(facts.years);
-  const alias = arabicModelAlias(displayModel(model));
-  const note = [alias, years].filter(Boolean).join(", ");
+  const note = [...modelAliases(brand, model), years].filter(Boolean).join(", ");
   const car = `${formatCarBrandWithCyrillic(brand)} ${displayModel(model)}${note ? ` (${note})` : ""}`;
   if (facts.products === 0) {
     return `Запчастини для ${car}: підбір деталей за моделлю та VIN, оригінали й аналоги з цінами в каталозі PartsON. Доставка по Україні, самовивіз у Львові.`;
@@ -266,6 +283,9 @@ export async function generateMetadata({ params }: AutoModelPageProps): Promise<
       ...(yearsText ? [`запчастини ${brandLower} ${modelLower} ${yearsText}`] : []),
       ...(cyrillicBrand ? [`запчастини ${cyrillicBrand} ${modelLower}`] : []),
       ...(arabicModelAlias(displayModel(model)) ? [`запчастини ${brandLower} ${arabicModelAlias(displayModel(model)).toLowerCase()}`] : []),
+      ...(marketModelAlias(brand, model)
+        ? [`запчастини ${brandLower} ${marketModelAlias(brand, model).toLowerCase()}`]
+        : []),
       "підбір автозапчастин за моделлю",
     ],
     openGraphTitle: `${title} | PartsON`,
@@ -441,7 +461,8 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
   const modelPath = buildAutoModelPath(brand, model);
   const allProductsPath = buildCatalogCarSearchPath(searchTerm, undefined, undefined, catalogVehicle);
   // Matches the query shape ("запчастини audi a4"), same as the empty-state heading.
-  const title = `Запчастини ${brand} ${displayModel(model)}`;
+  const marketAlias = marketModelAlias(brand, model);
+  const title = `Запчастини ${brand} ${displayModel(model)}${marketAlias ? ` (${marketAlias})` : ""}`;
   const yearsText = formatModelYears(years);
   const pageDescription = buildModelGroupsDescription(brand, model, {
     years,

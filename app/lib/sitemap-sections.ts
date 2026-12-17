@@ -660,6 +660,12 @@ export const getOtherPagesSitemapEntries = cache(async (): Promise<SitemapPathEn
       ],
     },
     {
+      path: "/pidbir-za-vin",
+      lastModified: contentLastModified,
+      changeFrequency: "monthly",
+      priority: 0.8,
+    },
+    {
       path: "/nove-nadkhodzhennya",
       lastModified: contentLastModified,
       changeFrequency: "daily",

@@ -20,6 +20,7 @@ const messengers = [
 const catalogLinks = [
   { href: "/katalog", label: "Усі запчастини" },
   { href: "/auto", label: "Марки і моделі" },
+  { href: "/pidbir-za-vin", label: "Підбір за VIN" },
   { href: "/groups", label: "Категорії товарів" },
   { href: "/manufacturers", label: "Виробники" },
 ];

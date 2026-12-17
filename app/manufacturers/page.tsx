@@ -55,7 +55,7 @@ export async function generateMetadata(): Promise<Metadata> {
     await getFullManufacturersDirectoryData();
 
   return buildPageMetadata({
-    title: clientProducers.length > 0 ? `Бренди автозапчастин: ${clientProducers.length} виробників у Львові` : "Бренди автозапчастин",
+    title: clientProducers.length > 0 ? `Бренди автозапчастин: ${clientProducers.length} ${pluralizeUk(clientProducers.length, "виробник", "виробники", "виробників")} у Львові` : "Бренди автозапчастин",
     description: buildManufacturersPageDescription(
       clientProducers.length,
       indexedBrands,

@@ -2443,6 +2443,20 @@ export default async function ProductPage({ params }: ProductPageProps) {
     group: productGroup,
     subGroup: productSubgroup,
   });
+  // The H1 keeps what people search by an article: maker + article
+  // ("ALPHA AF1912") as a second line, unless the name already has them or
+  // the article starts with the maker ("KYB335808").
+  const productHeadingIdentity = (() => {
+    const article = normalizedProductArticle;
+    if (!article) return "";
+    const lowerHeading = productHeadingText.toLocaleLowerCase("uk-UA");
+    const maker = (product.producer || "").trim().replace(/^(?:no[ _-]*brand|partson)$/iu, "");
+    const squash = (value: string) => value.toLocaleUpperCase("uk-UA").replace(/[^\p{L}\p{N}]/gu, "");
+    const makerInArticle = maker.length >= 2 && squash(article).startsWith(squash(maker));
+    const makerPart = maker && !makerInArticle && !lowerHeading.includes(maker.toLocaleLowerCase("uk-UA")) ? maker : "";
+    const articlePart = lowerHeading.includes(article.toLocaleLowerCase("uk-UA")) ? "" : article;
+    return articlePart ? [makerPart, articlePart].filter(Boolean).join(" ") : "";
+  })();
   const productAnalogCodes = hasResolvedCatalogProduct
     ? parseAnalogCodesFromName(product.name).filter(
         (code) => code.toLowerCase() !== normalizedProductArticle.toLowerCase()
@@ -2622,6 +2636,11 @@ export default async function ProductPage({ params }: ProductPageProps) {
                         className="product-title font-display w-full break-words text-[clamp(1.45rem,3.2vw,2.65rem)] font-extrabold leading-[1.14] tracking-[-0.025em] text-slate-950 [overflow-wrap:break-word] [text-wrap:pretty]"
                       >
                         {productHeadingText}
+                        {productHeadingIdentity ? (
+                          <span className="product-title-identity mt-1 block text-[0.5em] font-bold leading-[1.3] tracking-normal text-slate-500">
+                            {productHeadingIdentity}
+                          </span>
+                        ) : null}
                       </h1>
                     </div>
 
