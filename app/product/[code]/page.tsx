@@ -468,31 +468,9 @@ const buildFrontendProductHeading = (
   // Strip common generated wrapper from UI heading only.
   cleaned = cleaned.replace(/^\s*купити\s+/iu, "").trim();
 
-  const markerMatch = cleaned.match(/\s+(артикул|у\s+категорі[їи])\b/iu);
+  const markerMatch = cleaned.match(/\s+(артикул|у\s+категорі[їи])(?=\s|:|$)/iu);
   if (markerMatch && typeof markerMatch.index === "number") {
     cleaned = cleaned.slice(0, markerMatch.index).trim();
-  }
-
-  const normalizedArticle = (hints?.article || "").trim();
-  if (normalizedArticle) {
-    cleaned = cleaned
-      .replace(
-        new RegExp(
-          `(?:\\s*[—-]?\\s*артикул\\s*)?${escapeRegExp(normalizedArticle)}\\b`,
-          "iu"
-        ),
-        ""
-      )
-      .replace(/\s{2,}/g, " ")
-      .trim();
-  }
-
-  const normalizedProducer = (hints?.producer || "").trim();
-  if (normalizedProducer) {
-    cleaned = cleaned
-      .replace(new RegExp(`\\b${escapeRegExp(normalizedProducer)}\\b$`, "iu"), "")
-      .replace(/\s{2,}/g, " ")
-      .trim();
   }
 
   const categoryLabel = buildVisibleProductName(
@@ -2643,7 +2621,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                       >
                         {heading.main}{" "}
                         {heading.detail ? (
-                          <span className="product-title-identity mt-1 block text-[0.5em] font-bold leading-[1.3] tracking-normal text-slate-500">
+                          <span className="product-title-fitment">
                             {heading.detail}
                           </span>
                         ) : null}
@@ -2658,7 +2636,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                             {producerLogoPath ? (
                               <Image
                                 src={producerLogoPath}
-                                alt={`Логотип виробника ${product.producer}`}
+                                alt=""
                                 width={64}
                                 height={36}
                                 loading="lazy"
@@ -2705,7 +2683,22 @@ export default async function ProductPage({ params }: ProductPageProps) {
                       ) : null}
                     </div>
                   </div>
-
+                  </div>
+                  <div className="product-hero-purchase">
+                    <ProductPurchasePanelClient
+                      lookupKeys={lookupKeys}
+                      isModalView={isModalView}
+                      initialPriceUah={initialPriceUah}
+                      initialCostPriceUah={initialCostPriceUah}
+                      initialHasPromo={promoTeaser.resolved ? promoTeaser.hasPromo : undefined}
+                      initialPromoPercent={promoTeaser.promoPercent}
+                      hasKnownNoPrice={product.priceEuro === null}
+                      resolvedCode={resolvedCode}
+                      product={product}
+                      isInStock={isInStock}
+                    />
+                  </div>
+                  <div className="product-assistance">
                     <div className="product-help">
                       <span className="product-help-icon" aria-hidden="true">
                         <MessageCircleQuestion size={18} />
@@ -2731,21 +2724,6 @@ export default async function ProductPage({ params }: ProductPageProps) {
                         )
                       )}
                     </div>
-
-                  </div>
-                  <div className="product-hero-purchase">
-                    <ProductPurchasePanelClient
-                      lookupKeys={lookupKeys}
-                      isModalView={isModalView}
-                      initialPriceUah={initialPriceUah}
-                      initialCostPriceUah={initialCostPriceUah}
-                      initialHasPromo={promoTeaser.resolved ? promoTeaser.hasPromo : undefined}
-                      initialPromoPercent={promoTeaser.promoPercent}
-                      hasKnownNoPrice={product.priceEuro === null}
-                      resolvedCode={resolvedCode}
-                      product={product}
-                      isInStock={isInStock}
-                    />
                   </div>
                 </ProductIdentitySticky>
                 <div className="product-hero-content min-w-0">
@@ -2798,7 +2776,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                               product={recommendationProduct}
                               euroRate={recommendationEuroRate}
                               crossReferenceCodes={productAnalogCodes}
-                              displayName={productHeadingText}
+                              displayName={heading.displayName}
                               browseLinks={[
                                 ...(categoryLandingHref && (visibleProductSubgroup || visibleProductGroup)
                                   ? [{ href: categoryLandingHref, label: `Усі товари: ${visibleProductSubgroup || visibleProductGroup}` }]

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, MessageCircle, Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
 
+import { cartQuantityLimit } from "app/lib/cart-quantity";
 import { useCart } from "app/context/CartContext";
 import { pushEcommerceEvent } from "app/lib/gtm";
 
@@ -53,7 +54,7 @@ const ProductPageActions = ({
   );
 
   const hasStockLimit = quantity > 0;
-  const maxQty = hasStockLimit ? Math.max(1, Math.trunc(quantity)) : 99;
+  const maxQty = cartQuantityLimit({ maxQty: quantity });
   const remainingQty = hasStockLimit ? Math.max(0, maxQty - cartQty) : maxQty;
   const isCartLimitReached = hasStockLimit && remainingQty <= 0;
   const isPlusDisabled = hasStockLimit
@@ -91,6 +92,7 @@ const ProductPageActions = ({
           : undefined,
       isPromoPrice,
       quantity: quantityToAdd,
+      maxQty: quantity,
       category,
       group,
       subGroup,

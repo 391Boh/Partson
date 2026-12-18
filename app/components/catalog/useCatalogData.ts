@@ -2980,6 +2980,7 @@ function useCatalogData(params: {
         article: item.article || "",
         producer: item.producer || undefined,
         quantity: qtyToAdd,
+        maxQty: item.quantity ?? undefined,
         price: priceUAH,
         isPromoPrice: hasPromoPrice,
         originalPrice: hasPromoPrice ? regularPriceUAH ?? undefined : undefined,

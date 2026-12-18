@@ -14,6 +14,10 @@ const pagedItems = Array.from({length:45}, (_,i)=>({...items[0],code:`PAGED-${St
 await page.route("**/api/catalog-page", async (route) => {
   const body = route.request().postDataJSON();
   requests.push(body);
+  if (body.searchQuery === "no-matches" || (body.searchQuery === "brand-only" && body.searchFilter === "article")) {
+    await route.fulfill({ json: { items: [], totalCount: 0, hasMore: false, nextCursor: "" } });
+    return;
+  }
   if (body.searchQuery === "paged-matches") {
     const offset = Number(body.cursor) || 0;
     if (failMore && offset) {
@@ -39,8 +43,9 @@ try {
   const input = page.getByRole("combobox", { name: "Пошук товарів" });
   await input.waitFor({ timeout: 45_000 });
   console.log("Testing stale requests");
+  const slowRequest = page.waitForRequest((r) => r.url().includes("/api/catalog-page") && r.postDataJSON()?.searchQuery === "slow-query");
   await input.fill("slow-query");
-  await page.waitForRequest((r) => r.url().includes("/api/catalog-page") && r.postDataJSON()?.searchQuery === "slow-query");
+  await slowRequest;
   await input.fill("OC90");
   await page.getByRole("option").filter({ hasText: "Фільтр OC90" }).waitFor();
   await page.waitForTimeout(1000);
@@ -49,8 +54,9 @@ try {
   assert.ok(!(await page.getByRole("option").first().innerText()).includes("вкладене"));
   console.log("Testing invalidation");
   const beforeInvalidation = requests.length;
+  const refreshRequest = page.waitForRequest((r) => r.url().includes("/api/catalog-page") && r.postDataJSON()?.searchQuery === "OC90");
   await page.evaluate(() => window.dispatchEvent(new Event("partson:catalog-invalidated")));
-  await page.waitForRequest((r) => r.url().includes("/api/catalog-page") && r.postDataJSON()?.searchQuery === "OC90");
+  await refreshRequest;
   await page.getByRole("option").waitFor();
   assert.ok(requests.length > beforeInvalidation);
   assert.equal(requests.at(-1).limit, 16, "Suggestions warm the catalog first page");
@@ -63,6 +69,21 @@ try {
   await page.getByRole("button", { name: "Артикул", exact: true }).click();
   await page.getByRole("option").waitFor();
   assert.equal(requests.at(-1).searchFilter, "article");
+
+  await input.fill("brand-only");
+  await page.getByRole("button", { name: "Шукати в усіх полях" }).click();
+  await page.getByRole("option").waitFor();
+  assert.equal(await input.inputValue(), "brand-only");
+  assert.equal(requests.at(-1).searchFilter, "all");
+  await input.fill("no-matches");
+  const vinLink = page.locator(".search-suggest-panel").getByRole("link", { name: "Підібрати за VIN", exact: true });
+  await vinLink.waitFor();
+  assert.equal(await vinLink.getAttribute("href"), "/pidbir-za-vin");
+  assert.equal(await page.getByText("Знайдено 0 товарів", { exact: true }).count(), 0);
+  await input.fill("OC90");
+  await page.getByRole("button", { name: "Фільтр пошуку", exact: true }).click();
+  await page.getByRole("button", { name: "Артикул", exact: true }).click();
+  await page.getByRole("option").waitFor();
 
   console.log("Testing all suggestion pages and retry");
   await input.fill("paged-matches");
@@ -91,7 +112,7 @@ try {
   await page.getByRole("option").waitFor();
 
   await input.fill("щс90");
-  await page.getByText("Пошук за запитом:").waitFor();
+  await page.getByText(/Показано результати для/).waitFor();
   await page.getByRole("button", { name: /Показати всі результати/ }).click();
   await page.waitForURL((url) => url.pathname === "/katalog" && url.searchParams.get("search") === "щс90", { timeout: 60_000 });
   assert.equal(new URL(page.url()).searchParams.get("filter"), "article");

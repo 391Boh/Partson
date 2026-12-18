@@ -7,13 +7,14 @@ import { getCatalogSelectionGuide } from "app/lib/catalog-selection-guide";
 import { isAccessoriesCatalogGroup } from "app/lib/catalog-group-label";
 
 const clean = (value?: string) => (value || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const contains = (text: string, value: string) => {
-  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(value);
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, "iu").test(text);
 };
 // "KYB" next to "KYB335808" reads as a stutter in titles and snippets: a
 // maker the article already starts with is left out (the article is what
-// people search, and the maker stays in the H1 and Product schema).
+// people search, and the maker stays in the specifications and Product schema).
 const articleCarriesMaker = (article: string, maker: string) => {
   const code = article.toLocaleUpperCase("uk-UA").replace(/[^\p{L}\p{N}]/gu, "");
   const brand = maker.toLocaleUpperCase("uk-UA").replace(/[^\p{L}\p{N}]/gu, "");
@@ -71,12 +72,25 @@ const headingParts = ({ name, producer, article, fitmentSource }: ProductHeading
   return { part, code, maker: maker && !contains(part, maker) ? maker : "", vehicle };
 };
 
+// The product page shows the maker and the article in dedicated fields.
+// Some 1C names include them too. Match complete tokens only, never a
+// substring of a model, measurement or another part number.
 export function buildProductSeoHeading(input: ProductHeadingInput) {
-  const { part, code, maker, vehicle } = headingParts(input);
-  const identity = [maker, code && !contains(part, code) ? code : ""].filter(Boolean).join(" ");
-  return vehicle
-    ? { main: [part, identity].filter(Boolean).join(" "), detail: "для " + vehicle }
-    : { main: part, detail: identity };
+  const article = escapeRegExp(clean(input.article));
+  const maker = escapeRegExp(clean(input.producer));
+  let name = clean(input.name);
+  if (article) {
+    const identity = maker ? "(?:" + maker + "\\s+)?" + article : article;
+    name = name.replace(new RegExp("(^|\\s)" + identity + "(?=\\s|$)", "giu"), " ").trim();
+  }
+  // A make inside a fitment such as "для Ford Focus" belongs to the name.
+  if (maker) {
+    name = name.replace(new RegExp("^" + maker + "(?=\\s|$)|\\s" + maker + "$", "giu"), "").trim();
+  }
+  name = name.replace(/^[—–-]\s+|\s+[—–-]$/gu, "").trim();
+  const displayName = name || "Товар";
+  const { part, vehicle } = headingParts({ name: displayName, fitmentSource: input.fitmentSource });
+  return { main: part, detail: vehicle ? "для " + vehicle : "", displayName };
 }
 
 export function buildProductSeoTitle(input: ProductHeadingInput) {
@@ -197,7 +211,36 @@ const lowerFirst = (value: string) =>
   /^\p{Lu}\p{Ll}/u.test(value) ? value[0].toLocaleLowerCase("uk-UA") + value.slice(1) : value;
 
 const DESCRIPTION_MAX_LENGTH = 160;
-const DESCRIPTION_ENDING = " Купити в PartsON: Львів, доставка по Україні.";
+// Every product snippet opens with the buying intent and the two ways to get
+// the part: "Купити <запчастина> у Львові або з доставкою по Україні."
+// "Купити" takes the accusative: a leading feminine noun phrase changes its
+// ending ("Гальмівна колодка" → "гальмівну колодку", "Свічка запалювання" →
+// "свічку запалювання"); masculine, neuter and plural names stay as they are.
+// Adjective endings only after a consonant ("моторна", "гальмівна", "ліва",
+// "задня"), so nouns such as "свічка", "двигуна" or "запалювання" never match.
+const FEMININE_ADJECTIVE = /(?:[рьчжстдмлв]н|ов|ев|єв|ськ|цьк|[іи]в|ав)а$|(?:дн|хн|жн|сн)я$/u;
+const POSTPOSITIVE_ADJECTIVE = FEMININE_ADJECTIVE;
+const toAccusative = (word: string) => word.replace(/а$/u, "у").replace(/я$/u, "ю");
+const isLowerWord = (word: string) => /^\p{Lu}?\p{Ll}+$/u.test(word);
+export const accusativeProductPhrase = (phrase: string) => {
+  const words = phrase.split(" ");
+  let index = 0;
+  // Leading adjectives ("Ліва передня фара"), then the noun itself.
+  while (index < words.length - 1 && isLowerWord(words[index]) && FEMININE_ADJECTIVE.test(words[index].toLocaleLowerCase("uk-UA")) &&
+    isLowerWord(words[index + 1]) && /[ая]$/u.test(words[index + 1])) {
+    words[index] = toAccusative(words[index]);
+    index += 1;
+  }
+  if (!isLowerWord(words[index] || "") || !/[ая]$/u.test(words[index])) return phrase;
+  words[index] = toAccusative(words[index]);
+  index += 1;
+  // An adjective after the noun ("Олива моторна" → "оливу моторну").
+  if (index < words.length && isLowerWord(words[index]) && POSTPOSITIVE_ADJECTIVE.test(words[index])) {
+    words[index] = toAccusative(words[index]);
+  }
+  return words.join(" ");
+};
+const buyLead = (subject: string) => `Купити ${lowerFirst(accusativeProductPhrase(subject))} у Львові або з доставкою по Україні.`;
 const DESCRIPTION_VIN = " Оригінали й аналоги, перевірка сумісності за VIN.";
 
 export function buildProductMetaDescription(options: ProductDescriptionInput) {
@@ -209,9 +252,9 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
     const label = name || clean(options.subGroup || options.group) || "Автотовар";
     const identity = identityParts(options.producer, options.article)
       .filter(value => value && !contains(label, value)).join(" — ");
-    const identitySuffix = identity ? ` — ${identity}` : "";
-    const budget = DESCRIPTION_MAX_LENGTH - DESCRIPTION_ENDING.length - identitySuffix.length - 1;
-    return trimSeoDescription(`${short(label, Math.max(20, budget))}${identitySuffix}.${DESCRIPTION_ENDING}`);
+    const identitySuffix = identity ? ` ${identity.replace(/ — /g, " ")}` : "";
+    const budget = DESCRIPTION_MAX_LENGTH - buyLead("").length - identitySuffix.length;
+    return trimSeoDescription(buyLead(`${short(label, Math.max(20, budget))}${identitySuffix}`));
   }
   const category = [options.subGroup, options.group, options.category]
     .map(value => formatCatalogLabel(clean(value).replace(/\s*\(([^()]+)\)/gu, (match: string, note: string, offset: number, label: string) =>
@@ -234,7 +277,8 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
   // (singular), which cars it fits — what buyers search next to the name —
   // and how to buy. No price or stock: those change faster than Google
   // recrawls.
-  const budget = DESCRIPTION_MAX_LENGTH - DESCRIPTION_ENDING.length - subject.length - " для .".length;
+  const lead = buyLead(subject);
+  const budget = DESCRIPTION_MAX_LENGTH - lead.length - " Підходить для .".length;
   const fallbackVehicle = namedPart ? nameVehicle(name, namedPart) : "";
   // 1C's fitment line is sometimes cut short and misses the very cars the
   // name lists ("…T5 TOURAN GOLF PASSAT" fitted to Audi and Seat only): the
@@ -252,18 +296,18 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
   const kindIsCategory = Array.from(stems(category)).some(stem => kindStems.has(stem));
   // A fitment line ending in its own period ("Renault K4M.") must not end
   // the sentence twice.
-  const lead = vehicles
-    ? `${subject} для ${vehicles.replace(/[\s.,;:]+$/u, "")}.`
+  const details = vehicles
+    ? ` Підходить для ${vehicles.replace(/[\s.,;:]+$/u, "")}.`
     : kindIsCategory
-      ? `${subject}.`
-      : `${subject} — ${lowerFirst(category)}.`;
-  const description = `${lead}${DESCRIPTION_ENDING}`;
+      ? ""
+      : ` ${category}.`;
+  const description = `${lead}${details}`;
   const tip = selectionTip(options.subGroup || "") || selectionTip(options.group || "");
   if (tip && description.length + tip.length + 1 <= DESCRIPTION_MAX_LENGTH) {
-    return trimSeoDescription(`${lead} ${tip}${DESCRIPTION_ENDING}`);
+    return trimSeoDescription(`${description} ${tip}`);
   }
   return trimSeoDescription(
-    description.length + DESCRIPTION_VIN.length <= DESCRIPTION_MAX_LENGTH ? `${lead}${DESCRIPTION_VIN}${DESCRIPTION_ENDING}` : description
+    description.length + DESCRIPTION_VIN.length <= DESCRIPTION_MAX_LENGTH ? `${description}${DESCRIPTION_VIN}` : description
   );
 }
 

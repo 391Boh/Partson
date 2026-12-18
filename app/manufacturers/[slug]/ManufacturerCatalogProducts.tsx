@@ -235,6 +235,7 @@ export default function ManufacturerCatalogProducts({
         producer: item.producer || undefined,
         price: priceUAH,
         quantity: qtyToAdd,
+        maxQty: item.quantity ?? undefined,
         category: item.category || undefined,
         group: item.group || undefined,
         subGroup: item.subGroup || undefined,

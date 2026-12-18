@@ -119,6 +119,7 @@ export default function GroupCatalogCards({
         price: promoUAH ?? item.priceUAH,
         ...(promoUAH != null ? { originalPrice: item.priceUAH, isPromoPrice: true } : {}),
         quantity: qtyToAdd,
+        maxQty: item.quantity ?? undefined,
         category: item.category || undefined,
         group: item.group || undefined,
         subGroup: item.subGroup || undefined,

@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import SmartLink from "app/components/SmartLink";
 import ProductCardImage from "app/components/ProductCardImage";
 import {
-  Search, Clock, X, ChevronRight,
-  PackageCheck, PackageX, SlidersHorizontal, ChevronDown, LayoutGrid, Factory,
+  Search, Clock, X, ChevronRight, CarFront,
+  PackageCheck, SlidersHorizontal, ChevronDown, LayoutGrid, Factory,
 } from "lucide-react";
 import {
   safeGetStorageItem,
@@ -416,7 +416,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
   const barActive = dropdown && (hasSugg || history.length > 0);
 
   return (
-    <div ref={wrapperRef} className="relative w-full max-w-full" suppressHydrationWarning>
+    <div ref={wrapperRef} className="relative w-full min-w-0 max-w-full" suppressHydrationWarning>
 
       {/* ── Search bar row ──────────────────────────────────────────────── */}
       {/*
@@ -474,7 +474,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
           <button
             type="button"
             aria-label="Очистити"
-            className="shrink-0 rounded-full p-2 text-slate-500 transition-colors duration-300 ease-out hover:bg-white/[0.06] hover:text-slate-200"
+            className="grid w-10 shrink-0 self-stretch place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-200"
             onClick={() => { setQuery(""); inputRef.current?.focus(); }}
           >
             <X size={14} strokeWidth={2.5} />
@@ -485,8 +485,9 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
         <button
           type="button"
           aria-label="Фільтр пошуку"
+          aria-expanded={filterOpen}
           onClick={() => { setFilterOpen(v => !v); setDropdown(false); }}
-          className={`flex min-w-10 self-stretch shrink-0 items-center justify-center gap-1 border-l border-white/12 bg-[image:linear-gradient(180deg,rgba(255,255,255,0.07),rgba(255,255,255,0.015))] px-2.5 text-[11px] font-bold uppercase tracking-[0.06em] shadow-[inset_1px_0_0_rgba(255,255,255,0.025),inset_0_1px_0_rgba(255,255,255,0.07)] transition-[background-color,color,box-shadow] duration-300 ease-out sm:min-w-12 ${
+          className={`flex min-w-11 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-200 self-stretch shrink-0 items-center justify-center gap-1 border-l border-white/12 bg-[image:linear-gradient(180deg,rgba(255,255,255,0.07),rgba(255,255,255,0.015))] px-2.5 text-[11px] font-bold uppercase tracking-[0.06em] shadow-[inset_1px_0_0_rgba(255,255,255,0.025),inset_0_1px_0_rgba(255,255,255,0.07)] transition-[background-color,color,box-shadow] duration-300 ease-out sm:min-w-12 ${
             filterOpen
               ? "!bg-sky-500/15 text-sky-200 shadow-[inset_0_3px_8px_rgba(2,6,23,0.30),inset_1px_0_0_rgba(255,255,255,0.04)]"
               : filter !== "all"
@@ -516,7 +517,8 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
             <button
               key={f.value}
               type="button"
-              className={`flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-[12.5px] font-semibold transition-colors duration-300 ease-out ${
+              aria-pressed={filter === f.value}
+              className={`flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-[13px] font-semibold transition-colors duration-300 ease-out ${
                 filter === f.value
                   ? "bg-sky-500/[0.13] text-sky-300"
                   : "text-slate-300 hover:bg-white/[0.07] hover:text-white"
@@ -536,26 +538,27 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
       {dropdown && hasSugg && (
         <div className={`${dropClass} search-suggest-panel`}>
 
-          {/* header */}
-          <div className="flex min-h-12 items-center justify-between border-b border-white/[0.08] bg-white/[0.035] px-3.5 py-2.5 sm:px-4">
-            <div className="min-w-0">
-              <p className="truncate text-[13px] font-bold text-slate-100">
-                {totalCount != null
-                  ? <>Знайдено <span className="tabular-nums text-sky-200">{formattedTotalCount}</span> {pluralizeProducts(totalCount)}</>
-                  : "Пошук товарів"}
-                {filter !== "all" ? <span className="font-semibold text-slate-400"> · {activeLabel}</span> : null}
-              </p>
-              {fallback ? (
-                <p className="mt-0.5 truncate text-[12px] font-medium text-slate-400">
-                  Показано результати для <span className="font-semibold text-amber-300">«{fallback}»</span>
+          {(loading || suggestions.length > 0) && (
+            <div className="flex min-h-12 items-center justify-between border-b border-white/[0.08] bg-white/[0.035] px-3.5 py-2.5 sm:px-4">
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-bold text-slate-100">
+                  {totalCount != null
+                    ? <>Знайдено <span className="tabular-nums text-sky-200">{formattedTotalCount}</span> {pluralizeProducts(totalCount)}</>
+                    : "Пошук товарів"}
+                  {filter !== "all" ? <span className="font-semibold text-slate-400"> · {activeLabel}</span> : null}
                 </p>
-              ) : null}
+                {fallback ? (
+                  <p className="mt-0.5 truncate text-[12px] font-medium text-slate-400">
+                    Показано результати для <span className="font-semibold text-amber-300">«{fallback}»</span>
+                  </p>
+                ) : null}
+              </div>
+              {loading
+                ? <span className="ml-3 inline-flex items-center gap-2 rounded-full border border-sky-300/10 bg-sky-400/[0.06] px-2.5 py-1 text-[10px] font-semibold text-sky-300/80"><span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-slate-600 border-t-sky-400" />Оновлення</span>
+                : null
+              }
             </div>
-            {loading
-              ? <span className="ml-3 inline-flex items-center gap-2 rounded-full border border-sky-300/10 bg-sky-400/[0.06] px-2.5 py-1 text-[10px] font-semibold text-sky-300/80"><span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-slate-600 border-t-sky-400" />Оновлення</span>
-              : null
-            }
-          </div>
+          )}
 
           {/* empty */}
           {loading && suggestions.length === 0 && (
@@ -574,14 +577,43 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
           )}
 
           {!loading && suggestions.length === 0 && (
-            <div className="flex flex-col items-center gap-2.5 px-4 py-9 text-center">
-              <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
-                <PackageX size={19} className="text-slate-500" strokeWidth={1.6} aria-hidden="true" />
-              </span>
-              <p className="text-[13px] font-bold text-slate-300">{searchError || "Товарів за цим запитом немає"}</p>
-              {searchError
-                ? <button type="button" className="text-sm text-sky-300 underline" onClick={() => setRetry((value) => value + 1)}>Повторити пошук</button>
-                : <p className="max-w-[28ch] text-[11px] leading-relaxed text-slate-500">Перевірте артикул або спробуйте коротшу назву</p>}
+            <div className="px-4 pt-4 pb-1">
+              <p role="status" className="text-[15px] font-bold leading-snug text-white">
+                {searchError || "Товарів за цим запитом немає"}
+              </p>
+              {searchError ? (
+                <button type="button" className="mt-1 min-h-11 text-sm font-semibold text-sky-200 underline underline-offset-4" onClick={() => setRetry(value => value + 1)}>
+                  Повторити пошук
+                </button>
+              ) : (
+                <>
+                  <p className="mt-1 text-[13px] leading-5 text-slate-200">
+                    {filter === "all"
+                      ? "Перевірте артикул, скоротіть назву або надішліть VIN для підбору деталі."
+                      : `Зараз пошук обмежено полем «${activeLabel}».`}
+                  </p>
+                  {filter !== "all" && (
+                    <button
+                      type="button"
+                      className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-200 px-3 text-sm font-bold text-sky-950 hover:bg-sky-100"
+                      onClick={() => { setFilter("all"); inputRef.current?.focus(); }}
+                    >
+                      <Search size={16} aria-hidden="true" />
+                      Шукати в усіх полях
+                    </button>
+                  )}
+                  <SmartLink
+                    href="/pidbir-za-vin"
+                    prefetch={false}
+                    className="mt-2 flex min-h-11 items-center gap-2 rounded-md text-sm font-bold text-sky-200 hover:text-white hover:underline"
+                    onNavigate={() => { setDropdown(false); setQuery(""); }}
+                  >
+                    <CarFront size={18} aria-hidden="true" />
+                    Підібрати за VIN
+                    <ChevronRight className="ml-auto" size={16} aria-hidden="true" />
+                  </SmartLink>
+                </>
+              )}
             </div>
           )}
 
@@ -611,7 +643,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
           ) : null}
 
           {/* items */}
-          <div id={listId} role="listbox" aria-label="Знайдені товари" aria-busy={loading || loadingMore} className="search-suggest-list max-h-[min(62svh,410px)] space-y-1 overflow-y-auto overscroll-contain p-1.5 [scrollbar-gutter:stable] sm:p-2">
+          <div id={listId} role="listbox" aria-label="Знайдені товари" hidden={suggestions.length === 0} aria-busy={loading || loadingMore} className="search-suggest-list max-h-[min(62svh,410px)] space-y-1 overflow-y-auto overscroll-contain p-1.5 [scrollbar-gutter:stable] sm:p-2">
           {suggestions.map((p, i) => {
             const displayName = suggestionDisplayName(p.name) || p.article || p.code;
             const priceStr = formatUAH(p.priceEuro, euroRate);
@@ -626,7 +658,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
               !promoStr && p.hasPromo && typeof p.promoPercent === "number" && p.promoPercent > 0 && p.promoPercent < 100
                 ? Math.round(p.promoPercent)
                 : null;
-            const inStock  = typeof p.quantity === "number" ? p.quantity > 0 : true;
+            const inStock = Number.isFinite(p.quantity) && p.quantity > 0;
             const productHref = buildProductPath({
               code: p.code,
               article: p.article,
@@ -641,7 +673,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
                 aria-selected={activeIndex === i}
                 style={activeIndex === i ? { backgroundColor: "rgba(125,211,252,0.15)" } : undefined}
                 href={productHref}
-                className="font-ui group relative flex w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-[15px] border border-transparent bg-white/[0.025] px-2.5 py-2.5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.025)] transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-sky-300/15 hover:bg-sky-300/[0.065] hover:shadow-[0_9px_22px_rgba(2,6,23,0.22),inset_0_1px_0_rgba(255,255,255,0.045)] active:translate-y-0 active:bg-white/[0.08] sm:gap-3 sm:px-3 sm:py-3"
+                className="font-ui group relative grid w-full grid-cols-[48px_minmax(0,1fr)] cursor-pointer items-center gap-x-2.5 gap-y-1.5 min-[480px]:flex overflow-hidden rounded-[15px] border border-transparent bg-white/[0.025] px-2.5 py-2.5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.025)] transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-sky-300/15 hover:bg-sky-300/[0.065] hover:shadow-[0_9px_22px_rgba(2,6,23,0.22),inset_0_1px_0_rgba(255,255,255,0.045)] active:translate-y-0 active:bg-white/[0.08] sm:gap-3 sm:px-3 sm:py-3"
                 onClick={() => {
                   const price =
                     typeof p.priceEuro === "number" &&
@@ -671,35 +703,35 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
                   setDropdown(false); setQuery("");
                 }}
               >
-                <div className="h-12 w-12 shrink-0 sm:h-14 sm:w-14">
+                <div className="h-12 w-12 shrink-0 max-[480px]:self-start sm:h-14 sm:w-14">
                   <SuggestionImage code={p.code} article={p.article} name={displayName} hasPhoto={p.hasPhoto} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 text-[12.5px] font-bold leading-[1.3] tracking-[-0.01em] text-slate-100 transition-colors group-hover:text-white sm:text-[13.5px]">
+                  <p className="line-clamp-2 wrap-anywhere text-[13px] font-bold leading-[1.3] tracking-[-0.01em] text-slate-100 transition-colors group-hover:text-white sm:text-[13.5px]">
                     {displayName}
                   </p>
                   <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
                     {p.article && (
-                      <span className="rounded-md border border-white/[0.07] bg-white/[0.055] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-400">
+                      <span className="rounded-md border border-white/[0.07] bg-white/[0.055] px-1.5 py-0.5 max-w-full truncate font-mono text-[11px] font-semibold text-slate-200">
                         {p.article}
                       </span>
                     )}
                     {p.producer && (
-                      <span className="max-w-[90px] truncate rounded-md bg-sky-400/[0.07] px-1.5 py-0.5 text-[9.5px] font-bold text-sky-300/80 sm:max-w-[150px]">
+                      <span className="max-w-[90px] truncate rounded-md bg-sky-400/[0.07] px-1.5 py-0.5 text-[11px] font-bold text-sky-200 sm:max-w-[150px]">
                         {p.producer}
                       </span>
                     )}
                   </div>
                 </div>
-                <div className="ml-0.5 flex max-w-[104px] shrink-0 flex-col items-end justify-center gap-1.5 self-stretch sm:ml-1 sm:max-w-none">
+                <div className="col-start-2 flex flex-wrap items-center justify-between gap-1.5 min-[480px]:ml-0.5 min-[480px]:shrink-0 min-[480px]:flex-col min-[480px]:items-end min-[480px]:justify-center">
                   {promoStr ? (
                     <span className="flex flex-col items-end leading-none">
                       {priceStr ? (
-                        <s className="whitespace-nowrap text-[10px] font-bold text-slate-500 decoration-rose-400/80 sm:text-[11px]">
+                        <s className="whitespace-nowrap text-[11px] font-bold text-slate-300 decoration-rose-400/80 sm:text-[11px]">
                           <span className="sr-only">Звичайна ціна: </span>{priceStr}
                         </s>
                       ) : null}
-                      <span className="mt-0.5 whitespace-nowrap text-[12px] font-black tracking-[-0.02em] text-rose-300 sm:text-[13.5px]">
+                      <span className="mt-0.5 whitespace-nowrap text-[14px] font-black tracking-[-0.02em] text-rose-300 sm:text-[13.5px]">
                         <span className="sr-only">Ціна зі знижкою: </span>{promoStr}
                       </span>
                     </span>
@@ -710,23 +742,23 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
                           −{teaserPercent}%
                         </span>
                       ) : null}
-                      <span className="whitespace-nowrap text-[12px] font-black tracking-[-0.02em] text-emerald-300 sm:text-[13.5px]">{priceStr}</span>
+                      <span className="whitespace-nowrap text-[14px] font-black tracking-[-0.02em] text-emerald-300 sm:text-[13.5px]">{priceStr}</span>
                     </span>
                   ) : (
-                    <span className="text-right text-[9px] font-semibold leading-tight text-slate-600 sm:text-[10px]">Ціна за запитом</span>
+                    <span className="text-[12px] font-semibold leading-tight text-slate-200">Ціна за запитом</span>
                   )}
-                  <span className={`flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${inStock ? "border-emerald-300/10 bg-emerald-400/[0.07] text-emerald-400/90" : "border-rose-300/10 bg-rose-400/[0.07] text-rose-300/80"}`}>
-                    {inStock
-                      ? <>
-                          <PackageCheck size={10} strokeWidth={2.5} aria-hidden="true" />
-                          <span className="whitespace-nowrap">
-                            <span className={typeof p.quantity === "number" ? "max-sm:sr-only" : "max-[360px]:hidden"}>В наявності{typeof p.quantity === "number" ? " · " : ""}</span>
-                            {typeof p.quantity === "number" && <span className="tabular-nums">{p.quantity} шт.</span>}
-                          </span>
-                        </>
-                      : <><PackageX size={10} strokeWidth={2.5} aria-hidden="true" /><span>Немає</span></>
-                    }
-                  </span>
+                  {inStock ? (
+                    <span className="flex items-center gap-1 whitespace-nowrap rounded-full border border-emerald-300/15 bg-emerald-400/[0.07] px-1.5 py-0.5 text-[11px] font-semibold text-emerald-200">
+                      <PackageCheck size={12} aria-hidden="true" />
+                      <span className="max-sm:sr-only">В наявності · </span>
+                      <span className="tabular-nums">{p.quantity} шт.</span>
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-200">
+                      <Clock size={12} aria-hidden="true" />
+                      {p.quantity === 0 && (priceStr || promoStr) ? "Під замовлення" : "Наявність уточнюйте"}
+                    </span>
+                  )}
                 </div>
               </SmartLink>
             );
@@ -766,14 +798,14 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
       {dropdown && !hasSugg && history.length > 0 && (
         <div className={dropClass}>
           <div className="flex items-center justify-between border-b border-white/[0.07] bg-white/[0.03] px-4 py-2.5">
-            <span className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.10em] text-slate-500">
+            <span className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.06em] text-slate-300">
               <Clock size={10} strokeWidth={2} />
               Історія
             </span>
             <button
               type="button"
               aria-label="Очистити історію"
-              className="text-[10.5px] font-semibold text-slate-600 transition-colors hover:text-rose-400"
+              className="min-h-9 text-[12px] font-semibold text-sky-200 transition-colors hover:text-rose-200"
               onClick={() => {
                 if (typeof window !== "undefined") safeRemoveStorageItem(window.localStorage, "searchHistory");
                 setHistory([]);

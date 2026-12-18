@@ -22,12 +22,16 @@ import {
   Gift,
   Percent,
   Handshake,
+  Minus,
+  Plus,
   Trash2,
   Ban,
 } from 'lucide-react';
 import OrderCancelControl from './OrderCancelControl';
 import Link from 'next/link';
 import { getNovaPoshtaTrackingUrl, isNovaPoshtaDelivery } from 'app/lib/order-tracking';
+import { buildProductPath, buildVisibleProductName } from 'app/lib/product-url';
+import { cartQuantityLimit } from 'app/lib/cart-quantity';
 import { useCart } from 'app/context/CartContext';
 import { pluralizePositions, pluralizeUk } from 'app/lib/pluralize-uk';
 import { pushEcommerceEvent } from 'app/lib/gtm';
@@ -94,7 +98,7 @@ interface PastOrder {
 type FirstOrderDiscountStatus = 'loading' | 'guest' | 'eligible' | 'used' | 'error';
 
 const Order: React.FC<OrderProps> = ({ onClose }) => {
-  const { cartItems, removeFromCart, clearCart } = useCart();
+  const { cartItems, adjustCartQuantity, removeFromCart, clearCart } = useCart();
   const hasItems = cartItems.length > 0;
   const [isOrdering, setIsOrdering] = useState(false);
   const [showPastOrders, setShowPastOrders] = useState(false);
@@ -459,7 +463,7 @@ const Order: React.FC<OrderProps> = ({ onClose }) => {
           <p className="cw-hub-sub">
             {view === 'cart'
               ? hasItems
-                ? `${cartItems.length} ${pluralizePositions(cartItems.length)} · ${totalUnits} шт. · ${currencyFormatter.format(payableAmount)} грн`
+                ? `${cartItems.length} ${pluralizePositions(cartItems.length)} · ${totalUnits} шт. · ${currencyFormatter.format(payableAmount)} грн`
                 : 'Кошик порожній'
               : user && pastOrders.length > 0
                 ? `${pastOrders.length} ${pluralizeUk(pastOrders.length, 'замовлення', 'замовлення', 'замовлень')} на ${currencyFormatter.format(totalPastOrdersAmount)} грн`
@@ -705,7 +709,7 @@ const Order: React.FC<OrderProps> = ({ onClose }) => {
               </span>
               <p className="cw-empty-title">Замовлень ще немає</p>
               <p className="cw-empty-text">Оформлені замовлення з&apos;являться тут разом зі статусом доставки.</p>
-              <Link href="/katalog" className="soft-primary-button inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold">
+              <Link href="/katalog" prefetch={false} onNavigate={onClose} className="soft-primary-button inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold">
                 Перейти в каталог
                 <ArrowRight size={18} aria-hidden="true" />
               </Link>
@@ -733,10 +737,105 @@ const Order: React.FC<OrderProps> = ({ onClose }) => {
 
         <div className="app-panel-scroll min-h-0 flex-1 overflow-y-auto sm:pr-1">
           <div className="space-y-2 pb-1">
-        {orderRewards}
-        {hasItems ? (
-          <>
-            {(shouldShowPartnerPanel || shouldShowFirstOrderDiscountPanel || hasPromoItems) && (
+            {hasItems && (
+              <section className="cw-list" aria-labelledby="cart-items-title">
+                <h4 id="cart-items-title" className="cw-list-title">
+                  Товари <span className="cw-list-count">{totalUnits} шт.</span>
+                </h4>
+                <ul className="cw-list-rows">
+                  {cartItems.map((item, index) => {
+                    const itemName = buildVisibleProductName(item.name);
+                    const limit = cartQuantityLimit(item);
+                    const quantityLabel = `${itemName}, ${item.article || item.code}`;
+                    const lineTotal = (item.price || 0) * (item.quantity || 1);
+                    const itemHref = buildProductPath(item);
+
+                    return (
+                      <li key={item.code || index} className="cw-cart-row">
+                        <Link
+                          href={itemHref}
+                          prefetch={false}
+                          onNavigate={onClose}
+                          className="cw-cart-thumb"
+                          aria-label={`Переглянути ${itemName}`}
+                          tabIndex={-1}
+                        >
+                          <ProductCardImage
+                            productCode={item.code}
+                            articleHint={item.article}
+                            alt={itemName}
+                            loadingMode={index < 2 ? 'eager' : 'lazy'}
+                            fetchPriority={index < 2 ? 'high' : 'low'}
+                            className="rounded-[8px] bg-white [&_span]:hidden"
+                          />
+                        </Link>
+
+                        <div className="min-w-0">
+                          <Link href={itemHref} prefetch={false} onNavigate={onClose} className="cw-cart-name">
+                            {itemName}
+                          </Link>
+                          <p className="cw-cart-meta">
+                            {item.article && <span className="max-w-full truncate" title={item.article}>{item.article}</span>}
+                            {item.producer && <span>{item.producer}</span>}
+                            {item.isPromoPrice && <span className="cw-cart-promo">Акція</span>}
+                          </p>
+                          <p className="cw-cart-unit">
+                            {item.isPromoPrice && item.originalPrice ? (
+                              <s>{currencyFormatter.format(item.originalPrice)}</s>
+                            ) : null}
+                            {currencyFormatter.format(item.price || 0)} грн × {item.quantity} шт.
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(item.code)}
+                          className="cw-cart-remove"
+                          aria-label={`Видалити ${quantityLabel}`}
+                          title="Видалити з кошика"
+                        >
+                          <Trash2 size={17} strokeWidth={2} aria-hidden="true" />
+                        </button>
+
+                        <div className="cw-cart-controls">
+                          <div className="cw-quantity" role="group" aria-label={`Кількість товару ${quantityLabel}`}>
+                            <button
+                              type="button"
+                              disabled={item.quantity <= 1}
+                              onClick={() => adjustCartQuantity(item.code, -1)}
+                              aria-label={`Зменшити кількість ${quantityLabel}`}
+                            >
+                              <Minus size={17} aria-hidden="true" />
+                            </button>
+                            <span>{item.quantity}</span>
+                            <button
+                              type="button"
+                              disabled={item.quantity >= limit}
+                              onClick={() => adjustCartQuantity(item.code, 1)}
+                              aria-label={`Збільшити кількість ${quantityLabel}`}
+                            >
+                              <Plus size={17} aria-hidden="true" />
+                            </button>
+                          </div>
+                          <div className="cw-cart-amount">
+                            <span className="cw-cart-total">
+                              {currencyFormatter.format(lineTotal)} <small>грн</small>
+                            </span>
+                            {item.quantity >= limit ? (
+                              <span className="cw-cart-limit">Максимум {limit} шт.</span>
+                            ) : item.maxQty === 0 ? (
+                              <span className="cw-cart-limit">Під замовлення</span>
+                            ) : null}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+            {orderRewards}
+            {hasItems && (shouldShowPartnerPanel || shouldShowFirstOrderDiscountPanel || hasPromoItems) && (
               <section className="cw-list cw-perks" aria-label="Знижки та вигоди">
                 <ul className="cw-list-rows">
                   {shouldShowPartnerPanel && (
@@ -808,93 +907,27 @@ const Order: React.FC<OrderProps> = ({ onClose }) => {
                 </ul>
               </section>
             )}
-
-            <section className="cw-list" aria-labelledby="cart-items-title">
-              <h4 id="cart-items-title" className="cw-list-title">
-                Товари <span className="cw-list-count">{totalUnits} шт.</span>
-              </h4>
-              <ul className="cw-list-rows">
-              {cartItems.map((item, index) => {
-                const itemName = item.name?.replace(/\s*\(.*?\)/g, '') || 'Товар';
-                const lineTotal = (item.price || 0) * (item.quantity || 1);
-                const itemSearchHref = `/katalog?search=${encodeURIComponent(itemName)}&filter=all`;
-
-                return (
-                  <li key={item.code || index} className="cw-cart-row">
-                    <Link
-                      href={itemSearchHref}
-                      className="cw-cart-thumb"
-                      aria-label={`Переглянути ${itemName}`}
-                      tabIndex={-1}
-                    >
-                      <ProductCardImage
-                        productCode={item.code}
-                        articleHint={item.article}
-                        alt={itemName}
-                        loadingMode={index < 2 ? 'eager' : 'lazy'}
-                        fetchPriority={index < 2 ? 'high' : 'low'}
-                        className="rounded-[8px] bg-white [&_span]:hidden"
-                      />
-                    </Link>
-
-                    <div className="min-w-0">
-                      <Link href={itemSearchHref} className="cw-cart-name">
-                        {itemName}
-                      </Link>
-                      <p className="cw-cart-meta">
-                        {item.article && <span className="max-w-full truncate" title={item.article}>{item.article}</span>}
-                        {item.producer && <span>{item.producer}</span>}
-                        {item.isPromoPrice && <span className="cw-cart-promo">Акція</span>}
-                      </p>
-                      <p className="cw-cart-unit">
-                        {item.isPromoPrice && item.originalPrice ? (
-                          <s>{currencyFormatter.format(item.originalPrice)}</s>
-                        ) : null}
-                        {currencyFormatter.format(item.price || 0)} грн × {item.quantity} шт.
-                      </p>
-                    </div>
-
-                    <div className="cw-cart-side">
-                      <span className="cw-cart-total">
-                        {currencyFormatter.format(lineTotal)} <small>грн</small>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => removeFromCart(item.code)}
-                        className="cw-cart-remove"
-                        aria-label={`Видалити ${itemName}`}
-                        title="Видалити з кошика"
-                      >
-                        <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-              </ul>
-            </section>
-          </>
-        ) : (
-          <div className="cw-empty">
-            <span className="cw-empty-icon" aria-hidden="true">
-              <ShoppingCart size={24} />
-            </span>
-            <p className="cw-empty-title">Кошик порожній</p>
-            <p className="cw-empty-text">
-              Додайте товари з каталогу — тут з&apos;явиться сума і кнопка оформлення.
-            </p>
-            <Link href="/katalog" className="soft-primary-button inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold">
-              Перейти в каталог
-              <ArrowRight size={18} aria-hidden="true" />
-            </Link>
-          </div>
-        )}
+            {!hasItems && (
+              <div className="cw-empty">
+                <span className="cw-empty-icon" aria-hidden="true">
+                  <ShoppingCart size={24} />
+                </span>
+                <p className="cw-empty-title">Кошик порожній</p>
+                <p className="cw-empty-text">
+                  Додайте товари з каталогу — тут з&apos;явиться сума і кнопка оформлення.
+                </p>
+                <Link href="/katalog" className="soft-primary-button inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold">
+                  Перейти в каталог
+                  <ArrowRight size={18} aria-hidden="true" />
+                </Link>
+              </div>
+            )}
           </div>
         </div>
 
         {hasItems && (
           <div className="cw-checkout-bar">
-            <div className="cw-checkout-sum">
+            <div className="cw-checkout-sum" aria-live="polite" aria-atomic="true">
               <span className="cw-checkout-label">До оплати</span>
               <span className="cw-checkout-value">
                 {currencyFormatter.format(payableAmount)} <small>грн</small>

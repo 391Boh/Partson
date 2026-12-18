@@ -5,6 +5,8 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import CartAddedFeedback from "app/components/CartAddedFeedback";
 import { CART_ADDED_EVENT, type CartAddedDetail } from "app/lib/cart-feedback";
 
+import type { CatalogInvalidationDetail } from 'app/lib/catalog-client-cache';
+import { cartQuantityLimit } from 'app/lib/cart-quantity';
 import { pushEcommerceEvent } from 'app/lib/gtm';
 
 interface CartItem {
@@ -16,6 +18,7 @@ interface CartItem {
   originalPrice?: number;
   isPromoPrice?: boolean;
   quantity: number;
+  maxQty?: number;
   category?: string;
   group?: string;
   subGroup?: string;
@@ -24,10 +27,34 @@ interface CartItem {
 interface CartContextType {
   cartItems: CartItem[];
   addToCart: (item: CartItem) => void;
+  adjustCartQuantity: (code: string, delta: -1 | 1) => void;
   removeFromCart: (code: string) => void;
   undoAddToCart: (code: string, quantity: number) => void;
   getCartQuantity: () => number;
   clearCart: () => void;
+}
+
+function canAdjust(item: CartItem, delta: -1 | 1) {
+  return delta > 0 ? item.quantity < cartQuantityLimit(item) : item.quantity > 1;
+}
+
+function trackQuantityChange(item: CartItem, delta: number) {
+  const quantity = Math.abs(delta);
+  pushEcommerceEvent(delta > 0 ? "add_to_cart" : "remove_from_cart", {
+    currency: "UAH",
+    value: item.price * quantity,
+    items: [{
+      item_id: item.code,
+      item_name: item.name,
+      ...(item.producer ? { item_brand: item.producer } : {}),
+      ...(item.category ? { item_category: item.category } : {}),
+      ...(item.group ? { item_category2: item.group } : {}),
+      ...(item.subGroup ? { item_category3: item.subGroup } : {}),
+      ...(item.article ? { item_variant: item.article } : {}),
+      price: item.price,
+      quantity,
+    }],
+  });
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -73,6 +100,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
             typeof item.quantity === 'number' && Number.isFinite(item.quantity)
               ? Math.max(1, Math.trunc(item.quantity))
               : 1,
+          maxQty: typeof item.maxQty === 'number' && Number.isSafeInteger(item.maxQty) && item.maxQty >= 0
+            ? item.maxQty
+            : undefined,
           category: typeof item.category === 'string' ? item.category : undefined,
           group: typeof item.group === 'string' ? item.group : undefined,
           subGroup: typeof item.subGroup === 'string' ? item.subGroup : undefined,
@@ -112,6 +142,26 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    // Reuse stock confirmed by a catalog edit. Keep the buyer's selection
+    // visible even if stock fell, so they can decide how to adjust it.
+    const onCatalogUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<CatalogInvalidationDetail>).detail;
+      const code = detail?.code?.trim().toLowerCase();
+      const quantity = detail?.quantity;
+      if (!code || typeof quantity !== 'number' || !Number.isSafeInteger(quantity) || quantity < 0) return;
+      setCartItems(previous => {
+        const index = previous.findIndex(item => item.code.trim().toLowerCase() === code);
+        if (index < 0 || previous[index].maxQty === quantity) return previous;
+        const next = [...previous];
+        next[index] = { ...next[index], maxQty: quantity };
+        return next;
+      });
+    };
+    window.addEventListener('partson:catalog-invalidated', onCatalogUpdate);
+    return () => window.removeEventListener('partson:catalog-invalidated', onCatalogUpdate);
+  }, []);
+
+  useEffect(() => {
     // Hydration starts with an empty server-compatible cart. Persist only
     // after restoration so that first effect cannot overwrite stored items.
     if (!cartRestored) return;
@@ -138,27 +188,21 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     window.dispatchEvent(new CustomEvent<CartAddedDetail>(CART_ADDED_EVENT, { detail: item }));
   }, []);
 
+  const adjustCartQuantity = useCallback((code: string, delta: -1 | 1) => {
+    const current = cartItems.find(item => item.code === code);
+    if (!current || !canAdjust(current, delta)) return;
+
+    setCartItems(previous => previous.map(item =>
+      item.code === code && canAdjust(item, delta)
+        ? { ...item, quantity: item.quantity + delta }
+        : item
+    ));
+    trackQuantityChange(current, delta);
+  }, [cartItems]);
+
   const removeFromCart = useCallback((code: string) => {
     const removed = cartItems.find(p => p.code === code);
-    if (removed) {
-      pushEcommerceEvent("remove_from_cart", {
-        currency: "UAH",
-        value: removed.price * removed.quantity,
-        items: [
-          {
-            item_id: removed.code,
-            item_name: removed.name,
-            ...(removed.producer ? { item_brand: removed.producer } : {}),
-            ...(removed.category ? { item_category: removed.category } : {}),
-            ...(removed.group ? { item_category2: removed.group } : {}),
-            ...(removed.subGroup ? { item_category3: removed.subGroup } : {}),
-            ...(removed.article ? { item_variant: removed.article } : {}),
-            price: removed.price,
-            quantity: removed.quantity,
-          },
-        ],
-      });
-    }
+    if (removed) trackQuantityChange(removed, -removed.quantity);
     setCartItems(prev => prev.some(p => p.code === code) ? prev.filter(p => p.code !== code) : prev);
   }, [cartItems]);
 
@@ -167,24 +211,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const undoAddToCart = useCallback((code: string, quantity: number) => {
     const current = cartItems.find(p => p.code === code);
     if (!current || quantity <= 0) return;
-    const undone = Math.min(quantity, current.quantity);
-    pushEcommerceEvent("remove_from_cart", {
-      currency: "UAH",
-      value: current.price * undone,
-      items: [
-        {
-          item_id: current.code,
-          item_name: current.name,
-          ...(current.producer ? { item_brand: current.producer } : {}),
-          ...(current.category ? { item_category: current.category } : {}),
-          ...(current.group ? { item_category2: current.group } : {}),
-          ...(current.subGroup ? { item_category3: current.subGroup } : {}),
-          ...(current.article ? { item_variant: current.article } : {}),
-          price: current.price,
-          quantity: undone,
-        },
-      ],
-    });
+    trackQuantityChange(current, -Math.min(quantity, current.quantity));
     setCartItems(prev => prev.flatMap(p => {
       if (p.code !== code) return [p];
       const left = p.quantity - quantity;
@@ -201,8 +228,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const value = useMemo(() => ({
-    cartItems, addToCart, removeFromCart, undoAddToCart, getCartQuantity, clearCart,
-  }), [cartItems, addToCart, removeFromCart, undoAddToCart, getCartQuantity, clearCart]);
+    cartItems, addToCart, adjustCartQuantity, removeFromCart, undoAddToCart, getCartQuantity, clearCart,
+  }), [cartItems, addToCart, adjustCartQuantity, removeFromCart, undoAddToCart, getCartQuantity, clearCart]);
 
   return (
     <CartContext.Provider

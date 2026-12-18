@@ -13,7 +13,8 @@ import {
   updateDoc,
   Timestamp,
 } from "firebase/firestore";
-import { Check, ClipboardCheck, X } from "lucide-react";
+import { buildVisibleProductName } from "app/lib/product-url";
+import { Check, ChevronDown, ClipboardCheck, X } from "lucide-react";
 import WindowHubCover from "app/components/WindowHubCover";
 import { pluralizePositions } from "app/lib/pluralize-uk";
 
@@ -83,6 +84,7 @@ const deductOrderStock = async (orderId: string) => {
 };
 type PaymentConfirmationPayload = Record<string, unknown>;
 
+const currencyFormatter = new Intl.NumberFormat("uk-UA");
 const QUICK_ORDER_PENDING = "Уточнить менеджер";
 
 interface CityOrWarehouse {
@@ -564,7 +566,7 @@ const Zamovl: React.FC<ZamovlProps> = ({
                   <>
                     {cartItems.length} {pluralizePositions(cartItems.length)} · до оплати{" "}
                     <strong className="cw-subtitle-amount">
-                      {new Intl.NumberFormat("uk-UA").format(payableAmount)} грн
+                      {currencyFormatter.format(payableAmount)} грн
                     </strong>
                   </>
                 )}
@@ -598,6 +600,36 @@ const Zamovl: React.FC<ZamovlProps> = ({
         </div>
 
         <div className="app-panel-scroll mt-3 min-h-0 flex-1 overflow-y-auto sm:pr-1">
+          {currentStep !== 3 && cartItems.length > 0 && (
+            <details key={currentStep} className="cw-checkout-review">
+              <summary tabIndex={0}>
+                Перевірити товари
+                <ChevronDown size={18} aria-hidden="true" />
+              </summary>
+              <ul className="cw-order-lines">
+                {cartItems.map(item => (
+                  <li key={item.code} className="cw-order-line">
+                    <span className="cw-order-line-main">
+                      <span className="cw-order-line-name">{buildVisibleProductName(item.name)}</span>
+                      <span className="cw-order-line-article">
+                        {[item.producer, item.article || item.code].filter(Boolean).join(" · ")}
+                      </span>
+                    </span>
+                    <span className="cw-order-line-price">
+                      <span>{item.quantity} шт. × {currencyFormatter.format(item.price)} грн</span>
+                      <strong>{currencyFormatter.format(item.price * item.quantity)} грн</strong>
+                    </span>
+                  </li>
+                ))}
+                {discountAmount > 0 && (
+                  <li className="cw-order-line">
+                    <span>Знижка</span>
+                    <strong>−{currencyFormatter.format(discountAmount)} грн</strong>
+                  </li>
+                )}
+              </ul>
+            </details>
+          )}
           {renderStep()}
         </div>
       </div>

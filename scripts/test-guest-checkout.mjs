@@ -39,7 +39,39 @@ try {
     await expect(row.locator(".cw-cart-meta")).toContainText(article);
     await expect(row.locator(".cw-cart-unit")).toContainText("× 1 шт.");
     await expect(row.locator(".cw-cart-total")).toHaveText(/[1-9].*грн/);
+    const detailPath = new URL(page.url()).pathname;
+    await expect(row.locator(".cw-cart-name")).toHaveAttribute("href", detailPath);
+    await expect(row.locator(".cw-cart-thumb")).toHaveAttribute("href", detailPath);
+    const less = row.getByRole("button", { name: /^Зменшити кількість/ });
+    const more = row.getByRole("button", { name: /^Збільшити кількість/ });
+    await expect(less).toBeDisabled();
+    if (await more.isEnabled()) {
+      const originalTotal = await row.locator(".cw-cart-total").innerText();
+      await more.click();
+      await expect(row.locator(".cw-cart-unit")).toContainText("× 2 шт.");
+      await expect(row.locator(".cw-cart-total")).not.toHaveText(originalTotal);
+      await less.click();
+      await expect(row.locator(".cw-cart-total")).toHaveText(originalTotal);
+      await expect(less).toBeDisabled();
+    }
+    const stock = await page.evaluate(() => JSON.parse(localStorage.getItem("cart"))[0]);
+    if (typeof stock.maxQty === "number") {
+      const setStock = quantity => page.evaluate(({ code, quantity }) => {
+        window.dispatchEvent(new CustomEvent("partson:catalog-invalidated", { detail: { code, quantity } }));
+      }, { code: stock.code, quantity });
+      await setStock(1);
+      await expect(more).toBeDisabled();
+      await setStock(0);
+      await expect(row.locator(".cw-cart-limit")).toHaveText("Під замовлення");
+      await setStock(stock.maxQty);
+    }
     await page.getByRole("button", { name: "Оформити замовлення", exact: true }).click();
+    const review = page.locator(".cw-checkout-review");
+    await review.locator("summary").press("Enter");
+    await expect(review.locator("ul")).toBeVisible();
+    await expect(review.locator("ul")).toContainText(article);
+    await expect(review.locator("ul")).toContainText("1 шт.");
+    await review.locator("summary").press("Enter");
     // Exercise both guest modes without entering contact details or placing an order.
     await page.getByRole("button", { name: "Самостійне оформлення" }).click();
     await expect(page.getByText("Вкажіть контактні дані", { exact: false })).toBeVisible();

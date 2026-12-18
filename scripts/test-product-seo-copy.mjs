@@ -77,17 +77,35 @@ for (const [name, producer, article, fitmentSource, expected] of titles) {
   assert.equal(title, expected);
   assert.ok(title.length <= 65, title);
   const {main, detail} = buildProductSeoHeading(input);
-  const heading = main + ' ' + detail;
-  assert.equal(heading.split(article).length, 2, heading);
+  const heading = [main, detail].filter(Boolean).join(' ');
+  assert.ok(!heading.includes(article) && !heading.includes(producer), heading);
+  assert.ok(title.includes(article) && title.includes(producer), title);
   assert.doesNotMatch(heading, /(?:^|\s)\d{2}-(?:\s|$)/);
-  if (article === 'AF1741') assert.equal(heading, 'Фільтр повітря ALPHA AF1741 для KIA Rio II, Hyundai Accent II');
-  if (article === 'EL634380') assert.equal(heading, 'Прокладка теплообмінника ELRING EL634380 для VAG (з 1988)');
+  if (article === 'AF1741') assert.equal(heading, 'Фільтр повітря для KIA Rio II, Hyundai Accent II');
+  if (article === 'EL634380') assert.equal(heading, 'Прокладка теплообмінника для VAG (з 1988)');
   const desc = buildProductMetaDescription({...input, productName:name});
   assert.ok(desc.length <= 160);
   if (article === '1457429656') assert.match(desc, /1 457 429 656/);
   if (article === '1987945328') assert.match(desc, /1 987 945 328/);
 }
 assert.match(buildProductSeoHeading({name:'Олива 5W-30 4л'}).main, /5W-30 4л/);
+
+// The display name and fitment stand alone above the maker and article fields.
+for (const [name, producer, article, expected] of [
+  ['ALPHA AF1912 Фільтр повітряний', 'ALPHA', 'AF1912', 'Фільтр повітряний'],
+  ['Фільтр оливи — FEBI BILSTEIN 01234', 'Febi Bilstein', '01234', 'Фільтр оливи'],
+  ['Амортизатор KYB335808', 'KYB', 'KYB335808', 'Амортизатор'],
+  ['Кільце AX1234 15 мм', 'AX', '1234', 'Кільце AX1234 15 мм'],
+  ['Клапан для Ford Focus', 'Ford', '', 'Клапан для Ford Focus'],
+  ['Фільтр A+B.7', '', 'A+B.7', 'Фільтр'],
+  ['Олива 5W-30 4л', '', '30', 'Олива 5W-30 4л'],
+  ['Фільтр оливи', 'MANN', 'W712', 'Фільтр оливи'],
+]) {
+  const heading = buildProductSeoHeading({name, producer, article});
+  assert.equal(heading.main, expected);
+  assert.equal(heading.displayName, expected);
+  assert.equal(heading.detail, '');
+}
 
 console.log('Product SEO copy passed: Latin model marks, named cars first, article-led titles.');
 
@@ -111,3 +129,19 @@ const longCode = 'AB123456789012345678901234567';
 const complete = buildProductSeoTitle({ name: 'Фільтр оливи автомобільний для легкового автомобіля', producer: 'NO BRAND', article: longCode });
 assert.ok(complete.includes(longCode) && complete.length <= 65);
 assert.doesNotMatch(complete, /NO BRAND/);
+
+// Product snippets open with the buying intent, the part and both ways to get it.
+{
+  const { accusativeProductPhrase } = load('app/lib/product-seo-copy.ts');
+  const spark = buildProductMetaDescription({ productName: 'Свічка запалювання', producer: 'BOSCH', article: '0242235666', group: 'Свічки запалювання', category: 'Система запалювання' });
+  assert.match(spark, /^Купити свічку запалювання BOSCH 0 242 235 666 у Львові або з доставкою по Україні\./, spark);
+  assert.ok(spark.length <= 160);
+  const accessory = buildProductMetaDescription({ productName: 'Освіжувач повітря AREON Fresh Wave Ocean', producer: 'AREON', article: 'FW06', category: 'Інше', group: 'Освіжувачі повітря' });
+  assert.match(accessory, /^Купити освіжувач повітря .* у Львові або з доставкою по Україні\./, accessory);
+  for (const [phrase, expected] of [
+    ['Гальмівна колодка', 'Гальмівну колодку'], ['Ліва передня фара', 'Ліву передню фару'], ['Олива моторна 5W-30', 'Оливу моторну 5W-30'],
+    ['Опора двигуна', 'Опору двигуна'], ['Свічка запалювання', 'Свічку запалювання'], ['Фільтр масляний', 'Фільтр масляний'],
+    ['Колодки гальмівні', 'Колодки гальмівні'], ['ШРУС зовнішній', 'ШРУС зовнішній'],
+  ]) assert.equal(accusativeProductPhrase(phrase), expected);
+  console.log('Product meta description passed: "Купити … у Львові або з доставкою по Україні" with the accusative part name.');
+}
