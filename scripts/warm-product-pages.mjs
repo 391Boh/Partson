@@ -98,7 +98,15 @@ const readProductEntries = async () => {
   const entries = [];
   const seenPages = new Set();
   for (const sitemapUrl of sitemapUrls) {
-    const xml = await fetchText(sitemapUrl);
+    // The index and its chunks are regenerated independently: a chunk that
+    // vanished after a snapshot refresh must not abort the whole night run.
+    let xml;
+    try {
+      xml = await fetchText(sitemapUrl);
+    } catch (error) {
+      console.error(`skip sitemap: ${error instanceof Error ? error.message : error}`);
+      continue;
+    }
     for (const block of xml.split("<url>").slice(1)) {
       const page = block.match(/<loc>([^<]+)<\/loc>/);
       const image = block.match(/<image:loc>([^<]+)<\/image:loc>/);
