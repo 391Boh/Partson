@@ -113,6 +113,9 @@ export default function ProductCreateModal({ isOpen, onClose, prefill = null }: 
   // single static "saving price" line while 1C works through each step.
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Article+producer the admin already saw flagged as a duplicate: a second
+  // "Створити" for the same pair confirms it (allowDuplicate).
+  const confirmedDuplicate = useRef("");
   const [createdCode, setCreatedCode] = useState<string | null>(null);
   const [createdArticle, setCreatedArticle] = useState<string>("");
   const [copyPhotosLoading, setCopyPhotosLoading] = useState(false);
@@ -314,6 +317,8 @@ export default function ProductCreateModal({ isOpen, onClose, prefill = null }: 
     if (fields.subGroup.trim()) body["Подгруппа"] = fields.subGroup.trim();
     if (price !== undefined) body["ЦінаПрод"] = price;
     if (cost !== undefined) body["ЦінаЗакуп"] = cost;
+    const duplicateKey = `${fields.article.trim().toUpperCase().replace(/[^0-9A-ZА-ЯІЇЄҐ]/gu, "")}|${fields.producer.trim().toLowerCase()}`;
+    if (fields.article.trim() && confirmedDuplicate.current === duplicateKey) body.allowDuplicate = true;
     if (imagePreview) {
       body.imageDataUrl = imagePreview;
       body.file_name = `${fields.article.trim() || fields.name.trim().slice(0, 20).replace(/\s+/g, "_")}_new_${imageUploadName || "product.jpg"}`;
@@ -327,7 +332,13 @@ export default function ProductCreateModal({ isOpen, onClose, prefill = null }: 
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify(body),
       });
-      const data = (await res.json()) as { ok: boolean; code?: string; article?: string; name?: string; error?: string };
+      const data = (await res.json()) as { ok: boolean; code?: string; article?: string; name?: string; error?: string; duplicate?: { code: string } };
+      if (res.status === 409 && data.duplicate) {
+        confirmedDuplicate.current = duplicateKey;
+        setTab("main");
+        setError(`${data.error ?? "Такий товар уже є."} Натисніть «Створити» ще раз, щоб усе одно створити.`);
+        return;
+      }
       if (!res.ok || !data.ok) { setError(data.error ?? "Помилка створення"); return; }
 
       const code = data.code || "";

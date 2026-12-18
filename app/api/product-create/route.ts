@@ -34,6 +34,54 @@ const json = (payload: unknown, status = 200) =>
     },
   });
 
+const compactArticle = (value: string) => value.toUpperCase().replace(/[^0-9A-ZА-ЯІЇЄҐ]/gu, "");
+
+type DuplicateProduct = { code: string; name: string; article: string; producer: string };
+
+const readItems = (text: string): Record<string, unknown>[] => {
+  try {
+    const parsed = JSON.parse(text.replace(/^﻿/, "")) as unknown;
+    if (Array.isArray(parsed)) return parsed as Record<string, unknown>[];
+    if (parsed && typeof parsed === "object") {
+      const list = Object.values(parsed).find(Array.isArray);
+      if (list) return list as Record<string, unknown>[];
+    }
+  } catch {
+    /* not JSON: treat as no match */
+  }
+  return [];
+};
+
+// Exact (indexed) article lookups in 1C: as typed and without separators.
+// A lookup failure never blocks creation — 1C stays the source of truth.
+const findDuplicateProduct = async (article: string, producer: string): Promise<DuplicateProduct | null> => {
+  const key = compactArticle(article);
+  if (key.length < 3) return null;
+  const producerKey = producer.trim().toLowerCase();
+  for (const lookup of [...new Set([article, key])]) {
+    const result = await oneCRequest("allgoods", {
+      method: "POST",
+      body: { НомерПоКаталогу: lookup, Лимит: 20, ВключатьФотоBase64: false },
+      timeoutMs: 6000,
+      retries: 0,
+    }).catch(() => null);
+    if (!result || !("text" in result) || typeof result.text !== "string") continue;
+    for (const item of readItems(result.text)) {
+      const itemArticle = String(item["НомерПоКаталогу"] ?? "");
+      const itemProducer = String(item["ПроизводительНаименование"] ?? "");
+      if (compactArticle(itemArticle) !== key) continue;
+      if (producerKey && itemProducer.trim().toLowerCase() !== producerKey) continue;
+      return {
+        code: String(item["Код"] ?? ""),
+        name: String(item["Наименование"] ?? ""),
+        article: itemArticle,
+        producer: itemProducer,
+      };
+    }
+  }
+  return null;
+};
+
 export async function POST(request: NextRequest) {
   const rl = checkRateLimit({
     req: request,
@@ -133,6 +181,20 @@ export async function POST(request: NextRequest) {
           ? value.file_name.trim()
           : `${article || name.slice(0, 20).replace(/\s+/g, "_")}.${ext}`)
       : "";
+
+  // The same article from the same producer is almost always a double entry:
+  // stop it unless the admin confirms (allowDuplicate). Articles compare
+  // without spaces, dashes, dots and case ("55.0169" = "550169").
+  if (article && value.allowDuplicate !== true) {
+    const duplicate = await findDuplicateProduct(article, producer);
+    if (duplicate) {
+      return json({
+        ok: false,
+        duplicate,
+        error: `Товар з артикулом ${duplicate.article}${duplicate.producer ? ` (${duplicate.producer})` : ""} уже є: ${duplicate.name} [${duplicate.code}]. Щоб створити ще один, підтвердьте дублікат.`,
+      }, 409);
+    }
+  }
 
   const oneCBody: Record<string, unknown> = {
     Наименование: name,
