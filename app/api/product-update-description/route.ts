@@ -125,7 +125,7 @@ export async function POST(request: NextRequest) {
       body: code
         ? { Код: code, НомерПоКаталогу: catalogNumber, Описание: description }
         : { НомерПоКаталогу: catalogNumber, Описание: description },
-      retries: 1,
+      retries: 0, // a write is never repeated automatically
       retryDelayMs: 300,
       cacheTtlMs: 0,
     });

@@ -14,6 +14,7 @@ import {
 import { setProductEditOverride } from "app/lib/product-edit-overrides";
 import { buildProductPath } from "app/lib/product-url";
 import { verifyAdminRequest } from "app/api/_lib/admin-auth";
+import { classifyOneCWriteFailure, isBelowCostRefusal } from "app/lib/onec-write-outcome";
 import { recordCatalogChange } from "app/lib/catalog-change-log";
 import { recordPriceHistory } from "app/lib/pricing-store";
 import { clearProductImageCacheForProduct, seedProductImageBase64Cache } from "app/lib/product-image";
@@ -195,6 +196,10 @@ export async function POST(request: NextRequest) {
   const receipt = readNonNegativeNumber(value, "receipt", "Поступлення");
   const sale = readNonNegativeNumber(value, "sale", "Реалізація");
   const stockValues = [quantity, receipt, sale].filter((n) => n !== undefined);
+  // Override of 1C's below-cost price guard (ДозволитиНижчеЗакупки): sent
+  // only after the admin has seen 1C's refusal and confirmed this exact price.
+  // (Photo removal lives in /api/product-upload-image.)
+  const allowBelowCost = value.allowBelowCost === true;
   if (stockValues.some((n) => n === null || !Number.isSafeInteger(n)) || stockValues.length > 1) {
     return json({ ok: false, error: "Вкажіть одну операцію з цілою невід’ємною кількістю" }, 400);
   }
@@ -206,6 +211,7 @@ export async function POST(request: NextRequest) {
   if (promoPriceEuro !== undefined) oneCBody["Акція"] = promoPriceEuro;
   if (image.fileName) oneCBody.file_name = image.fileName;
   if (image.imageBase64) oneCBody.image_base64 = image.imageBase64;
+  if (allowBelowCost && hasPriceUpdate) oneCBody["ДозволитиНижчеЗакупки"] = true;
   if (productName) oneCBody["Наименование"] = productName;
   if (producer !== undefined) oneCBody["ПроизводительНаименование"] = producer;
   if (group !== undefined) oneCBody["Группа"] = group.trim();
@@ -247,12 +253,38 @@ export async function POST(request: NextRequest) {
     method: "POST",
     body: oneCBody,
     timeoutMs: 20_000,
-    retries: stockValues.length ? 0 : 1,
-    retryDelayMs: 300,
+    // Never repeat a write automatically: a timed-out attempt may already be
+    // committed in 1C. The outcome is checked by reading the product instead.
+    retries: 0,
     cacheTtlMs: 0,
   });
 
   const editMs = Date.now() - editStartedAt;
+  const failure = classifyOneCWriteFailure(result);
+  if (failure === "not_sent") {
+    // Refused before reaching 1C (breaker open or no free slot): nothing was
+    // written, so the admin may simply try again.
+    return json({ ok: false, reason: "onec_busy", error: "1С зараз перевантажена, зміни не записано. Спробуйте ще раз за хвилину." }, 503);
+  }
+  if (failure === "unknown") {
+    const verified = await verifyWriteByRead(code, {
+      productName, catalogNumber, producer, quantity: quantity ?? undefined, priceEuro, costPriceEuro,
+      // A movement, photo, promo or description cannot be confirmed from the
+      // catalog row, so those writes are always reported as unconfirmed.
+      unverifiable: receipt !== undefined || sale !== undefined || Boolean(image.imageBase64) ||
+        promoPriceEuro !== undefined || description !== undefined || group !== undefined || subGroup !== undefined || category !== undefined,
+    });
+    console.info(`[admin-timing] product-update 1C timeout after ${editMs}ms, read-back ${verified ? "confirmed" : "not confirmed"}`);
+    if (!verified) {
+      return json({
+        ok: false,
+        reason: "write_unconfirmed",
+        error: "1С не відповіла вчасно, і запис не вдалося підтвердити. Оновіть товар і перевірте значення перед повтором.",
+      }, 504);
+    }
+    invalidateAfterWrite(code, article);
+    return json({ ok: true, verifiedByRead: true, code, Код: code, name: productName, catalogNumber, quantity, priceEuro, costPriceEuro });
+  }
   if (result.status < 200 || result.status >= 300) {
     let oneCError: string | undefined;
     try {
@@ -347,7 +379,13 @@ export async function POST(request: NextRequest) {
     // `error_message` carries the actual reason on failure.
     const errors: string[] = [];
     if (!productOk) errors.push(parsed.product_result?.message || parsed.product_result?.error_message || "Помилка оновлення реквізитів");
-    if (!priceOk) errors.push(parsed.price_result?.message || parsed.price_result?.error_message || "Помилка оновлення ціни");
+    const priceMessage = parsed.price_result?.message || parsed.price_result?.error_message || "";
+    if (!priceOk && !allowBelowCost && isBelowCostRefusal(priceMessage) && productOk && photoOk && quantityOk) {
+      // Only the price was refused by 1C's below-cost guard. Ask the admin to
+      // confirm this exact price; the client resends with allowBelowCost.
+      return json({ ok: false, reason: "below_cost", error: priceMessage || "Ціна продажу нижча за закупівельну", priceEuro }, 409);
+    }
+    if (!priceOk) errors.push(priceMessage || "Помилка оновлення ціни");
     if (!photoOk) errors.push(parsed.photo_result?.message || parsed.photo_result?.error_message || "Помилка оновлення фото");
     if (!quantityOk) errors.push(parsed.quantity_result?.message || parsed.quantity_result?.error_message || "Помилка оновлення кількості");
     if (!groupOk) {
@@ -593,4 +631,46 @@ export async function POST(request: NextRequest) {
       ? { quantity: confirmedQuantity, "Кількість": confirmedQuantity }
       : {}),
   });
+}
+
+async function verifyWriteByRead(
+  code: string,
+  expected: {
+    productName?: string;
+    catalogNumber?: string;
+    producer?: string;
+    quantity?: number;
+    priceEuro?: number;
+    costPriceEuro?: number;
+    unverifiable: boolean;
+  }
+) {
+  if (expected.unverifiable) return false;
+  const fresh = await fetchExactCatalogProductByLookup(code, { cacheTtlMs: 0, retries: 0, timeoutMs: 5_000 }).catch(() => null);
+  if (!fresh || fresh.code.trim().toLowerCase() !== code.trim().toLowerCase()) return false;
+  const same = (a: string | undefined, b: string) => a === undefined || a.trim().toLowerCase() === b.trim().toLowerCase();
+  const sameNumber = (a: number | undefined, b: number | null | undefined) =>
+    a === undefined || (typeof b === "number" && Math.abs(a - b) < 0.000001);
+  return (
+    same(expected.productName, fresh.name) &&
+    same(expected.catalogNumber, fresh.article) &&
+    same(expected.producer, fresh.producer) &&
+    sameNumber(expected.quantity, fresh.quantity) &&
+    sameNumber(expected.priceEuro, fresh.priceEuro) &&
+    sameNumber(expected.costPriceEuro, fresh.costPriceEuro)
+  );
+}
+
+// Same cache drop as a confirmed edit, for a write confirmed by reading back.
+function invalidateAfterWrite(code: string, article: string) {
+  clearAllOneCCache();
+  clearCatalogPageRouteCache();
+  invalidateFullCatalogSnapshot();
+  try {
+    revalidateTag("product-page-data", { expire: 0 });
+    if (article) revalidatePath(`/product/${encodeURIComponent(article)}`, "page");
+    if (code !== article) revalidatePath(`/product/${encodeURIComponent(code)}`, "page");
+  } catch {
+    // outside a request context (tests/build)
+  }
 }

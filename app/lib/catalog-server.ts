@@ -3523,6 +3523,13 @@ const fullCatalogState: FullCatalogState =
     inserts: new Map(),
   });
 const FULL_CATALOG_SCAN_HUNG_MS = 1000 * 60 * 10;
+
+// True while the warm snapshot is within its fresh window and no admin edit
+// has rewound it — what the catalog page needs to trust a snapshot miss.
+export const isFullCatalogSnapshotFresh = () => {
+  const cache = fullCatalogState.cache;
+  return Boolean(cache && Date.now() - cache.fetchedAt < FULL_CATALOG_FRESH_TTL_MS);
+};
 const FULL_CATALOG_RETRY_AFTER_FAILURE_MS = 1000 * 60;
 const FULL_CATALOG_COLD_RETRY_AFTER_FAILURE_MS = 1000 * 20;
 

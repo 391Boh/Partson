@@ -5,7 +5,9 @@ import { withoutCostPrice } from "app/lib/public-catalog-product";
 import { warmCatalogImages } from "app/lib/catalog-image-batch-server";
 import {
   fetchCatalogProductsByQuery,
+  fetchExactCatalogProductByLookup,
   fetchPromoCatalogProducts,
+  isFullCatalogSnapshotFresh,
   listCatalogFromSnapshot,
   peekSnapshotPromoTeaser,
   searchCatalogIndex,
@@ -642,6 +644,7 @@ export async function POST(request: Request) {
       // snapshot applies itself.
       (queryBase.selectedCars.length === 0 || Boolean(queryBase.vehicle)) &&
       (queryBase.cursorField ? snapshotCursorOffset !== null : !queryBase.cursor);
+    let snapshotSearchMissed = false;
     if (canUseSnapshotListing) {
       const listing = await listCatalogFromSnapshot({
         searchQuery: normalizedSearchQuery,
@@ -664,6 +667,7 @@ export async function POST(request: Request) {
       });
       // An empty search result may be a product created since the last scan:
       // let 1C confirm it.
+      snapshotSearchMissed = Boolean(normalizedSearchQuery) && (listing === null || listing.totalCount === 0);
       if (listing && !(normalizedSearchQuery && listing.totalCount === 0)) {
         const payload: CatalogPageApiPayload = {
           items: listing.items,
@@ -679,6 +683,46 @@ export async function POST(request: Request) {
           headers: { "cache-control": "no-store" },
         });
       }
+    }
+
+    // A single article/code-like token the fresh snapshot does not know can
+    // only be a product added in 1C since the last scan. One indexed exact
+    // lookup answers that; the full live search pipeline cost ~10 allgoods
+    // requests (3-4 s on the file base) for every such miss, mostly typos
+    // and bot queries.
+    if (
+      snapshotSearchMissed &&
+      /\d/.test(normalizedSearchQuery) &&
+      !/\s/.test(normalizedSearchQuery) &&
+      !isDescriptionSearch &&
+      !normalizedGroup && !normalizedSubcategory && !normalizedProducer &&
+      normalizedSelectedCategories.length === 0 &&
+      queryBase.selectedCars.length === 0 && !queryBase.vehicle &&
+      !queryBase.withPhoto && queryBase.priceFrom === null && queryBase.priceTo === null &&
+      (directOffset ?? (queryBase.page - 1) * queryBase.limit) === 0 &&
+      isFullCatalogSnapshotFresh()
+    ) {
+      const found = await fetchExactCatalogProductByLookup(normalizedSearchQuery, {
+        timeoutMs: 4_000,
+        retries: 0,
+        cacheTtlMs: 60_000,
+      }).catch(() => null);
+      const items = found &&
+        (!queryBase.pricedOnly || (typeof found.priceEuro === "number" && found.priceEuro > 0)) &&
+        (!queryBase.inStock || found.quantity > 0)
+        ? [found]
+        : [];
+      const payload: CatalogPageApiPayload = {
+        items,
+        prices: buildInlinePrices(items),
+        images: {},
+        hasMore: false,
+        nextCursor: "",
+        cursorField: "",
+        totalCount: items.length,
+        ...(directOffset !== null ? { directOffset } : {}),
+      };
+      return NextResponse.json(publicPayload(payload), { headers: { "cache-control": "no-store" } });
     }
 
     const toApiPayload = (

@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
   const result = await oneCRequest(ONEC_PRICE_ADMIN_ENDPOINT, {
     method: "POST",
     body: oneCBody,
-    retries: 1,
+    retries: 0, // a write is never repeated automatically
     retryDelayMs: 300,
     cacheTtlMs: 0,
   });

@@ -120,6 +120,9 @@ export default function ProductFullEditModal({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const submitLock = useRef(false);
+  // Sell price 1C refused as below the purchase price and the admin was asked
+  // about; saving the same price again confirms it (ДозволитиНижчеЗакупки).
+  const belowCostAsked = useRef<number | null>(null);
   const imageUploadLock = useRef(false);
   const galleryUploadLock = useRef(false);
 
@@ -389,6 +392,7 @@ export default function ProductFullEditModal({
       // matches how the single-field "article" edit on ProductPageAdminEditPanel
       // always resolves the product by its pre-edit article, even when the
       // article itself is what's being changed.
+      if (fields.priceEuro !== undefined && belowCostAsked.current === fields.priceEuro) fields.allowBelowCost = true;
       const result = await saveProductAdminFields(code, baseline.current.article, fields, token);
       // Description is a separate write and may succeed before another field
       // fails. Remember that success so a retry does not resubmit it.
@@ -398,7 +402,17 @@ export default function ProductFullEditModal({
           detail: { code, article: baseline.current.article, description: fields.description },
         }));
       }
-      if (!result.ok) { setError(result.error || "Помилка збереження"); return; }
+      if (!result.ok) {
+        if (result.reason === "below_cost" && fields.priceEuro !== undefined) {
+          belowCostAsked.current = fields.priceEuro;
+          setTab("main");
+          setError(`${result.error || "Ціна продажу нижча за закупівельну"}. Натисніть «Зберегти» ще раз, щоб підтвердити цю ціну.`);
+          return;
+        }
+        setError(result.error || "Помилка збереження");
+        return;
+      }
+      belowCostAsked.current = null;
 
       const confirmed = result.results.find((item) => item.code === code || item.Код === code);
       if (confirmed) {

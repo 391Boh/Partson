@@ -1,4 +1,5 @@
 import { revalidatePath, revalidateTag } from "next/cache";
+import { classifyOneCWriteFailure } from "app/lib/onec-write-outcome";
 import { NextRequest, NextResponse } from "next/server";
 
 import { clearAllOneCCache, oneCRequest } from "app/api/_lib/oneC";
@@ -64,6 +65,9 @@ const findDuplicateProduct = async (article: string, producer: string): Promise<
       body: { НомерПоКаталогу: lookup, Лимит: 20, ВключатьФотоBase64: false },
       timeoutMs: 6000,
       retries: 0,
+      // Fresh every time: the same lookup re-runs after a timed-out create,
+      // and a cached pre-create "no match" would hide the new product.
+      cacheTtlMs: 0,
     }).catch(() => null);
     if (!result || !("text" in result) || typeof result.text !== "string") continue;
     for (const item of readItems(result.text)) {
@@ -223,15 +227,35 @@ export async function POST(request: NextRequest) {
     `[admin-timing] product-create 1C ${ONEC_CREATE_ENDPOINT} ${Date.now() - startedAt}ms status=${result.status} image=${base64Data ? Math.round(base64Data.length / 1024) + "KB" : "none"}`
   );
 
+  let failure: { error?: string; message?: string; details?: string } = {};
   if (result.status < 200 || result.status >= 300) {
-    let oneCError: string | undefined;
     try {
-      const parsed = JSON.parse(result.text) as { error?: string; message?: string };
-      oneCError = parsed?.error ?? parsed?.message;
+      failure = JSON.parse(result.text) as typeof failure;
     } catch {
-      oneCError = result.text?.slice(0, 200) || undefined;
+      failure = { message: result.text?.slice(0, 200) || undefined };
     }
-    return json({ ok: false, error: "1C returned an error", details: oneCError, status: result.status }, 502);
+  }
+  const failureKind = classifyOneCWriteFailure(result);
+  if (failureKind === "not_sent") {
+    // Refused before reaching 1C: nothing was created, a retry is safe.
+    return json({ ok: false, reason: "onec_busy", error: "1С зараз перевантажена, товар не створено. Спробуйте ще раз за хвилину." }, 503);
+  }
+  // Sent, then timed out: the product may already exist. Without a confirmed
+  // duplicate a fresh article+producer match can only be this request's
+  // product; otherwise the outcome is unknown and must not be resubmitted.
+  let recovered: DuplicateProduct | null = null;
+  if (failureKind === "unknown") {
+    if (article && value.allowDuplicate !== true) recovered = await findDuplicateProduct(article, producer);
+    console.info(`[admin-timing] product-create timeout, read-back ${recovered ? `found ${recovered.code}` : "found nothing"}`);
+    if (!recovered) {
+      return json({
+        ok: false,
+        reason: "write_unconfirmed",
+        error: "1С не відповіла вчасно. Перевірте пошуком за артикулом, чи створено товар, перш ніж створювати ще раз.",
+      }, 504);
+    }
+  } else if (result.status < 200 || result.status >= 300) {
+    return json({ ok: false, error: "1C returned an error", details: failure.error ?? failure.message, status: result.status }, 502);
   }
 
   let parsed: {
@@ -243,10 +267,14 @@ export async function POST(request: NextRequest) {
     НомерПоКаталогу?: string;
     Наименование?: string;
   } = {};
-  try {
-    parsed = JSON.parse(result.text) as typeof parsed;
-  } catch {
-    // Non-JSON 2xx treated as success
+  if (recovered) {
+    parsed = { success: true, Код: recovered.code, НомерПоКаталогу: recovered.article, Наименование: recovered.name };
+  } else {
+    try {
+      parsed = JSON.parse(result.text) as typeof parsed;
+    } catch {
+      // Non-JSON 2xx treated as success
+    }
   }
 
   // Same 1C convention as product-update/product-upload-image: `message` is
@@ -310,5 +338,6 @@ export async function POST(request: NextRequest) {
     article: newArticle,
     createdBy: adminEmail,
     endpoint: ONEC_CREATE_ENDPOINT,
+    ...(recovered ? { verifiedByRead: true } : {}),
   });
 }

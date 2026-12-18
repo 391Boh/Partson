@@ -5,6 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 
 let response;
+let rawResult = null;
 let sent;
 let freshStock = null;
 let readCount = 0;
@@ -18,14 +19,19 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../app/api/_lib/onec
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports: priceResult });
 assert.equal(priceResult.readOneCPriceResultValue({ ЦенаАкции: "7,25" }, "promo"), 7.25);
+const writeOutcome = {};
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../app/lib/onec-write-outcome.ts", import.meta.url), "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, { exports: writeOutcome });
 const mocks = {
+  "app/lib/onec-write-outcome": writeOutcome,
   "next/server": { NextResponse: Response },
   "next/cache": { revalidatePath: (path) => revalidatedPaths.push(path), revalidateTag: noop },
   "app/api/_lib/oneC": {
     clearAllOneCCache: noop,
     oneCRequest: async (_endpoint, options) => {
       sent = options;
-      return { status: 200, text: JSON.stringify(response) };
+      return rawResult ?? { status: 200, text: JSON.stringify(response) };
     },
   },
   "app/api/_lib/rateLimit": { checkRateLimit: () => ({ ok: true }), setRateLimitHeaders: noop },
@@ -248,3 +254,48 @@ assert.equal(addedPromo.body.hasPrice, undefined, "A promo edit must not erase r
 promoReadback = { "article-42": { hasPromo: false, promoPriceEuro: null } };
 assert.equal((await savePromo(0, { success: true })).body.promoPriceEuro, 0);
 console.log("Promo add/edit/remove confirmation passed on both endpoints, including mixed edits and stale echoes.");
+
+// Writes are never repeated automatically; a refused-before-send write says
+// so (503), a timed-out one is confirmed only by reading the product back.
+{
+  rawResult = { status: 503, text: JSON.stringify({ error: "1C Service busy", details: "no slot" }) };
+  const busy = await update({ name: "New name" }, {});
+  assert.equal(busy.status, 503);
+  assert.equal(busy.body.reason, "onec_busy");
+  assert.equal(sent.retries, 0, "A write is never retried automatically");
+
+  rawResult = { status: 500, text: JSON.stringify({ error: "1C Service unreachable", details: "Request timeout after 20000ms" }) };
+  freshStock = { code: "123", name: "New name", article: "A1", producer: "P", quantity: 3 };
+  readCount = 0;
+  const confirmedByRead = await update({ name: "New name" }, {});
+  assert.equal(confirmedByRead.status, 200, "A timed-out write that reads back as saved is a success");
+  assert.equal(confirmedByRead.body.verifiedByRead, true);
+  assert.equal(readCount, 1);
+
+  freshStock = { code: "123", name: "Old name", article: "A1", producer: "P", quantity: 3 };
+  const notConfirmed = await update({ name: "New name" }, {});
+  assert.equal(notConfirmed.status, 504);
+  assert.equal(notConfirmed.body.reason, "write_unconfirmed");
+
+  readCount = 0;
+  const movement = await update({ receipt: 2 }, {});
+  assert.equal(movement.status, 504, "A timed-out stock movement is never reported as done");
+  assert.equal(readCount, 0, "A movement cannot be confirmed from the balance alone");
+  rawResult = null;
+}
+// 1C's below-cost guard: 409 asks for confirmation, the confirmed resend
+// carries ДозволитиНижчеЗакупки.
+{
+  const refused = await update({ article: "A1", ЦінаПрод: 5, requirePriceConfirmation: true }, {
+    success: true, price_result: { success: false, message: "Ціна продажу нижча за закупівельну" },
+  });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.reason, "below_cost");
+  assert.equal(sent.body.ДозволитиНижчеЗакупки, undefined);
+  const allowed = await update({ article: "A1", ЦінаПрод: 5, allowBelowCost: true, requirePriceConfirmation: true }, {
+    success: true, price_result: { success: true, ЦінаПрод: 5 },
+  });
+  assert.equal(allowed.status, 200);
+  assert.equal(sent.body.ДозволитиНижчеЗакупки, true);
+}
+console.log("Write outcome checks passed: no auto-retry, busy 503, timeout read-back, below-cost 409.");

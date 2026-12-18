@@ -27,6 +27,9 @@ export type ProductAdminEditFields = {
   // stock level outright. Used by the full-edit form, where the admin edits
   // "the current quantity" directly rather than recording a movement.
   quantity?: number;
+  // Resend after 1C refused a sell price below the purchase price and the
+  // admin confirmed it (ДозволитиНижчеЗакупки).
+  allowBelowCost?: boolean;
 };
 
 export type ProductAdminMutationResult = {
@@ -44,6 +47,9 @@ export type ProductAdminMutationResult = {
   name?: string;
   catalogNumber?: string;
   quantity?: number;
+  verifiedByRead?: boolean;
+  // Why a write was refused: below_cost, write_unconfirmed or onec_busy.
+  reason?: string;
 };
 
 const normalizeAdminResult = (
@@ -63,7 +69,7 @@ export async function saveProductAdminFields(
   article: string,
   data: ProductAdminEditFields,
   token: string
-): Promise<{ ok: boolean; error?: string; results: ProductAdminMutationResult[] }> {
+): Promise<{ ok: boolean; error?: string; reason?: string; results: ProductAdminMutationResult[] }> {
   const headers = {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
@@ -122,6 +128,7 @@ export async function saveProductAdminFields(
       productUpdateBody.imageDataUrl = data.imageDataUrl;
       if (data.imageName) productUpdateBody.file_name = data.imageName;
     }
+    if (data.allowBelowCost) productUpdateBody.allowBelowCost = true;
     if (data.name !== undefined) productUpdateBody["Наименование"] = data.name;
     if (data.catalogNumber !== undefined) productUpdateBody["НомерПоКаталогу"] = data.catalogNumber;
     if (data.producer !== undefined) productUpdateBody.producer = data.producer;
@@ -150,5 +157,7 @@ export async function saveProductAdminFields(
 
   const results = await Promise.all(tasks);
   const failed = results.find((r) => !r.ok);
-  return { ok: !failed, error: failed?.error, results };
+  // `reason` is the route's machine-readable cause (below_cost,
+  // write_unconfirmed, onec_busy) so a surface can react to it.
+  return { ok: !failed, error: failed?.error, reason: failed?.reason, results };
 }
