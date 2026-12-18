@@ -827,7 +827,9 @@ const PRICED_FIRST_NEUTRAL_FIELDS = new Set([
   ALLGOODS_LIMIT_FIELD,
 ]);
 const LOCAL_NAME_SORT_TTL_MS = 1000 * 60 * 3;
-const LOCAL_NAME_SORT_MAX_ENTRIES = 24;
+// Each entry holds up to LOCAL_NAME_SORT_MAX_BATCHES pages of products
+// (~1.2 MB measured on prod); 24 entries per module copy pinned ~28 MB.
+const LOCAL_NAME_SORT_MAX_ENTRIES = 8;
 const LOCAL_NAME_SORT_MAX_BATCHES = 24;
 const localNameSortCache = new Map<string, { items: CatalogProduct[]; expiresAt: number }>();
 // Request fields that shape the response rather than narrow the product set.
@@ -3881,13 +3883,23 @@ export type SearchFacets = { categories: SearchFacet[]; producers: Array<{ label
 
 // Words of the warm snapshot for spelling correction, rebuilt only when the
 // snapshot object itself changes.
-let searchVocabulary: { snapshot: FullCatalogSnapshot; words: Map<string, number> } | null = null;
+//
+// This and the other snapshot-derived indexes below are WeakMaps keyed by the
+// snapshot (or its products array), never module-level lets holding it: the
+// build has several copies of this module, and a copy that went quiet after
+// a rescan kept the previous ~25 MB catalog and its index alive until its
+// next call. Two or three stale catalogs plus a rescan in flight pushed the
+// heap past its 576 MB limit (V8 OOM abort, several times a day).
+const searchVocabularies = new WeakMap<FullCatalogSnapshot, Map<string, number>>();
 export const getSearchVocabulary = (): Map<string, number> | null => {
-  if (!fullCatalogState.cache) return null;
-  if (searchVocabulary?.snapshot !== fullCatalogState.cache) {
-    searchVocabulary = { snapshot: fullCatalogState.cache, words: buildSearchVocabulary(fullCatalogState.cache.products) };
+  const snapshot = fullCatalogState.cache;
+  if (!snapshot) return null;
+  let words = searchVocabularies.get(snapshot);
+  if (!words) {
+    words = buildSearchVocabulary(snapshot.products);
+    searchVocabularies.set(snapshot, words);
   }
-  return searchVocabulary.words;
+  return words;
 };
 
 // Analog and OE numbers from the 1C analog register (ор_ГруппыАналогов, via
@@ -3949,16 +3961,16 @@ const getRegisterNumberGroups = (): RegisterNumberGroup[] | null => {
 // Product code → compacted register numbers, rebuilt when the snapshot or
 // the register groups change. A group reaches a product through the codes
 // 1C linked to it and through any product whose own article is in it.
-let registerNumbersIndex: {
-  products: CatalogProduct[];
-  groups: RegisterNumberGroup[];
-  byCode: Map<string, string[]>;
-} | null = null;
+const registerNumbersIndexes = new WeakMap<
+  CatalogProduct[],
+  { groups: RegisterNumberGroup[]; byCode: Map<string, string[]> }
+>();
 const getRegisterNumbersByCode = (snapshot: FullCatalogSnapshot): Map<string, string[]> | null => {
   const groups = getRegisterNumberGroups();
   if (!groups) return null;
-  if (registerNumbersIndex?.products === snapshot.products && registerNumbersIndex.groups === groups) {
-    return registerNumbersIndex.byCode;
+  const cached = registerNumbersIndexes.get(snapshot.products);
+  if (cached?.groups === groups) {
+    return cached.byCode;
   }
   const codesByArticle = new Map<string, string[]>();
   for (const product of snapshot.products) {
@@ -3980,17 +3992,19 @@ const getRegisterNumbersByCode = (snapshot: FullCatalogSnapshot): Map<string, st
     }
   }
   const byCode = new Map([...sets].map(([code, set]) => [code, [...set]]));
-  registerNumbersIndex = { products: snapshot.products, groups, byCode };
+  registerNumbersIndexes.set(snapshot.products, { groups, byCode });
   return byCode;
 };
 
 // Analog groups of the warm snapshot, rebuilt only when the snapshot changes.
-let snapshotAnalogIndex: { products: CatalogProduct[]; index: AnalogIndex<CatalogProduct> } | null = null;
+const snapshotAnalogIndexes = new WeakMap<CatalogProduct[], AnalogIndex<CatalogProduct>>();
 const getSnapshotAnalogIndex = (snapshot: FullCatalogSnapshot) => {
-  if (snapshotAnalogIndex?.products !== snapshot.products) {
-    snapshotAnalogIndex = { products: snapshot.products, index: buildAnalogIndex(snapshot.products) };
+  let index = snapshotAnalogIndexes.get(snapshot.products);
+  if (!index) {
+    index = buildAnalogIndex(snapshot.products);
+    snapshotAnalogIndexes.set(snapshot.products, index);
   }
-  return snapshotAnalogIndex.index;
+  return index;
 };
 
 // The categories and producers most of the matches belong to — "Гальмівні
@@ -4355,19 +4369,19 @@ export const listCatalogFromSnapshot = async (
 // rewind invalidateFullCatalogSnapshot does) — cheap to keep around since a
 // price/promo batch for one visible page can call getSnapshotPriceLookup
 // several times.
-let snapshotProductIndex: { snapshot: FullCatalogSnapshot; byKey: Map<string, CatalogProduct> } | null = null;
+const snapshotProductIndexes = new WeakMap<FullCatalogSnapshot, Map<string, CatalogProduct>>();
 
 const getSnapshotProductIndex = (): Map<string, CatalogProduct> | null => {
-  if (!fullCatalogState.cache) return null;
-  if (snapshotProductIndex && snapshotProductIndex.snapshot === fullCatalogState.cache) {
-    return snapshotProductIndex.byKey;
-  }
+  const snapshot = fullCatalogState.cache;
+  if (!snapshot) return null;
+  const cached = snapshotProductIndexes.get(snapshot);
+  if (cached) return cached;
   const byKey = new Map<string, CatalogProduct>();
-  for (const product of fullCatalogState.cache.products) {
+  for (const product of snapshot.products) {
     const key = catalogItemKey(product);
     if (key && !byKey.has(key)) byKey.set(key, product);
   }
-  snapshotProductIndex = { snapshot: fullCatalogState.cache, byKey };
+  snapshotProductIndexes.set(snapshot, byKey);
   return byKey;
 };
 

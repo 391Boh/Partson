@@ -59,6 +59,10 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     "/*": ["./.cache/product-images/**/*", "./.cache/build-inputs/**/*"],
   },
+  // Next's in-memory page/route cache (default 50 MB). The prerendered output
+  // is on disk anyway; on prod this LRU held ~28 MB of sitemap/route
+  // responses in a 576 MB heap that already runs close to its limit.
+  cacheMaxMemorySize: 24 * 1024 * 1024,
   experimental: {
     // Note: optimizeCss (critters-based critical CSS inlining) is intentionally
     // NOT enabled — it's only wired into Next's legacy Pages Router rendering

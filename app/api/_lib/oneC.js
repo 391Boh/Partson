@@ -376,14 +376,26 @@ export function getOneCConfigError() {
   return missing.length ? `Missing required server env: ${missing.join(", ")}` : "";
 }
 
-const responseCache = new Map();
-const inFlightRequests = new Map();
-let cacheGeneration = 0;
+// The production build copies this module into several chunks (pages' SSR
+// graph and route handlers each get one). Per-copy caches tripled the memory
+// cap (3 x 64 MB could pin ~190 MB and helped push the heap past its limit)
+// and clearAllOneCCache() after an admin edit only cleared the caller's copy.
+// Anchored on globalThis, every copy shares one cache, one byte budget and
+// one in-flight map, like the gate and breaker below.
+const sharedCache =
+  globalThis.__partsonOneCResponseCache ??
+  (globalThis.__partsonOneCResponseCache = {
+    cache: new Map(),
+    inFlight: new Map(),
+    generation: 0,
+    bytes: 0,
+    pruneAt: 0,
+  });
+const responseCache = sharedCache.cache;
+const inFlightRequests = sharedCache.inFlight;
 const RESPONSE_CACHE_MAX_ENTRIES = parsePositiveIntEnv("ONEC_CACHE_MAX_ENTRIES", 2048);
-const RESPONSE_CACHE_MAX_BYTES = parsePositiveIntEnv("ONEC_CACHE_MAX_BYTES", 64 * 1024 * 1024);
+const RESPONSE_CACHE_MAX_BYTES = parsePositiveIntEnv("ONEC_CACHE_MAX_BYTES", 32 * 1024 * 1024);
 const RESPONSE_CACHE_PRUNE_INTERVAL_MS = 30_000;
-let responseCacheBytes = 0;
-let nextCachePruneAt = 0;
 
 function nowMs() {
   return Date.now();
@@ -408,8 +420,8 @@ function pruneCache() {
   // Price/image lookups fan out into many requests. Scanning the entire cache
   // on every hit turns a warm catalogue request into work proportional to all
   // previously visited products. Individual reads still check their own TTL.
-  if (now < nextCachePruneAt) return;
-  nextCachePruneAt = now + RESPONSE_CACHE_PRUNE_INTERVAL_MS;
+  if (now < sharedCache.pruneAt) return;
+  sharedCache.pruneAt = now + RESPONSE_CACHE_PRUNE_INTERVAL_MS;
   for (const [key, entry] of responseCache.entries()) {
     if ((entry.staleUntil || entry.expiresAt) <= now) deleteCached(key);
   }
@@ -418,7 +430,7 @@ function pruneCache() {
 function deleteCached(key) {
   const entry = responseCache.get(key);
   if (!entry) return;
-  responseCacheBytes -= entry.sizeBytes;
+  sharedCache.bytes -= entry.sizeBytes;
   responseCache.delete(key);
 }
 
@@ -458,7 +470,7 @@ function setCached(key, value, ttlMs, staleMs = 0) {
 
   while (
     responseCache.size >= RESPONSE_CACHE_MAX_ENTRIES ||
-    responseCacheBytes + sizeBytes > RESPONSE_CACHE_MAX_BYTES
+    sharedCache.bytes + sizeBytes > RESPONSE_CACHE_MAX_BYTES
   ) {
     const oldestKey = responseCache.keys().next().value;
     if (oldestKey === undefined) break;
@@ -467,7 +479,7 @@ function setCached(key, value, ttlMs, staleMs = 0) {
 
   const expiresAt = nowMs() + ttlMs;
   responseCache.set(key, { expiresAt, staleUntil: staleMs > 0 ? expiresAt + staleMs : 0, value, sizeBytes });
-  responseCacheBytes += sizeBytes;
+  sharedCache.bytes += sizeBytes;
 }
 
 export function getOneCUrl(endpoint) {
@@ -544,11 +556,11 @@ export function clearOneCCacheForProduct(catalogNumber) {
  * cleared — so router.refresh() on catalog/product pages returns fresh 1C data.
  */
 export function clearAllOneCCache() {
-  cacheGeneration += 1;
+  sharedCache.generation += 1;
   const size = responseCache.size;
   responseCache.clear();
-  responseCacheBytes = 0;
-  nextCachePruneAt = 0;
+  sharedCache.bytes = 0;
+  sharedCache.pruneAt = 0;
   if (DEV_DISK_CACHE) {
     try {
       fs.rmSync(DEV_DISK_CACHE_DIR, { recursive: true, force: true });
@@ -591,7 +603,7 @@ export async function oneCRequest(endpoint, options = {}) {
   const stockMovement = body && typeof body === "object" &&
     (Object.hasOwn(body, "Поступлення") || Object.hasOwn(body, "Реалізація"));
   const retries = stockMovement ? 0 : requestedRetries;
-  const requestGeneration = cacheGeneration;
+  const requestGeneration = sharedCache.generation;
 
   const resolvedCacheKey = cacheKey ?? `${method}:${endpoint}:${stableStringify(body)}`;
   const snapshotBuild = process.env.ONEC_BUILD_SNAPSHOT_ONLY === "1";
@@ -764,7 +776,7 @@ export async function oneCRequest(endpoint, options = {}) {
           continue;
         }
 
-        if (cacheTtlMs > 0 && requestGeneration === cacheGeneration && result.status >= 200 && result.status < 300) {
+        if (cacheTtlMs > 0 && requestGeneration === sharedCache.generation && result.status >= 200 && result.status < 300) {
           setCached(resolvedCacheKey, result, cacheTtlMs, staleMs);
           writeDevDiskCache(endpoint, resolvedCacheKey, result);
         }
