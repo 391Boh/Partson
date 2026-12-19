@@ -98,10 +98,15 @@ const readImage = (value: Record<string, unknown>, code: string) => {
 };
 
 export async function POST(request: NextRequest) {
+  // Bulk mode (catalog CSV import): the admin panel saves rows one after
+  // another. A higher limit of its own, and the catalog-wide caches are
+  // dropped once when the import finishes (/api/admin/catalog-import), not
+  // after every row — each of those would restart the full 1C catalog scan.
+  const bulk = request.headers.get("x-partson-bulk") === "1";
   const rl = checkRateLimit({
     req: request,
-    key: "product-update",
-    limit: 20,
+    key: bulk ? "product-update-bulk" : "product-update",
+    limit: bulk ? 180 : 20,
     windowMs: 60_000,
   });
   if (!rl.ok) {
@@ -467,9 +472,12 @@ export async function POST(request: NextRequest) {
   // (whose cache keys contain only filter params, not individual product codes)
   // are also evicted. Without this, router.refresh() on the catalog page would
   // still return stale data even after the product was updated in 1C.
-  clearAllOneCCache();
-  clearCatalogPageRouteCache();
-  invalidateFullCatalogSnapshot();
+  // Bulk saves skip this; the snapshot patch below still shows each change.
+  if (!bulk) {
+    clearAllOneCCache();
+    clearCatalogPageRouteCache();
+    invalidateFullCatalogSnapshot();
+  }
   // A price/name/stock edit doesn't change the photo; evicting it here only
   // forced the next catalog/product view through a fresh 1C image lookup.
   // Photo uploads and article renames (which re-key lookups) still evict.
@@ -500,7 +508,7 @@ export async function POST(request: NextRequest) {
   // Bust ISR page cache so the next render fetches fresh data from 1C.
   // Use specific paths to avoid busting ALL pre-built product pages at once.
   try {
-    revalidateTag("product-page-data", { expire: 0 });
+    if (!bulk) revalidateTag("product-page-data", { expire: 0 });
     if (article) revalidatePath(`/product/${encodeURIComponent(article)}`, "page");
     if (code !== article) revalidatePath(`/product/${encodeURIComponent(code)}`, "page");
   } catch {

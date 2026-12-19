@@ -85,11 +85,14 @@ export async function saveProductAdminFields(
   code: string,
   article: string,
   data: ProductAdminEditFields,
-  token: string
+  token: string,
+  options: { bulk?: boolean; signal?: AbortSignal } = {}
 ): Promise<{ ok: boolean; error?: string; reason?: string; committed?: string[]; conflicts?: AdminEditConflict[]; results: ProductAdminMutationResult[] }> {
-  const headers = {
+  const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
+    // Catalog import: see product-update's bulk mode.
+    ...(options.bulk ? { "x-partson-bulk": "1" } : {}),
   };
 
   const tasks: Array<Promise<ProductAdminMutationResult>> = [];
@@ -161,6 +164,7 @@ export async function saveProductAdminFields(
         method: "POST",
         headers,
         body: JSON.stringify(productUpdateBody),
+        signal: options.signal,
       })
         .then(async (r) => {
           const payload = await r.json() as ProductAdminMutationResult;

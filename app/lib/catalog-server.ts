@@ -701,7 +701,7 @@ export const isAllgoodsCodesBatchUnsupported = () => Date.now() < allgoodsCodesU
  */
 export const fetchCatalogProductsByCodes = async (
   codes: string[],
-  options?: { timeoutMs?: number; cacheTtlMs?: number }
+  options?: { timeoutMs?: number; cacheTtlMs?: number; includeCostPrice?: boolean }
 ): Promise<Map<string, CatalogProduct> | null> => {
   const requested = [...new Set(codes.map((code) => code.trim()).filter(Boolean))].sort();
   if (requested.length === 0) return new Map();
@@ -712,6 +712,8 @@ export const fetchCatalogProductsByCodes = async (
     [ALLGOODS_LIMIT_FIELD]: requested.length,
     [ALLGOODS_INCLUDE_DESCRIPTION_FIELD]: false,
     [ALLGOODS_INCLUDE_PHOTO_BASE64_FIELD]: false,
+    // Admin reads only (catalog import preview); never set on public paths.
+    ...(options?.includeCostPrice === true ? { [ALLGOODS_INCLUDE_COST_PRICE_FIELD]: true } : {}),
   };
   const response = await oneCRequest("allgoods", {
     method: "POST",
@@ -3761,6 +3763,63 @@ const scanFullCatalogSnapshot = async (): Promise<FullCatalogSnapshot> => {
   }
 
   throw new Error("Full catalog snapshot exceeded its page limit");
+};
+
+/**
+ * Every product with its purchase price, for the admin catalog export: the
+ * same cursor walk as the snapshot scan (~30 pages of 500) without
+ * descriptions. Admin-only — never cache or serve the result publicly.
+ * Without the purchase price the export reads the warm snapshot instead and
+ * costs 1C nothing.
+ */
+export const scanCatalogWithCostPrices = async (): Promise<Array<CatalogProduct & { promoPriceEuro?: number }>> => {
+  const products: Array<CatalogProduct & { promoPriceEuro?: number }> = [];
+  const seen = new Set<string>();
+  let cursor = "";
+  const seenCursors = new Set([cursor]);
+  for (let pageIndex = 0; pageIndex < FULL_CATALOG_MAX_PAGES; pageIndex += 1) {
+    const body: Record<string, unknown> = {
+      [ALLGOODS_LIMIT_FIELD]: FULL_CATALOG_PAGE_LIMIT,
+      [ALLGOODS_INCLUDE_DESCRIPTION_FIELD]: false,
+      [ALLGOODS_INCLUDE_PHOTO_BASE64_FIELD]: false,
+      [ALLGOODS_INCLUDE_COST_PRICE_FIELD]: true,
+    };
+    if (cursor) body[ALLGOODS_CURSOR_FIELD] = cursor;
+    const response = await oneCRequest("allgoods", { method: "POST", body, retries: 0, cacheTtlMs: 0, timeoutMs: 20_000 });
+    if (response.status < 200 || response.status >= 300) throw new Error("Catalog export: 1C did not answer");
+    const parsed = JSON.parse(response.text) as Record<string, unknown>;
+    if (parsed.success === false || !Array.isArray(parsed.items)) throw new Error("Catalog export: no item list");
+    const records = parsed.items.filter((item) => item && typeof item === "object") as Record<string, unknown>[];
+    for (const record of records) {
+      const product = normalizeProduct(record);
+      const key = catalogItemKey(product);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const promoPriceEuro = readFirstNumber(record, PROMO_PRICE_FIELDS, Number.NaN);
+      products.push(Number.isFinite(promoPriceEuro) && promoPriceEuro > 0 ? { ...product, promoPriceEuro } : product);
+    }
+    const nextCursor = [parsed.next_cursor, parsed.nextCursor].find(
+      (value) => typeof value === "string" && value.trim()
+    ) as string | undefined;
+    const hasMore = Boolean(parsed.has_more === true || parsed.hasMore === true || (nextCursor && records.length > 0));
+    if (!hasMore) return products;
+    if (!nextCursor || records.length === 0 || seenCursors.has(nextCursor)) {
+      throw new Error("Catalog export: non-advancing cursor");
+    }
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+  throw new Error("Catalog export: page limit exceeded");
+};
+
+/** The warm snapshot's products with their promo prices (no 1C call). */
+export const getSnapshotProductsForExport = async (): Promise<Array<CatalogProduct & { promoPriceEuro?: number }>> => {
+  const { snapshot } = await getFullCatalogSnapshot();
+  return snapshot.products.map((product) => {
+    const key = catalogItemKey(product);
+    const promoPriceEuro = key ? snapshot.promoPrices.get(key) : undefined;
+    return promoPriceEuro ? { ...product, promoPriceEuro } : product;
+  });
 };
 
 // The 1C description of one product from the warm snapshot, or "" — never

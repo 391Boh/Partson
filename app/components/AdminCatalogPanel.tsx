@@ -34,11 +34,12 @@ import { getAdminIdToken } from "app/lib/get-admin-token";
 // /api/admin/producers and /api/admin/catalog-log.
 
 const AdminGroupProductsDialog = dynamic(() => import("app/components/AdminGroupProductsDialog"), { ssr: false });
+const AdminCatalogImportExport = dynamic(() => import("app/components/AdminCatalogImportExport"), { ssr: false });
 
 type CatalogGroup = { code: string; name: string; parentCode: string; products: number };
 type CatalogProducer = { id: string; name: string; products: number };
 type GroupNode = CatalogGroup & { children: GroupNode[]; total: number; path: string[] };
-type Section = "groups" | "producers" | "log";
+type Section = "groups" | "producers" | "io" | "log";
 type Notice = { tone: "success" | "info" | "error"; text: string } | null;
 type GroupPanel = { kind: "create" | "delete"; code: string } | null;
 
@@ -133,10 +134,11 @@ function SectionSwitch({
   const options: Array<{ key: Section; label: string; icon: React.ReactNode }> = [
     { key: "groups", label: "Групи товарів", icon: <FolderTree className="h-4 w-4" /> },
     { key: "producers", label: "Виробники", icon: <Factory className="h-4 w-4" /> },
+    { key: "io", label: "Імпорт / експорт", icon: <Table2 className="h-4 w-4" /> },
     { key: "log", label: "Журнал змін", icon: <History className="h-4 w-4" /> },
   ];
   return (
-    <div role="tablist" aria-label="Розділ каталогу" className="grid grid-cols-3 gap-1 rounded-[16px] border border-[#23324b] bg-[#0a1220] p-1">
+    <div role="tablist" aria-label="Розділ каталогу" className="grid grid-cols-2 gap-1 min-[560px]:grid-cols-4 rounded-[16px] border border-[#23324b] bg-[#0a1220] p-1">
       {options.map((option) => {
         const active = option.key === section;
         const count = counts[option.key];
@@ -1272,6 +1274,8 @@ const CHANGE_LABELS: Record<string, string> = {
   "supplier.sync": "Синхронізація VITOL",
   "pricing.rule": "Правило націнки",
   "pricing.reprice": "Перерахунок цін",
+  "catalog.export": "Експорт каталогу",
+  "catalog.import": "Імпорт каталогу",
 };
 
 const changeTone = (action: string) => {
@@ -1446,7 +1450,7 @@ function LogSection({ active }: { active: boolean }) {
 
 export default function AdminCatalogPanel() {
   const [section, setSection] = useState<Section>("groups");
-  const [counts, setCounts] = useState<Record<Section, number | null>>({ groups: null, producers: null, log: null });
+  const [counts, setCounts] = useState<Record<Section, number | null>>({ groups: null, producers: null, io: null, log: null });
   const setGroupCount = useCallback((count: number) => setCounts((current) => ({ ...current, groups: count })), []);
   const setProducerCount = useCallback((count: number) => setCounts((current) => ({ ...current, producers: count })), []);
   return (
@@ -1457,6 +1461,9 @@ export default function AdminCatalogPanel() {
       </div>
       <div hidden={section !== "producers"}>
         <ProducersSection active={section === "producers"} onCount={setProducerCount} />
+      </div>
+      <div hidden={section !== "io"}>
+        {section === "io" && <AdminCatalogImportExport />}
       </div>
       <div hidden={section !== "log"}>
         <LogSection active={section === "log"} />

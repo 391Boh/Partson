@@ -26,7 +26,9 @@ export type CatalogChangeAction =
   | "producer.delete"
   | "supplier.sync"
   | "pricing.rule"
-  | "pricing.reprice";
+  | "pricing.reprice"
+  | "catalog.export"
+  | "catalog.import";
 
 export type CatalogChangeEntry = {
   action: CatalogChangeAction;

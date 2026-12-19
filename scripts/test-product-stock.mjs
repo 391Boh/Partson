@@ -91,10 +91,10 @@ vm.runInNewContext(ts.transpileModule(source, {
     return mocks[name];
   },
 });
-async function update(body, oneCResponse) {
+async function update(body, oneCResponse, headers = {}) {
   response = oneCResponse;
   sent = undefined;
-  const result = await exports.POST({ text: async () => JSON.stringify({ Код: "123", ...body }) });
+  const result = await exports.POST({ headers: new Headers(headers), text: async () => JSON.stringify({ Код: "123", ...body }) });
   return { status: result.status, body: await result.json() };
 }
 
@@ -369,3 +369,19 @@ console.log("Write outcome checks passed: no auto-retry, busy 503, timeout read-
   assert.equal((await update({ name: "Mine", expected: { name: "Original" } }, { success: true, product_result: { success: true } })).status, 200);
 }
 console.log("Concurrent-edit checks passed: conflict 409 before any write, unrelated fields ignored, zero/cent tolerance, overwrite and unavailable read.");
+
+// Bulk mode (CSV import): the catalog-wide caches are dropped once at the end
+// of the import, not after every row.
+{
+  const catalogServer = mocks["app/lib/catalog-server"];
+  const original = catalogServer.invalidateFullCatalogSnapshot;
+  let invalidations = 0;
+  catalogServer.invalidateFullCatalogSnapshot = () => { invalidations += 1; };
+  freshStock = { code: "123", name: "N", article: "A1", producer: "P", quantity: 3 };
+  assert.equal((await update({ name: "Bulk" }, { success: true, product_result: { success: true } }, { "x-partson-bulk": "1" })).status, 200);
+  assert.equal(invalidations, 0, "A bulk save leaves the snapshot rescan to the end of the import");
+  assert.equal((await update({ name: "Single" }, { success: true, product_result: { success: true } })).status, 200);
+  assert.equal(invalidations, 1, "A single save still drops the snapshot");
+  catalogServer.invalidateFullCatalogSnapshot = original;
+}
+console.log("Bulk mode passed: no per-row catalog invalidation.");
