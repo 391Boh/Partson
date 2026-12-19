@@ -203,21 +203,15 @@ function matchesConstraints(value: string, vehicle: VehicleSelection): boolean {
   return true;
 }
 
-// Fitment is free text before the tab-separated specifications. Brand scope
-// ends at ';' or a new named brand; never borrow a year/engine from another car.
-export function matchesVehicleFitment(description: string | undefined, vehicle: VehicleSelection): boolean {
-  if (!description) return false;
-  const brand = normalize(vehicle.brand);
-  const aliases = (ALIASES[brand] || [brand]).map(normalize);
-  const model = vehicleModelQuery(vehicle);
-  const selectedTokens = normalize(cleanCarModelForSearch(vehicle.model)).replace(/[()[\]]/g, ' ').split(/[\s,]+/);
-  const generation = selectedTokens.filter((t, i) => i > 0 && (ROMAN.test(t) || /^[A-Z]$/.test(t) || /^[A-Z]{1,3}\d{1,3}$/.test(t)));
-  const selectedChassis = generation.filter(t => CHASSIS_CODE.test(t));
-  const isMercedes = aliases.includes('MERCEDES-BENZ');
-  // Mercedes shares a chassis number across bodies: S203 (estate) and CL203
-  // (coupé) are the picker's C-klasse W203.
-  const sameChassis = (code: string, selected: string) =>
-    code === selected || (isMercedes && code.replace(/^[A-Z]+/, '') === selected.replace(/^[A-Z]+/, ''));
+type FitmentGroup = { make: string | null; entries: string[]; ownTail: string; sharedTail: string };
+// The fitment text parsed into ';' groups, per line. It depends only on the
+// description, while a catalog-wide fitment filter tests the same ~16k
+// descriptions for every car, so the parse is kept per description text.
+const parsedFitmentCache = new Map<string, FitmentGroup[][]>();
+const MAX_PARSED_FITMENT = 40_000;
+function parseFitmentLines(description: string): FitmentGroup[][] {
+  const cached = parsedFitmentCache.get(description);
+  if (cached) return cached;
   const applicationLines = description.split(/\r?\n/).flatMap(line => {
     if (!line.includes('\t')) return [line];
     const [label, ...values] = line.split('\t');
@@ -227,37 +221,7 @@ export function matchesVehicleFitment(description: string | undefined, vehicle: 
     const listed = normalize(label).match(new RegExp(`(?:^|\\s)(${BRANDS})\\s[^\\p{Script=Cyrillic}]*`, 'iu'));
     return listed ? [listed[0]] : [];
   });
-  // The generations an entry names for the selected model ("" when it names
-  // none), or null when the entry is another model.
-  const namedGenerations = (name: string): string | null => {
-    // Mercedes names the chassis in brackets: "123 (W123)", "E T-MODEL (S124)".
-    if (CHASSIS_MODEL.test(model) && bracketChassisCodes(name).some(code => sameChassis(code, model))) return '';
-    const prefix = MODEL_PREFIXES.find(word => name.startsWith(`${word} `) && !model.startsWith(`${word} `));
-    const start = prefix && !name.startsWith(model) ? prefix.length + 1 : 0;
-    if (!name.startsWith(model, start) || /[A-Z0-9]/.test(name[start + model.length] || '')) return null;
-    // "GALAXY MK I": the Mark prefix before a generation numeral; body
-    // and trim words before it ("A4 AVANT B8") don't hide the generation.
-    const afterModel = skipBodyWords(name.slice(start + model.length).trim()).replace(/^MK\s*(?=[IVX]+(?:\s|$))/, '');
-    // Another word after the name is another model (GOLF PLUS, C4 CACTUS),
-    // unless the picker's own name has it ("SX4 II S-Cross").
-    const nextWord = afterModel.match(/^[A-Z][A-Z-]+(?=\s|$|[,(/])/)?.[0];
-    if (nextWord && !ROMAN.test(nextWord) && !selectedTokens.includes(nextWord)) return null;
-    // A number right after the name makes it another model: "MODEL 3"
-    // is not Model X, "IONIQ 6" not Ioniq ("SPRINTER 3,5-T" is a
-    // tonnage, "Mondeo 1993 - 2000" a year range).
-    if (/^(?!(?:19|20)\d{2}\s*-)\d+(?![.,]\d)(?=\s|$|\()/.test(afterModel)) return null;
-    const rest = nextWord && !ROMAN.test(nextWord) ? afterModel.slice(nextWord.length).trim() : afterModel;
-    const named = rest.match(/^(?:(?:[A-Z]{1,3}\d{1,3}|XII|XI|IX|VIII|VII|VI|IV|III|II|V|X|I|[A-Z])(?:\/(?:[A-Z]{1,3})?\d{1,3}|\/(?:XII|XI|IX|VIII|VII|VI|IV|III|II|V|X|I))*)(?=\s|$)/)?.[0] ?? '';
-    if (named || !selectedChassis.length) return named;
-    // No numeral, but a chassis code in brackets settles the generation —
-    // "C (W203)" is C-klasse II W203 and never III W204.
-    const codes = bracketChassisCodes(rest);
-    if (!codes.length) return '';
-    const shared = selectedChassis.find(selected => codes.some(code => sameChassis(code, selected)));
-    return shared ?? null;
-  };
-  for (const line of applicationLines) {
-    let currentBrand = '';
+  const lines = applicationLines.map(line => {
     const normalizedLine = normalize(line);
     const firstBrand = normalizedLine.match(new RegExp(`(?:^|\\s)(${BRANDS})(?=\\s|$)`, 'i'));
     const application = firstBrand ? normalizedLine.slice(firstBrand.index! + firstBrand[0].length - firstBrand[1].length) : normalizedLine;
@@ -288,6 +252,59 @@ export function matchesVehicleFitment(description: string | undefined, vehicle: 
     for (let index = groups.length - 2; index >= 0; index -= 1) {
       if (!groups[index].ownTail) groups[index].sharedTail = groups[index + 1].sharedTail;
     }
+    return groups;
+  });
+  if (parsedFitmentCache.size >= MAX_PARSED_FITMENT) parsedFitmentCache.clear();
+  parsedFitmentCache.set(description, lines);
+  return lines;
+}
+
+// Fitment is free text before the tab-separated specifications. Brand scope
+// ends at ';' or a new named brand; never borrow a year/engine from another car.
+export function matchesVehicleFitment(description: string | undefined, vehicle: VehicleSelection): boolean {
+  if (!description) return false;
+  const brand = normalize(vehicle.brand);
+  const aliases = (ALIASES[brand] || [brand]).map(normalize);
+  const model = vehicleModelQuery(vehicle);
+  const selectedTokens = normalize(cleanCarModelForSearch(vehicle.model)).replace(/[()[\]]/g, ' ').split(/[\s,]+/);
+  const generation = selectedTokens.filter((t, i) => i > 0 && (ROMAN.test(t) || /^[A-Z]$/.test(t) || /^[A-Z]{1,3}\d{1,3}$/.test(t)));
+  const selectedChassis = generation.filter(t => CHASSIS_CODE.test(t));
+  const isMercedes = aliases.includes('MERCEDES-BENZ');
+  // Mercedes shares a chassis number across bodies: S203 (estate) and CL203
+  // (coupé) are the picker's C-klasse W203.
+  const sameChassis = (code: string, selected: string) =>
+    code === selected || (isMercedes && code.replace(/^[A-Z]+/, '') === selected.replace(/^[A-Z]+/, ''));
+  // The generations an entry names for the selected model ("" when it names
+  // none), or null when the entry is another model.
+  const namedGenerations = (name: string): string | null => {
+    // Mercedes names the chassis in brackets: "123 (W123)", "E T-MODEL (S124)".
+    if (CHASSIS_MODEL.test(model) && bracketChassisCodes(name).some(code => sameChassis(code, model))) return '';
+    const prefix = MODEL_PREFIXES.find(word => name.startsWith(`${word} `) && !model.startsWith(`${word} `));
+    const start = prefix && !name.startsWith(model) ? prefix.length + 1 : 0;
+    if (!name.startsWith(model, start) || /[A-Z0-9]/.test(name[start + model.length] || '')) return null;
+    // "GALAXY MK I": the Mark prefix before a generation numeral; body
+    // and trim words before it ("A4 AVANT B8") don't hide the generation.
+    const afterModel = skipBodyWords(name.slice(start + model.length).trim()).replace(/^MK\s*(?=[IVX]+(?:\s|$))/, '');
+    // Another word after the name is another model (GOLF PLUS, C4 CACTUS),
+    // unless the picker's own name has it ("SX4 II S-Cross").
+    const nextWord = afterModel.match(/^[A-Z][A-Z-]+(?=\s|$|[,(/])/)?.[0];
+    if (nextWord && !ROMAN.test(nextWord) && !selectedTokens.includes(nextWord)) return null;
+    // A number right after the name makes it another model: "MODEL 3"
+    // is not Model X, "IONIQ 6" not Ioniq ("SPRINTER 3,5-T" is a
+    // tonnage, "Mondeo 1993 - 2000" a year range).
+    if (/^(?!(?:19|20)\d{2}\s*-)\d+(?![.,]\d)(?=\s|$|\()/.test(afterModel)) return null;
+    const rest = nextWord && !ROMAN.test(nextWord) ? afterModel.slice(nextWord.length).trim() : afterModel;
+    const named = rest.match(/^(?:(?:[A-Z]{1,3}\d{1,3}|XII|XI|IX|VIII|VII|VI|IV|III|II|V|X|I|[A-Z])(?:\/(?:[A-Z]{1,3})?\d{1,3}|\/(?:XII|XI|IX|VIII|VII|VI|IV|III|II|V|X|I))*)(?=\s|$)/)?.[0] ?? '';
+    if (named || !selectedChassis.length) return named;
+    // No numeral, but a chassis code in brackets settles the generation —
+    // "C (W203)" is C-klasse II W203 and never III W204.
+    const codes = bracketChassisCodes(rest);
+    if (!codes.length) return '';
+    const shared = selectedChassis.find(selected => codes.some(code => sameChassis(code, selected)));
+    return shared ?? null;
+  };
+  for (const groups of parseFitmentLines(description)) {
+    let currentBrand = '';
     for (const { make, entries, sharedTail } of groups) {
       if (make !== null) currentBrand = make;
       if (!aliases.includes(currentBrand)) continue;

@@ -90,31 +90,75 @@ export const matchesCrossNumbers = (numbers: readonly string[] | undefined, quer
   return numbers.some((number) => matchesCodePrefix(number, key));
 };
 
+// One search walks the whole snapshot (~16k products × 5 fields), and a
+// product page runs up to 8 of them for its analogs. Normalizing a field
+// (strip HTML, collapse spaces, lower-case, compact) dominated that walk, so
+// each product keeps its normalized fields until the text changes; snapshot
+// products are replaced on rescan, which drops their entries with them.
+type FieldText = { raw: string; value: string; compact: string };
+const fieldTextCache = new WeakMap<object, Partial<Record<SearchField, FieldText>>>();
+const normalizedField = (item: SearchItem, field: SearchField): FieldText => {
+  const raw = field === "code" || field === "article" ? item[field] : item[field] || "";
+  const byField = fieldTextCache.get(item) ?? {};
+  const cached = byField[field];
+  if (cached && cached.raw === raw) return cached;
+  let entry: FieldText;
+  if (field === "code" || field === "article") {
+    entry = { raw, value: raw, compact: compact(raw) };
+  } else {
+    const value = normalizeSearchQuery(field === "description" ? raw.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ") : raw).toLowerCase();
+    entry = { raw, value, compact: compact(value) };
+  }
+  byField[field] = entry;
+  fieldTextCache.set(item, byField);
+  return entry;
+};
+
+// The parts of a query every product is tested against, computed once per
+// distinct query instead of once per product and field.
+type ParsedQuery = {
+  key: string;
+  listsCodesOnly: boolean;
+  tokens: Array<{ token: string; compact: string; isCode: boolean }>;
+};
+const parsedQueries = new Map<string, ParsedQuery>();
+const parseQuery = (query: string): ParsedQuery => {
+  const cached = parsedQueries.get(query);
+  if (cached) return cached;
+  const parsed: ParsedQuery = {
+    key: compact(query),
+    listsCodesOnly: isCodeQuery(query) && normalizeSearchQuery(query).split(" ").every((token) => /\d/.test(token) || token.length <= 3),
+    tokens: normalizeSearchQuery(query).toLowerCase().split(" ").map((token) => ({ token, compact: compact(token), isCode: isCodeQuery(token) })),
+  };
+  if (parsedQueries.size >= 256) parsedQueries.clear();
+  parsedQueries.set(query, parsed);
+  return parsed;
+};
+
 export function matchesSearchField(item: SearchItem, query: string, field: SearchField, articleQuery = query): boolean {
   if (!isSearchArticleAllowed(item, articleQuery)) return false;
-  const key = compact(query);
+  const parsed = parseQuery(query);
+  const key = parsed.key;
   if (!key) return false;
   if (field === "code") {
-    const code = compact(item.code);
+    const code = normalizedField(item, "code").compact;
     return code.startsWith(key) || code.endsWith(key);
   }
   if (field === "article") {
     // Prefix (including the number after letters), or a longer piece
     // ("633276" of KYB633276); a short number inside digits is noise.
-    const article = compact(item.article);
+    const article = normalizedField(item, "article").compact;
     return matchesCodePrefix(article, key) || (key.length >= 6 && /\d/.test(key) && article.includes(key));
   }
-  const text = item[field] || "";
-  const value = normalizeSearchQuery(field === "description" ? text.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ") : text).toLowerCase();
+  const { value, compact: compactValue } = normalizedField(item, field);
   const codes = field === "name" || field === "description";
-  if (codes && isCodeQuery(query) && normalizeSearchQuery(query).split(" ").every((token) => /\d/.test(token) || token.length <= 3)) {
+  if (codes && parsed.listsCodesOnly) {
     return listsCode(codeRuns(item, field, value), key);
   }
-  const tokens = normalizeSearchQuery(query).toLowerCase().split(" ");
-  return tokens.every((token) =>
-    codes && isCodeQuery(token)
-      ? listsCode(codeRuns(item, field, value), compact(token))
-      : value.includes(token) || compact(value).includes(compact(token))
+  return parsed.tokens.every(({ token, compact: compactToken, isCode }) =>
+    codes && isCode
+      ? listsCode(codeRuns(item, field, value), compactToken)
+      : value.includes(token) || compactValue.includes(compactToken)
   );
 }
 

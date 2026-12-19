@@ -399,12 +399,13 @@ const sortStaticRecommendationItems = (
   targetProduct: RelatedLookupContext,
   mode: "related" | "similar",
   limit: number
-) =>
-  items
+) => {
+  // Scored once per item: scoring inside the comparator re-normalized both
+  // items' names on every comparison (~2·n·log n for ~9k candidates).
+  const scores = new Map(items.map((item) => [item, scoreStaticRecommendation(item, targetProduct, mode)]));
+  return items
     .sort((left, right) => {
-      const scoreDelta =
-        scoreStaticRecommendation(right, targetProduct, mode) -
-        scoreStaticRecommendation(left, targetProduct, mode);
+      const scoreDelta = (scores.get(right) ?? 0) - (scores.get(left) ?? 0);
       if (scoreDelta !== 0) return scoreDelta;
 
       if ((left.quantity > 0) !== (right.quantity > 0)) {
@@ -418,6 +419,7 @@ const sortStaticRecommendationItems = (
       return right.quantity - left.quantity;
     })
     .slice(0, limit);
+};
 
 const filterRelevantRecommendationItems = (
   items: CatalogProduct[],

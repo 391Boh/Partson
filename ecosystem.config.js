@@ -22,7 +22,8 @@ module.exports = {
       // (code, large objects, buffers), so this must stay well above the heap
       // cap below: with 640 MB heap and an 800M limit PM2 killed the server
       // 26 times a day (2026-11-19) before V8 ever had to collect garbage.
-      max_memory_restart: '900M',
+      // 2026-12-19: server upgraded to 4 GB RAM — heap cap 896 MB + overhead.
+      max_memory_restart: '1200M',
       
       // Автоматичний рестарт при падінні
       autorestart: true,
@@ -44,8 +45,10 @@ module.exports = {
         // fit) so V8 collects garbage before PM2 has to kill the process.
         // Live heap measured 2026-11-20: ~240 MB after GC, 250-310 MB in use,
         // and a rescan briefly holds two catalog snapshots; 512 MB ran out
-        // twice (V8 OOM abort), so leave room for that peak.
-        NODE_OPTIONS: '--max-old-space-size=576 --max-semi-space-size=16'
+        // twice (V8 OOM abort), so leave room for that peak. 4 GB RAM since
+        // 2026-12-19 (1C/Apache ~2.1 GB, MySQL ~0.2 GB): 896 MB heap also
+        // holds the search/fitment parse caches without GC pressure.
+        NODE_OPTIONS: '--max-old-space-size=896 --max-semi-space-size=16'
       }
     },
     {

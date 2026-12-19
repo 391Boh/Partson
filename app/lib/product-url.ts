@@ -175,7 +175,20 @@ export const buildLegacyProductSeoName = (input: ProductPathInput) => {
   return visibleName;
 };
 
+// Pure in name/article/code/producer; recommendation and sitemap lists build
+// thousands of product paths per page render, each compiling two RegExps.
+const canonicalBaseNameCache = new Map<string, string>();
 const buildCanonicalProductBaseName = (input: ProductPathInput) => {
+  const cacheKey = [input.name, input.article, input.code, input.producer].map((value) => value || "").join("\u0000");
+  const cached = canonicalBaseNameCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const result = computeCanonicalProductBaseName(input);
+  if (canonicalBaseNameCache.size >= 40_000) canonicalBaseNameCache.clear();
+  canonicalBaseNameCache.set(cacheKey, result);
+  return result;
+};
+
+const computeCanonicalProductBaseName = (input: ProductPathInput) => {
   const legacyName = buildLegacyProductSeoName(input);
   const article = normalizeValue(input.article);
   const code = normalizeValue(input.code);
