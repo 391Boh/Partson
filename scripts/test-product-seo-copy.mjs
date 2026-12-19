@@ -154,7 +154,7 @@ assert.doesNotMatch(complete, /NO BRAND/);
   assert.equal(fitSeoTitle('ТО Volkswagen Golf IV і Skoda Octavia: що міняти і які запчастини підходять'), 'ТО Volkswagen Golf IV і Skoda Octavia: що міняти');
   assert.equal(fitSeoTitle('Фільтри на ТО: масляний, повітряний, салонний, паливний — коли міняти'), 'Фільтри на ТО: масляний, повітряний, салонний, паливний');
   assert.equal(fitSeoTitle('Коли міняти ремінь ГРМ: через скільки км, ознаки зносу і комплект'), 'Коли міняти ремінь ГРМ: через скільки км, ознаки зносу');
-  assert.equal(fitSeoTitle('Авторинок на Перфецького, 8 у Львові — графік магазину PartsON'), 'Авторинок на Перфецького, 8 у Львові');
+  assert.equal(fitSeoTitle('Авторинок на Перфецького, 8 у Львові — графік магазину PartsON'), 'Авторинок на Перфецького, 8 у Львові — графік магазину');
   assert.equal(fitSeoTitle('Коротка назва'), 'Коротка назва');
   assert.equal(page({ title: 'ТО Volkswagen Golf IV і Skoda Octavia: що міняти і які запчастини підходять', description: 'x', canonicalPath: '/blog/x' }).title.absolute,
     'ТО Volkswagen Golf IV і Skoda Octavia: що міняти');
@@ -163,6 +163,9 @@ assert.doesNotMatch(complete, /NO BRAND/);
   const alloid = title({ name: 'Круг відрізний по металу Alloid 41 14A 125*1.0*22.2', producer: 'ALLOID BUILDING TOOLS', article: 'W12510-M' });
   assert.doesNotMatch(alloid, /BUILDING TOOLS/);
   assert.ok(alloid.length <= 60 && !alloid.includes('…'), alloid);
+  // A car in the title outweighs the maker (still in the description).
+  assert.equal(title({ name: 'Амортизатор передній масляний', producer: 'MAGNUM', article: 'AHW004MT', fitmentSource: 'SEAT IBIZA II (6K1)' }),
+    'AHW004MT — амортизатор передній масляний Seat Ibiza II');
   const long = title({ name: 'Втулка стабілізатора передня внутрішн VW Sharan 95-', producer: 'FORTUNE', article: 'FZ90422' });
   assert.ok(long.length <= 60 && !long.includes('…'), long);
   assert.match(describe({ productName: 'Фільтр салону RANGE ROVER', producer: 'jpn', article: '40F2013JPN' }), /^Купити фільтр салону 40F2013JPN /);

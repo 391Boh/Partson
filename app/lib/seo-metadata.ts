@@ -118,8 +118,13 @@ const TITLE_DANGLING_TAIL = /(?:\s+(?:і|й|та|або|для|з|із|зі|в|�
 const tidyTitleEnd = (text: string) =>
   text.replace(/[\s,;:|—–-]+$/u, "").replace(TITLE_DANGLING_TAIL, "").replace(/[\s,;:|—–-]+$/u, "");
 export function fitSeoTitle(value: string, maxLength: number = SEO_TITLE_MAX_LENGTH) {
-  const title = value.replace(/\s+/g, " ").trim();
+  let title = value.replace(/\s+/g, " ").trim();
   if (title.length <= maxLength) return title;
+  // The store's own name is the first thing to give way: "…— графік
+  // магазину PartsON" → "…— графік магазину", not the whole clause.
+  const unbranded = title.replace(/[\s|—–-]*PartsON$/iu, "").trim();
+  if (unbranded && unbranded.length <= maxLength) return tidyTitleEnd(unbranded);
+  title = unbranded || title;
   const head = title.slice(0, maxLength + 1);
   let clause = -1;
   for (const separator of TITLE_CLAUSE_BREAKS) clause = Math.max(clause, head.lastIndexOf(separator));

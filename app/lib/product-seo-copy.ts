@@ -123,12 +123,21 @@ export function buildProductSeoTitle(input: ProductHeadingInput) {
   const cars = vehicle.replace(/\s*\(з \d{4}\)$/u, "");
   // Article, part and cars matter most in results; the maker (also in the
   // description and the Product schema) gives way before a whole car does.
-  for (const head of maker ? [withHead(maker), withHead("")] : [withHead("")]) {
-    for (const tail of [vehicle, cars, cars.split(", ")[0], ""]) {
-      const title = [head, tail].filter(Boolean).join(" ");
-      if (title.length <= SEO_TITLE_MAX_LENGTH) {
-        return !tail && head === withHead(maker) && title.length + " | PartsON".length <= SEO_TITLE_MAX_LENGTH ? title + " | PartsON" : title;
+  const heads = maker ? [withHead(maker), withHead("")] : [withHead("")];
+  // All cars (with the year, then without), with the maker and then
+  // without it; then the first car alone.
+  for (const [tails, from] of [[[vehicle, cars], heads], [[cars.split(", ")[0]], heads]] as const) {
+    for (const head of from) {
+      for (const tail of tails) {
+        if (!tail) continue;
+        const title = head + " " + tail;
+        if (title.length <= SEO_TITLE_MAX_LENGTH) return title;
       }
+    }
+  }
+  for (const head of heads) {
+    if (head.length <= SEO_TITLE_MAX_LENGTH) {
+      return head === heads[0] && head.length + " | PartsON".length <= SEO_TITLE_MAX_LENGTH ? head + " | PartsON" : head;
     }
   }
   // Still too long (a long supplier name): cut at a whole word, no "…".
