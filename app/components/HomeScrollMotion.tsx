@@ -10,7 +10,11 @@ const HOVER_SELECTOR = ".card-metal, .home-feature-card, .reveal-adv-cards > art
 export default function HomeScrollMotion() {
   useEffect(() => {
     // The streamed slider owns its visibility after its Suspense boundary hydrates.
-    const stages = document.querySelectorAll(".home-static > section:not(.home-highlights), .home-static > .home-section-stage");
+    // The VIN artwork follows a tall tour. Start each illustration when
+    // its own bounds enter the viewport, independently of its section.
+    const stages = document.querySelectorAll(
+      ".home-static > section:not(.home-highlights), .home-static > .home-section-stage, .home-static .home-guide-figure"
+    );
     if (typeof IntersectionObserver === "undefined") {
       stages.forEach((stage) => stage.setAttribute("data-home-visible", ""));
       return;

@@ -47,6 +47,21 @@ try {
           const expected=innerWidth>=1800?6:innerWidth>=1024?4:innerWidth>=768?3:2;
           if(!grid.closest('.directory-swipe--groups')&&columns!==expected) errors.push(`directory columns: ${columns}/${expected}`);
         }
+        // A directory can fit the viewport while logos still overlap the names.
+        for (const card of document.querySelectorAll('#auto-brands-directory .directory-result > a')) {
+          const name = card.querySelector('[itemprop="name"]');
+          const logo = card.querySelector('img').getBoundingClientRect();
+          const bounds = card.getBoundingClientRect();
+          const title = name.getBoundingClientRect();
+          if (logo.width < 1 || logo.height < 1 || logo.top < bounds.top || logo.bottom > title.top ||
+              logo.left < bounds.left || logo.right > bounds.right) {
+            errors.push(`brand logo outside its space: ${name.textContent}`);
+          }
+          if (title.bottom > bounds.bottom || title.left < bounds.left || title.right > bounds.right ||
+              name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 1) {
+            errors.push(`brand name clipped: ${name.textContent}`);
+          }
+        }
         return errors;
       });
       checks++;

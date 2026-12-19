@@ -40,29 +40,28 @@ function AutoBrandCard({
   return (
     <SmartLink
       href={brandHref}
-      className="dcard dcard--brand"
+      className="auto-brand-card"
+      aria-label={`${brand.name} — моделі та запчастини`}
       itemScope
       itemType="https://schema.org/Brand"
       itemProp="item"
     >
       <meta itemProp="url" content={brandHref} />
-      <span className="dcard__media dcard__media--logo">
+      <span className="auto-brand-card__logo">
         <Image
           src={brand.logo}
           alt={`Логотип марки автомобіля ${brand.name}`}
-          width={64}
-          height={64}
-          sizes="44px"
+          width={112}
+          height={72}
+          sizes="(max-width: 480px) 88px, 112px"
           quality={85}
+          draggable={false}
           unoptimized={brand.logo.endsWith('.svg')}
         />
       </span>
-      <span className="dcard__body">
-        <span itemProp="name" className="dcard__title">{brand.name}</span>
-        <span className="dcard__meta">Моделі та запчастини</span>
-      </span>
-      <span className="dcard__go" aria-hidden="true">
-        <ArrowRight size={17} strokeWidth={2.4} />
+      <span className="auto-brand-card__caption">
+        <span itemProp="name">{brand.name}</span>
+        <ArrowRight size={18} strokeWidth={2.2} aria-hidden="true" />
       </span>
     </SmartLink>
   );
