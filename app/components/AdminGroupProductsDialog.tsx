@@ -10,7 +10,14 @@ import { adminWindowDragHandle, useAdminWindowDrag } from "app/lib/use-admin-win
 
 export type DialogGroup = { code: string; name: string; path: string[] };
 type GroupProduct = { code: string; name: string; article: string; producer: string };
-type Result = { tone: "success" | "error"; text: string; skipped?: Array<{ code: string; reason: string }> } | null;
+type Result = {
+  tone: "success" | "error";
+  text: string;
+  skipped?: Array<{ code: string; reason: string }>;
+  // The last move, so it can be taken back: the same products go back into
+  // this group through the same endpoint.
+  undo?: { codes: string[]; to: DialogGroup };
+} | null;
 
 const MOVE_MAX = 500;
 const searchKey = (value: string) => value.replace(/\s+/g, " ").trim().toLocaleLowerCase("uk-UA");
@@ -232,9 +239,37 @@ export default function AdminGroupProductsDialog({
           ? `Перенесено в «${target.name}»: ${formatCount(moved.length)}${skipped.length ? `, не перенесено: ${formatCount(skipped.length)}` : ""}.`
           : "Жодного товару не перенесено.",
         skipped,
+        undo: moved.length ? { codes: moved, to: target } : undefined,
       });
     } catch (error) {
       setResult({ tone: "error", text: error instanceof Error ? error.message : "Не вдалося перенести товари" });
+    } finally {
+      setMoving(false);
+    }
+  };
+
+  const undoMove = async () => {
+    const undo = result?.undo;
+    if (!undo || moving) return;
+    setMoving(true);
+    try {
+      const data = await authorizedFetch("/api/admin/catalog-groups/products", {
+        method: "POST",
+        body: JSON.stringify({ codes: undo.codes, groupCode: group.code }),
+      });
+      const back = Array.isArray(data.moved) ? (data.moved as string[]) : [];
+      const skipped = Array.isArray(data.skipped) ? (data.skipped as Array<{ code: string; reason: string }>) : [];
+      if (back.length) onMoved(undo.to.code, group.code, back.length);
+      setResult({
+        tone: back.length ? "success" : "error",
+        text: back.length
+          ? `Скасовано: повернуто з «${undo.to.name}» ${formatCount(back.length)}${skipped.length ? `, не повернуто: ${formatCount(skipped.length)}` : ""}.`
+          : "Не вдалося повернути товари.",
+        skipped,
+      });
+      void load();
+    } catch (error) {
+      setResult({ ...result, tone: "error", text: error instanceof Error ? error.message : "Не вдалося скасувати перенесення" });
     } finally {
       setMoving(false);
     }
@@ -395,7 +430,17 @@ export default function AdminGroupProductsDialog({
             >
               <p className="flex items-start gap-2">
                 {result.tone === "success" ? <Check className="mt-0.5 h-4 w-4 shrink-0" /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
-                <span>{result.text}</span>
+                <span className="min-w-0 flex-1">{result.text}</span>
+                {result.undo && (
+                  <button
+                    type="button"
+                    onClick={() => void undoMove()}
+                    disabled={moving}
+                    className="-my-1 shrink-0 rounded-[10px] border border-white/15 px-2.5 py-1 text-[12px] font-bold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-200 disabled:opacity-50"
+                  >
+                    Скасувати
+                  </button>
+                )}
               </p>
               {result.skipped && result.skipped.length > 0 && (
                 <ul className="mt-1.5 max-h-24 space-y-0.5 overflow-y-auto pl-6 text-[11px] font-medium opacity-90">
