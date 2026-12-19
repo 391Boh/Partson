@@ -64,7 +64,7 @@ assert.ok(cutFitment.length <= 160);
 
 const { buildProductSeoTitle, buildProductSeoHeading } = load('app/lib/product-seo-copy.ts');
 const titles = [
-  ['Комплект ГРМ T5 TOURAN GOLF PASSAT 03-', 'BOSCH', '1987945328', '', '1987945328 BOSCH — комплект ГРМ T5 Touran Golf Passat (з 2003)'],
+  ['Комплект ГРМ T5 TOURAN GOLF PASSAT 03-', 'BOSCH', '1987945328', '', '1987945328 BOSCH — комплект ГРМ T5 Touran Golf Passat'],
   ['Фільтр повітря KIA RIO HYUNDAI ACCENT 02-', 'ALPHA', 'AF1741', 'KIA RIO II (JB); HYUNDAI ACCENT II (LC)', 'AF1741 ALPHA — фільтр повітря KIA Rio II, Hyundai Accent II'],
   ['Прокладка теплообмінника VAG 88-', 'ELRING', 'EL634380', '', 'EL634380 ELRING — прокладка теплообмінника VAG (з 1988)'],
   ['Фільтр паливний', 'BOSCH', '1457429656', 'VW GOLF V (1K1)', '1457429656 BOSCH — фільтр паливний VW Golf V'],
@@ -75,7 +75,7 @@ for (const [name, producer, article, fitmentSource, expected] of titles) {
   const input = {name, producer, article, fitmentSource};
   const title = buildProductSeoTitle(input);
   assert.equal(title, expected);
-  assert.ok(title.length <= 65, title);
+  assert.ok(title.length <= 60 && !title.includes('…'), title);
   const {main, detail} = buildProductSeoHeading(input);
   const heading = [main, detail].filter(Boolean).join(' ');
   assert.ok(!heading.includes(article) && !heading.includes(producer), heading);
@@ -127,7 +127,7 @@ assert.doesNotMatch(hose, /для еми|PartsON.*PartsON/);
 assert.match(hose, /IMP220173/);
 const longCode = 'AB123456789012345678901234567';
 const complete = buildProductSeoTitle({ name: 'Фільтр оливи автомобільний для легкового автомобіля', producer: 'NO BRAND', article: longCode });
-assert.ok(complete.includes(longCode) && complete.length <= 65);
+assert.ok(complete.includes(longCode) && complete.length <= 60 && !complete.includes('…'), complete);
 assert.doesNotMatch(complete, /NO BRAND/);
 
 // Product snippets open with the buying intent, the part and both ways to get it.
@@ -144,4 +144,29 @@ assert.doesNotMatch(complete, /NO BRAND/);
     ['Колодки гальмівні', 'Колодки гальмівні'], ['ШРУС зовнішній', 'ШРУС зовнішній'],
   ]) assert.equal(accusativeProductPhrase(phrase), expected);
   console.log('Product meta description passed: "Купити … у Львові або з доставкою по Україні" with the accusative part name.');
+}
+
+// Titles within 60 characters, cut at a clause or word, never with "…";
+// a maker the name already gives (in Cyrillic, by its first word or at the
+// end of the article) is not repeated, nor is a model in the fitment list.
+{
+  const { fitSeoTitle, buildPageMetadata: page } = load('app/lib/seo-metadata.ts');
+  assert.equal(fitSeoTitle('ТО Volkswagen Golf IV і Skoda Octavia: що міняти і які запчастини підходять'), 'ТО Volkswagen Golf IV і Skoda Octavia: що міняти');
+  assert.equal(fitSeoTitle('Фільтри на ТО: масляний, повітряний, салонний, паливний — коли міняти'), 'Фільтри на ТО: масляний, повітряний, салонний, паливний');
+  assert.equal(fitSeoTitle('Коли міняти ремінь ГРМ: через скільки км, ознаки зносу і комплект'), 'Коли міняти ремінь ГРМ: через скільки км, ознаки зносу');
+  assert.equal(fitSeoTitle('Авторинок на Перфецького, 8 у Львові — графік магазину PartsON'), 'Авторинок на Перфецького, 8 у Львові');
+  assert.equal(fitSeoTitle('Коротка назва'), 'Коротка назва');
+  assert.equal(page({ title: 'ТО Volkswagen Golf IV і Skoda Octavia: що міняти і які запчастини підходять', description: 'x', canonicalPath: '/blog/x' }).title.absolute,
+    'ТО Volkswagen Golf IV і Skoda Octavia: що міняти');
+  const { buildProductSeoTitle: title, buildProductMetaDescription: describe } = load('app/lib/product-seo-copy.ts');
+  assert.equal(title({ name: 'Освіжувач повітря АРЕОН СПОРТ ЛЮКС Платіна', producer: 'AREON', article: 'SL03' }), 'SL03 — освіжувач повітря АРЕОН СПОРТ ЛЮКС Платіна | PartsON');
+  const alloid = title({ name: 'Круг відрізний по металу Alloid 41 14A 125*1.0*22.2', producer: 'ALLOID BUILDING TOOLS', article: 'W12510-M' });
+  assert.doesNotMatch(alloid, /BUILDING TOOLS/);
+  assert.ok(alloid.length <= 60 && !alloid.includes('…'), alloid);
+  const long = title({ name: 'Втулка стабілізатора передня внутрішн VW Sharan 95-', producer: 'FORTUNE', article: 'FZ90422' });
+  assert.ok(long.length <= 60 && !long.includes('…'), long);
+  assert.match(describe({ productName: 'Фільтр салону RANGE ROVER', producer: 'jpn', article: '40F2013JPN' }), /^Купити фільтр салону 40F2013JPN /);
+  const fit = describe({ productName: 'Фільтр повітряний', producer: 'ALPHA', article: 'AF1778', fitmentSource: 'BMW 5 (E34), 5 Touring (E34), Alpina B10 (E34), Alpina B10' });
+  assert.equal((fit.match(/Alpina B10/g) || []).length, 1, fit);
+  console.log('Title fitting passed: 60 characters at a clause or word, no "…", no repeated maker or model.');
 }

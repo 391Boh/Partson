@@ -2,7 +2,7 @@ import { selectionTip } from "app/lib/catalog-seo-advice";
 import { fixCatalogSpelling, formatCatalogLabel } from "app/lib/catalog-label-format";
 import { splitProductFitmentLine, type ProductFitmentGroup } from "app/lib/product-fitment-format";
 import { buildVisibleProductName } from "app/lib/product-url";
-import { trimSeoDescription } from "app/lib/seo-metadata";
+import { fitSeoTitle, trimSeoDescription } from "app/lib/seo-metadata";
 import { getCatalogSelectionGuide } from "app/lib/catalog-selection-guide";
 import { isAccessoriesCatalogGroup } from "app/lib/catalog-group-label";
 
@@ -15,10 +15,29 @@ const contains = (text: string, value: string) => {
 // "KYB" next to "KYB335808" reads as a stutter in titles and snippets: a
 // maker the article already starts with is left out (the article is what
 // people search, and the maker stays in the specifications and Product schema).
+// The same holds for a maker at the end of the article ("JPN" in
+// "40F2013JPN").
 const articleCarriesMaker = (article: string, maker: string) => {
   const code = article.toLocaleUpperCase("uk-UA").replace(/[^\p{L}\p{N}]/gu, "");
   const brand = maker.toLocaleUpperCase("uk-UA").replace(/[^\p{L}\p{N}]/gu, "");
-  return brand.length >= 2 && code.length > brand.length && code.startsWith(brand);
+  return brand.length >= 2 && code.length > brand.length && (code.startsWith(brand) || (brand.length >= 3 && code.endsWith(brand)));
+};
+// A maker the name already gives in its own words — in Cyrillic ("AREON" /
+// "освіжувач АРЕОН") or by its leading word ("ALLOID BUILDING TOOLS" /
+// "круг відрізний Alloid") — is not repeated in the title.
+const LATIN_FOR_CYRILLIC: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", ґ: "g", д: "d", е: "e", є: "ye", ж: "zh", з: "z", и: "y", і: "i", ї: "i", й: "y",
+  к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts",
+  ч: "ch", ш: "sh", щ: "shch", ь: "", ю: "yu", я: "ya", "'": "", "’": "",
+};
+const latinWord = (word: string, hForG = false) => Array.from(word.toLocaleLowerCase("uk-UA"))
+  .map(letter => (hForG && letter === "г" ? "h" : LATIN_FOR_CYRILLIC[letter] ?? letter)).join("");
+const nameMentionsMaker = (name: string, maker: string) => {
+  const brandWords = maker.toLocaleLowerCase("uk-UA").split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 4);
+  if (!brandWords.length) return false;
+  const words = name.toLocaleLowerCase("uk-UA").split(/[^\p{L}\p{N}'’]+/u).filter(Boolean);
+  const spelled = new Set(words.flatMap(word => [word, latinWord(word), latinWord(word, true)]));
+  return spelled.has(brandWords[0]) || (brandWords.length === 1 && spelled.has(brandWords[0].replace(/[^\p{L}\p{N}]/gu, "")));
 };
 const identityParts = (producer?: string, article?: string) => {
   const maker = clean(producer).replace(/^(?:no[ _-]*brand|partson)$/iu, "");
@@ -41,7 +60,8 @@ type ProductDescriptionInput = ProductIdentity & {
   fitmentSource?: string;
 };
 
-const SEO_TITLE_MAX_LENGTH = 65;
+// Google clips titles by width, ~60 Cyrillic characters on common layouts.
+const SEO_TITLE_MAX_LENGTH = 60;
 
 type ProductHeadingInput = { name: string; producer?: string; article?: string; fitmentSource?: string };
 const headingParts = ({ name, producer, article, fitmentSource }: ProductHeadingInput) => {
@@ -69,7 +89,7 @@ const headingParts = ({ name, producer, article, fitmentSource }: ProductHeading
     ? nameVehicle(label, kind) : "";
   const vehicle = (!tail || namedVehicle) && cars.length ? cars.join(", ") : namedVehicle;
   const part = vehicle ? kind : label.replace(/\s+\d{2}-$/u, "");
-  return { part, code, maker: maker && !contains(part, maker) ? maker : "", vehicle };
+  return { part, code, maker: maker && !contains(part, maker) && !nameMentionsMaker(part, maker) ? maker : "", vehicle };
 };
 
 // The product page shows the maker and the article in dedicated fields.
@@ -95,16 +115,24 @@ export function buildProductSeoHeading(input: ProductHeadingInput) {
 
 export function buildProductSeoTitle(input: ProductHeadingInput) {
   const { part, code, maker, vehicle } = headingParts(input);
-  const identity = [code && !contains(part, code) ? code : "", maker].filter(Boolean).join(" ");
-  const head = identity ? identity + " — " + lowerFirst(part) : part;
+  const article = code && !contains(part, code) ? code : "";
+  const withHead = (makerShown: string) => {
+    const identity = [article, makerShown].filter(Boolean).join(" ");
+    return identity ? identity + " — " + lowerFirst(part) : part;
+  };
   const cars = vehicle.replace(/\s*\(з \d{4}\)$/u, "");
-  for (const tail of [vehicle, cars, cars.split(", ")[0], ""]) {
-    const title = [head, tail].filter(Boolean).join(" ");
-    if (title.length <= SEO_TITLE_MAX_LENGTH) {
-      return !tail && title.length + " | PartsON".length <= SEO_TITLE_MAX_LENGTH ? title + " | PartsON" : title;
+  // Article, part and cars matter most in results; the maker (also in the
+  // description and the Product schema) gives way before a whole car does.
+  for (const head of maker ? [withHead(maker), withHead("")] : [withHead("")]) {
+    for (const tail of [vehicle, cars, cars.split(", ")[0], ""]) {
+      const title = [head, tail].filter(Boolean).join(" ");
+      if (title.length <= SEO_TITLE_MAX_LENGTH) {
+        return !tail && head === withHead(maker) && title.length + " | PartsON".length <= SEO_TITLE_MAX_LENGTH ? title + " | PartsON" : title;
+      }
     }
   }
-  return short(head, SEO_TITLE_MAX_LENGTH);
+  // Still too long (a long supplier name): cut at a whole word, no "…".
+  return fitSeoTitle(withHead(""), SEO_TITLE_MAX_LENGTH);
 }
 
 // The part itself, as people name it: the leading Ukrainian words of the 1C
@@ -147,7 +175,9 @@ const fitmentList = (groups: ProductFitmentGroup[], budget: number, productName 
   const byBrand = new Map<string, string[]>();
   for (const group of groups) {
     const models = byBrand.get(group.brand) ?? [];
-    for (const model of group.models) if (!models.includes(model)) models.push(model);
+    // "Alpina B10 (E34), Alpina B10" names one car twice in a snippet.
+    const bare = (model: string) => model.replace(/\s*\([^)]*\)/g, "").trim().toLocaleLowerCase("uk-UA");
+    for (const model of group.models) if (!models.some(known => bare(known) === bare(model))) models.push(model);
     byBrand.set(group.brand, models);
   }
   if (words.size > 0) {

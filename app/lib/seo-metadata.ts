@@ -101,10 +101,32 @@ export const normalizeSeoTitle = (value: string) => {
     return result ? result + parts[index - 1] + part : part;
   }, "");
   if (titleIncludesBrand(title) || title.length + TITLE_TEMPLATE_SUFFIX_LENGTH > SEO_TITLE_MAX_LENGTH) {
-    return title;
+    return fitSeoTitle(title);
   }
   return `${title} | PartsON`;
 };
+
+// Shortens a title to `maxLength` at the last whole clause (" — ", ": ",
+// ", ", " і ", " та ") or, failing that, the last whole word — never with
+// "…" and never mid-word: Google clips long titles with its own ellipsis,
+// and a title cut by us reads as broken in results.
+// "Фільтри на ТО: масляний, повітряний, салонний, паливний — коли міняти"
+// → "Фільтри на ТО: масляний, повітряний, салонний, паливний".
+const TITLE_CLAUSE_BREAKS = [" — ", " – ", " | ", ": ", "; ", ", ", " і ", " та ", " й ", " або "];
+// Words that cannot end a title: "…ознаки зносу і" → "…ознаки зносу".
+const TITLE_DANGLING_TAIL = /(?:\s+(?:і|й|та|або|для|з|із|зі|в|у|на|до|від|по|чи|а|—|–|-))+$/iu;
+const tidyTitleEnd = (text: string) =>
+  text.replace(/[\s,;:|—–-]+$/u, "").replace(TITLE_DANGLING_TAIL, "").replace(/[\s,;:|—–-]+$/u, "");
+export function fitSeoTitle(value: string, maxLength: number = SEO_TITLE_MAX_LENGTH) {
+  const title = value.replace(/\s+/g, " ").trim();
+  if (title.length <= maxLength) return title;
+  const head = title.slice(0, maxLength + 1);
+  let clause = -1;
+  for (const separator of TITLE_CLAUSE_BREAKS) clause = Math.max(clause, head.lastIndexOf(separator));
+  if (clause >= maxLength * 0.55) return tidyTitleEnd(title.slice(0, clause));
+  const space = head.lastIndexOf(" ");
+  return tidyTitleEnd(title.slice(0, space > 0 ? space : maxLength));
+}
 
 // Strip a copy of the heading only when another complete description follows.
 // Never remove a matching SKU, vehicle model or a word inside a sentence.
