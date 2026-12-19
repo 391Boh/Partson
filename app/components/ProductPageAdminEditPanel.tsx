@@ -223,6 +223,9 @@ export default function ProductPageAdminEditPanel({
   const qtySubmitLock = useRef(false);
   // Sell price 1C refused as below the purchase price and the admin was asked about.
   const belowCostAsked = useRef<string | null>(null);
+  // A change 1C reported as conflicting with someone else's edit; saving the
+  // same value again overwrites (no `expected` is sent).
+  const conflictAsked = useRef<string | null>(null);
   // The stock counter appears only after "Змінити залишок", so the page
   // doesn't show it next to the purchase panel's own counter all the time.
   const [stockEditing, setStockEditing] = useState(false);
@@ -509,9 +512,30 @@ export default function ProductPageAdminEditPanel({
     setError(null);
     try {
       const priceKey = belowCostKey(fields);
+      const changeKey = JSON.stringify(fields);
       if (priceKey && belowCostAsked.current === priceKey) fields.allowBelowCost = true;
+      if (conflictAsked.current !== changeKey) {
+        // The value this panel showed, so a change made meanwhile (another
+        // admin, 1C itself) is not silently overwritten.
+        if (fields.name !== undefined) fields.expected = { name: values.name };
+        else if (fields.catalogNumber !== undefined) fields.expected = { article: values.article };
+        else if (fields.producer !== undefined) fields.expected = { producer: values.producer };
+        else if (fields.priceEuro !== undefined) fields.expected = { priceEuro: values.priceEuro ?? null };
+        else if (fields.costPriceEuro !== undefined) fields.expected = { costPriceEuro: values.costPriceEuro ?? null };
+      }
       const result = await saveProductAdminFields(code, values.article || "", fields, token);
       if (!result.ok) {
+        if (result.reason === "conflict") {
+          conflictAsked.current = changeKey;
+          // Show what 1C holds now next to the admin's draft.
+          const current = Object.fromEntries((result.conflicts ?? [])
+            .filter((conflict) => conflict.field !== "quantity" &&
+              (conflict.current !== null || conflict.field === "priceEuro" || conflict.field === "costPriceEuro"))
+            .map((conflict) => [conflict.field, conflict.current]));
+          setValues((prev) => ({ ...prev, ...current }));
+          setError(result.error || "Товар уже змінили в 1С. Збережіть ще раз, щоб перезаписати.");
+          return;
+        }
         if (result.reason === "below_cost" && priceKey) {
           // Sale, purchase or promo price: saving the same value again
           // confirms it (ДозволитиНижчеЗакупки).
@@ -523,6 +547,7 @@ export default function ProductPageAdminEditPanel({
         return;
       }
       belowCostAsked.current = null;
+      conflictAsked.current = null;
       const field = editing;
       if (field === "category") {
         setValues((prev) => ({

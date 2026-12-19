@@ -24,8 +24,13 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../app/lib/onec-writ
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports: writeOutcome });
 let lastReadOptions = null;
+const editConflicts = {};
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../app/lib/admin-edit-conflicts.ts", import.meta.url), "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, { exports: editConflicts });
 const mocks = {
   "app/lib/onec-write-outcome": writeOutcome,
+  "app/lib/admin-edit-conflicts": editConflicts,
   "next/server": { NextResponse: Response },
   "next/cache": { revalidatePath: (path) => revalidatedPaths.push(path), revalidateTag: noop },
   "app/api/_lib/oneC": {
@@ -332,3 +337,35 @@ console.log("Promo add/edit/remove confirmation passed on both endpoints, includ
   assert.notEqual(withMovement.body.reason, "below_cost");
 }
 console.log("Write outcome checks passed: no auto-retry, busy 503, timeout read-back incl. purchase price, below-cost 409 with committed fields, promo and movement cases.");
+
+// Concurrent edits: a change made in 1C since the form opened stops the
+// write (409 conflict, nothing sent); without `expected` the save overwrites.
+{
+  freshStock = { code: "123", name: "Changed elsewhere", article: "A1", producer: "P", quantity: 3, priceEuro: 9, costPriceEuro: 4 };
+  const conflict = await update({ name: "Mine", ЦінаПрод: 10, expected: { name: "Original", priceEuro: 9 } }, { success: true });
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.body.reason, "conflict");
+  assert.deepEqual(conflict.body.conflicts.map((item) => item.field), ["name"], "Only the field changed meanwhile conflicts");
+  assert.equal(sent, undefined, "A conflicting edit is not sent to 1C");
+  assert.match(conflict.body.error, /назва: було «Original», зараз «Changed elsewhere»/);
+
+  // Fields the request does not change are not compared.
+  const unrelated = await update({ ЦінаПрод: 10, expected: { name: "Original", priceEuro: 9 } }, { success: true, price_result: { success: true, ЦінаПрод: 10 } });
+  assert.equal(unrelated.status, 200);
+  // A zero price in the form equals an empty price in 1C; cents are not drift.
+  freshStock = { code: "123", name: "N", article: "A1", producer: "P", quantity: 3, priceEuro: null };
+  assert.equal((await update({ ЦінаПрод: 10, expected: { priceEuro: 0 } }, { success: true, price_result: { success: true, ЦінаПрод: 10 } })).status, 200);
+  freshStock = { code: "123", name: "N", article: "A1", producer: "P", quantity: 3, priceEuro: 9.001 };
+  assert.equal((await update({ ЦінаПрод: 10, expected: { priceEuro: 9 } }, { success: true, price_result: { success: true, ЦінаПрод: 10 } })).status, 200);
+
+  // Overwrite: the same save without `expected` is written.
+  freshStock = { code: "123", name: "Changed elsewhere", article: "A1", producer: "P", quantity: 3 };
+  const overwrite = await update({ name: "Mine" }, { success: true, product_result: { success: true } });
+  assert.equal(overwrite.status, 200);
+  assert.equal(sent.body.Наименование, "Mine");
+
+  // 1C unable to answer the check does not block the save.
+  freshStock = null;
+  assert.equal((await update({ name: "Mine", expected: { name: "Original" } }, { success: true, product_result: { success: true } })).status, 200);
+}
+console.log("Concurrent-edit checks passed: conflict 409 before any write, unrelated fields ignored, zero/cent tolerance, overwrite and unavailable read.");

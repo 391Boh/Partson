@@ -1,5 +1,7 @@
 "use client";
 
+import type { AdminEditConflict, AdminEditState } from "app/lib/admin-edit-conflicts";
+
 // The 1C update payload/endpoint logic below was independently re-implemented
 // in Data.tsx's catalog-grid save handler and three separate places in
 // ProductPageAdminEditPanel.tsx (name/price/category save, description save,
@@ -30,6 +32,9 @@ export type ProductAdminEditFields = {
   // Resend after 1C refused a sell price below the purchase price and the
   // admin confirmed it (ДозволитиНижчеЗакупки).
   allowBelowCost?: boolean;
+  // The values the form showed for the fields it changes; product-update
+  // refuses with reason "conflict" when 1C holds something else now.
+  expected?: AdminEditState;
 };
 
 export type ProductAdminMutationResult = {
@@ -53,6 +58,8 @@ export type ProductAdminMutationResult = {
   // below_cost: the fields 1C wrote anyway (name, catalogNumber, producer,
   // category, quantity, image); only the prices still need confirming.
   committed?: string[];
+  // conflict: what changed in 1C since the form was opened.
+  conflicts?: AdminEditConflict[];
 };
 
 /** The prices a below-cost confirmation covers, or null without a price edit.
@@ -79,7 +86,7 @@ export async function saveProductAdminFields(
   article: string,
   data: ProductAdminEditFields,
   token: string
-): Promise<{ ok: boolean; error?: string; reason?: string; committed?: string[]; results: ProductAdminMutationResult[] }> {
+): Promise<{ ok: boolean; error?: string; reason?: string; committed?: string[]; conflicts?: AdminEditConflict[]; results: ProductAdminMutationResult[] }> {
   const headers = {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
@@ -139,6 +146,7 @@ export async function saveProductAdminFields(
       if (data.imageName) productUpdateBody.file_name = data.imageName;
     }
     if (data.allowBelowCost) productUpdateBody.allowBelowCost = true;
+    if (data.expected && Object.keys(data.expected).length) productUpdateBody.expected = data.expected;
     if (data.name !== undefined) productUpdateBody["Наименование"] = data.name;
     if (data.catalogNumber !== undefined) productUpdateBody["НомерПоКаталогу"] = data.catalogNumber;
     if (data.producer !== undefined) productUpdateBody.producer = data.producer;
@@ -169,5 +177,5 @@ export async function saveProductAdminFields(
   const failed = results.find((r) => !r.ok);
   // `reason` is the route's machine-readable cause (below_cost,
   // write_unconfirmed, onec_busy) so a surface can react to it.
-  return { ok: !failed, error: failed?.error, reason: failed?.reason, committed: failed?.committed, results };
+  return { ok: !failed, error: failed?.error, reason: failed?.reason, committed: failed?.committed, conflicts: failed?.conflicts, results };
 }

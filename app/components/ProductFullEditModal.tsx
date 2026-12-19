@@ -23,6 +23,7 @@ import type { ProductCreatePrefill } from "./ProductCreateModal";
 import { getAdminIdToken } from "app/lib/get-admin-token";
 import { useProductPhotoEdit } from "app/lib/use-product-photo-edit";
 import { belowCostKey, saveProductAdminFields, type ProductAdminEditFields } from "app/lib/product-admin-mutations";
+import type { AdminEditState } from "app/lib/admin-edit-conflicts";
 import { QuantityStepper } from "app/components/QuantityStepper";
 import { invalidateCatalogClientCache } from "app/lib/catalog-client-cache";
 import { notifyProductImageUpdated } from "app/lib/product-image-updates";
@@ -123,6 +124,10 @@ export default function ProductFullEditModal({
   // Sell price 1C refused as below the purchase price and the admin was asked
   // about; saving the same price again confirms it (ДозволитиНижчеЗакупки).
   const belowCostAsked = useRef<string | null>(null);
+  // Changes 1C reported as made by someone else since the form opened; saving
+  // the same changes again overwrites them (no `expected` is sent).
+  const conflictAsked = useRef<string | null>(null);
+  const [freshNote, setFreshNote] = useState<string | null>(null);
   const imageUploadLock = useRef(false);
   const galleryUploadLock = useRef(false);
 
@@ -188,6 +193,53 @@ export default function ProductFullEditModal({
     // which would fight the admin's own typing.
     return () => clearTimeout(focusTimer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, code]);
+
+  // The page's copy can be minutes old: read the product from 1C once on open
+  // and take its values for every field the admin has not touched yet, so the
+  // form (and the conflict check on save) starts from what 1C holds now.
+  useEffect(() => {
+    if (!isOpen || !code) return;
+    setFreshNote(null);
+    conflictAsked.current = null;
+    const controller = new AbortController();
+    void (async () => {
+      const token = await getAdminIdToken();
+      if (!token || controller.signal.aborted) return;
+      const response = await fetch(`/api/admin/product-state?code=${encodeURIComponent(code)}`, {
+        headers: { Authorization: `Bearer ${token}` }, signal: controller.signal, cache: "no-store",
+      });
+      if (!response.ok || controller.signal.aborted) return;
+      const payload = await response.json() as { product?: AdminEditState };
+      const fresh = payload.product;
+      if (!fresh || controller.signal.aborted) return;
+      const before = baseline.current;
+      const changed: string[] = [];
+      if (typeof fresh.name === "string" && fresh.name !== before.name) {
+        changed.push("назва"); setName((value) => (value === before.name ? fresh.name! : value)); before.name = fresh.name;
+      }
+      if (typeof fresh.article === "string" && fresh.article !== before.article) {
+        changed.push("артикул"); setArticleVal((value) => (value === before.article ? fresh.article! : value)); before.article = fresh.article;
+      }
+      if (typeof fresh.producer === "string" && fresh.producer !== before.producer) {
+        changed.push("виробник"); setProducer((value) => (value === before.producer ? fresh.producer! : value)); before.producer = fresh.producer;
+      }
+      const samePrice = (a: number | null | undefined, b: number | null | undefined) => Math.abs((a ?? 0) - (b ?? 0)) < 0.005;
+      if (fresh.priceEuro !== undefined && !samePrice(fresh.priceEuro, before.priceEuro)) {
+        const old = numToStr(before.priceEuro);
+        changed.push("ціна"); setPriceEuro((value) => (value === old ? numToStr(fresh.priceEuro ?? null) : value)); before.priceEuro = fresh.priceEuro ?? null;
+      }
+      if (fresh.costPriceEuro !== undefined && !samePrice(fresh.costPriceEuro, before.costPriceEuro)) {
+        const old = numToStr(before.costPriceEuro);
+        changed.push("закупка"); setCostPriceEuro((value) => (value === old ? numToStr(fresh.costPriceEuro ?? null) : value)); before.costPriceEuro = fresh.costPriceEuro ?? null;
+      }
+      if (typeof fresh.quantity === "number" && fresh.quantity !== before.quantity) {
+        const old = String(before.quantity);
+        changed.push("залишок"); setQuantity((value) => (value === old ? String(fresh.quantity) : value)); before.quantity = fresh.quantity;
+      }
+      if (changed.length) setFreshNote(`Оновлено з 1С: ${changed.join(", ")}.`);
+    })().catch(() => {});
+    return () => controller.abort();
   }, [isOpen, code]);
 
   // Opening the editor before the page's partner-price lookup finishes
@@ -393,7 +445,21 @@ export default function ProductFullEditModal({
       // always resolves the product by its pre-edit article, even when the
       // article itself is what's being changed.
       const priceKey = belowCostKey(fields);
+      const changeKey = JSON.stringify(fields);
       if (priceKey && belowCostAsked.current === priceKey) fields.allowBelowCost = true;
+      // What the form showed for each changed field; omitted when the admin
+      // saves the same changes again after a conflict (overwrite).
+      if (conflictAsked.current !== changeKey) {
+        const shown = baseline.current;
+        const expected: AdminEditState = {};
+        if (fields.name !== undefined) expected.name = shown.name;
+        if (fields.catalogNumber !== undefined) expected.article = shown.article;
+        if (fields.producer !== undefined) expected.producer = shown.producer;
+        if (fields.priceEuro !== undefined) expected.priceEuro = shown.priceEuro ?? null;
+        if (fields.costPriceEuro !== undefined) expected.costPriceEuro = shown.costPriceEuro ?? null;
+        if (fields.quantity !== undefined) expected.quantity = shown.quantity;
+        if (Object.keys(expected).length) fields.expected = expected;
+      }
       const result = await saveProductAdminFields(code, baseline.current.article, fields, token);
       // Description is a separate write and may succeed before another field
       // fails. Remember that success so a retry does not resubmit it.
@@ -404,6 +470,12 @@ export default function ProductFullEditModal({
         }));
       }
       if (!result.ok) {
+        if (result.reason === "conflict") {
+          conflictAsked.current = changeKey;
+          setTab("main");
+          setError(result.error || "Товар уже змінили в 1С. Збережіть ще раз, щоб перезаписати.");
+          return;
+        }
         if (result.reason === "below_cost" && priceKey) {
           // 1C wrote the other fields before refusing the price (no
           // transaction): take them as saved, so confirming resends only the
@@ -442,6 +514,8 @@ export default function ProductFullEditModal({
         return;
       }
       belowCostAsked.current = null;
+      conflictAsked.current = null;
+      setFreshNote(null);
 
       const confirmed = result.results.find((item) => item.code === code || item.Код === code);
       if (confirmed) {
@@ -706,6 +780,11 @@ export default function ProductFullEditModal({
             </div>
           </fieldset>
 
+          {freshNote && !error && (
+            <div role="status" className="mt-3 rounded-[8px] border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] font-semibold text-sky-700">
+              {freshNote}
+            </div>
+          )}
           {error && (
             <div role="alert" className="mt-3 rounded-[8px] border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-600">
               {error}

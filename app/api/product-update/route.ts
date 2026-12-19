@@ -15,6 +15,7 @@ import { setProductEditOverride } from "app/lib/product-edit-overrides";
 import { buildProductPath } from "app/lib/product-url";
 import { verifyAdminRequest } from "app/api/_lib/admin-auth";
 import { classifyOneCWriteFailure, isBelowCostRefusal } from "app/lib/onec-write-outcome";
+import { describeEditConflicts, findEditConflicts, readAdminEditState, type AdminEditState } from "app/lib/admin-edit-conflicts";
 import { recordCatalogChange } from "app/lib/catalog-change-log";
 import { recordPriceHistory } from "app/lib/pricing-store";
 import { clearProductImageCacheForProduct, seedProductImageBase64Cache } from "app/lib/product-image";
@@ -246,6 +247,45 @@ export async function POST(request: NextRequest) {
 
   if (Object.keys(oneCBody).length === 1) {
     return json({ ok: false, error: "Provide price, cost price, promo price, image, name, catalog number, producer, group, category, or quantity" }, 400);
+  }
+
+  // Concurrent edits: the form sends the values it showed for the fields it
+  // changes. If 1C holds something else now (another admin, an order, 1C
+  // itself), refuse before writing; saving again without `expected`
+  // overwrites. A 1C that cannot answer the read does not block the save.
+  const expectedState = readAdminEditState(value.expected);
+  if (expectedState) {
+    const changing: Record<string, boolean> = {
+      name: productName !== undefined,
+      article: catalogNumber !== undefined,
+      producer: producer !== undefined,
+      priceEuro: priceEuro !== undefined,
+      costPriceEuro: costPriceEuro !== undefined,
+      quantity: quantity !== undefined,
+    };
+    const relevant = Object.fromEntries(
+      Object.entries(expectedState).filter(([field]) => changing[field])
+    ) as AdminEditState;
+    if (Object.keys(relevant).length) {
+      const current = await fetchExactCatalogProductByLookup(code, {
+        cacheTtlMs: 0, retries: 0, timeoutMs: 4_000, includeCostPrice: "costPriceEuro" in relevant,
+      }).catch(() => null);
+      if (current && current.code.trim().toLowerCase() === code.trim().toLowerCase()) {
+        const conflicts = findEditConflicts(relevant, {
+          name: current.name,
+          article: current.article,
+          producer: current.producer,
+          priceEuro: current.priceEuro ?? null,
+          costPriceEuro: current.costPriceEuro ?? null,
+          quantity: current.quantity,
+        });
+        if (conflicts.length) {
+          return json({ ok: false, reason: "conflict", error: describeEditConflicts(conflicts), conflicts }, 409);
+        }
+      } else {
+        console.warn(`[product-update] conflict check skipped for ${code}: 1C read unavailable`);
+      }
+    }
   }
 
   const editStartedAt = Date.now();
