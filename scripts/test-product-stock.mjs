@@ -23,6 +23,7 @@ const writeOutcome = {};
 vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../app/lib/onec-write-outcome.ts", import.meta.url), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports: writeOutcome });
+let lastReadOptions = null;
 const mocks = {
   "app/lib/onec-write-outcome": writeOutcome,
   "next/server": { NextResponse: Response },
@@ -54,6 +55,7 @@ const mocks = {
     },
     fetchExactCatalogProductByLookup: async (_code, options) => {
       readCount++;
+      lastReadOptions = options;
       assert.equal(options.cacheTtlMs, 0);
       assert.equal(options.retries, 0);
       return freshStock;
@@ -277,6 +279,15 @@ console.log("Promo add/edit/remove confirmation passed on both endpoints, includ
   assert.equal(notConfirmed.status, 504);
   assert.equal(notConfirmed.body.reason, "write_unconfirmed");
 
+  // A purchase-price edit is read back with the purchase price; a zero
+  // price reads back as "none" and still confirms.
+  freshStock = { code: "123", name: "N", article: "A1", producer: "P", quantity: 3, priceEuro: null, costPriceEuro: 4.2 };
+  const costConfirmed = await update({ ЦінаПрод: 0, ЦінаЗакуп: 4.2 }, {});
+  assert.equal(costConfirmed.status, 200, "A timed-out cost-price edit that reads back as saved is confirmed");
+  assert.equal(lastReadOptions.includeCostPrice, true);
+  freshStock = { code: "123", name: "N", article: "A1", producer: "P", quantity: 3, costPriceEuro: 4.2 };
+  assert.equal((await update({ ЦінаЗакуп: 5 }, {})).status, 504);
+
   readCount = 0;
   const movement = await update({ receipt: 2 }, {});
   assert.equal(movement.status, 504, "A timed-out stock movement is never reported as done");
@@ -297,5 +308,27 @@ console.log("Promo add/edit/remove confirmation passed on both endpoints, includ
   });
   assert.equal(allowed.status, 200);
   assert.equal(sent.body.ДозволитиНижчеЗакупки, true);
+
+  // 1C writes the requisites before the refused price (no transaction): the
+  // 409 names them so the confirming resend carries only the prices.
+  const withName = await update({ article: "A1", name: "Renamed", ЦінаПрод: 5 }, {
+    success: true, product_result: { success: true }, price_result: { success: false, error_message: "Ціна продажу 5 нижча за закупівельну 6 (артикул A1)." },
+  });
+  assert.equal(withName.status, 409);
+  assert.deepEqual(withName.body.committed, ["name"]);
+
+  // A promo below cost is confirmable too.
+  const promo = await update({ article: "A1", Акція: 3 }, {
+    success: true, price_result: { success: false, error_message: "Акційна ціна 3 нижча за закупівельну 6 (артикул A1)." },
+  });
+  assert.equal(promo.status, 409);
+  assert.equal(promo.body.reason, "below_cost");
+
+  // A posted movement must never be resent by a confirmation.
+  const withMovement = await update({ article: "A1", ЦінаПрод: 5, receipt: 2 }, {
+    success: true, quantity_result: { success: true }, price_result: { success: false, error_message: "Ціна продажу 5 нижча за закупівельну 6" },
+  });
+  assert.equal(withMovement.status, 422);
+  assert.notEqual(withMovement.body.reason, "below_cost");
 }
-console.log("Write outcome checks passed: no auto-retry, busy 503, timeout read-back, below-cost 409.");
+console.log("Write outcome checks passed: no auto-retry, busy 503, timeout read-back incl. purchase price, below-cost 409 with committed fields, promo and movement cases.");

@@ -22,7 +22,7 @@ import { usePathname, useRouter } from "next/navigation";
 import type { ProductCreatePrefill } from "./ProductCreateModal";
 import { getAdminIdToken } from "app/lib/get-admin-token";
 import { useProductPhotoEdit } from "app/lib/use-product-photo-edit";
-import { saveProductAdminFields, type ProductAdminEditFields } from "app/lib/product-admin-mutations";
+import { belowCostKey, saveProductAdminFields, type ProductAdminEditFields } from "app/lib/product-admin-mutations";
 import { QuantityStepper } from "app/components/QuantityStepper";
 import { invalidateCatalogClientCache } from "app/lib/catalog-client-cache";
 import { notifyProductImageUpdated } from "app/lib/product-image-updates";
@@ -122,7 +122,7 @@ export default function ProductFullEditModal({
   const submitLock = useRef(false);
   // Sell price 1C refused as below the purchase price and the admin was asked
   // about; saving the same price again confirms it (ДозволитиНижчеЗакупки).
-  const belowCostAsked = useRef<number | null>(null);
+  const belowCostAsked = useRef<string | null>(null);
   const imageUploadLock = useRef(false);
   const galleryUploadLock = useRef(false);
 
@@ -392,7 +392,8 @@ export default function ProductFullEditModal({
       // matches how the single-field "article" edit on ProductPageAdminEditPanel
       // always resolves the product by its pre-edit article, even when the
       // article itself is what's being changed.
-      if (fields.priceEuro !== undefined && belowCostAsked.current === fields.priceEuro) fields.allowBelowCost = true;
+      const priceKey = belowCostKey(fields);
+      if (priceKey && belowCostAsked.current === priceKey) fields.allowBelowCost = true;
       const result = await saveProductAdminFields(code, baseline.current.article, fields, token);
       // Description is a separate write and may succeed before another field
       // fails. Remember that success so a retry does not resubmit it.
@@ -403,10 +404,38 @@ export default function ProductFullEditModal({
         }));
       }
       if (!result.ok) {
-        if (result.reason === "below_cost" && fields.priceEuro !== undefined) {
-          belowCostAsked.current = fields.priceEuro;
+        if (result.reason === "below_cost" && priceKey) {
+          // 1C wrote the other fields before refusing the price (no
+          // transaction): take them as saved, so confirming resends only the
+          // prices and never the name, article or stock again.
+          const committed = new Set(result.committed ?? []);
+          const written: Partial<typeof baseline.current> = {};
+          if (committed.has("name") && fields.name !== undefined) written.name = fields.name;
+          if (committed.has("catalogNumber") && fields.catalogNumber !== undefined) written.article = fields.catalogNumber;
+          if (committed.has("producer") && fields.producer !== undefined) written.producer = fields.producer;
+          if (committed.has("category")) {
+            if (fields.category !== undefined) written.category = fields.category;
+            if (fields.group !== undefined) written.group = fields.group;
+            if (fields.subGroup !== undefined) written.subGroup = fields.subGroup;
+          }
+          if (committed.has("quantity") && fields.quantity !== undefined) written.quantity = fields.quantity;
+          if (Object.keys(written).length) {
+            baseline.current = { ...baseline.current, ...written };
+            invalidateCatalogClientCache({
+              code,
+              ...(written.name !== undefined ? { name: written.name } : {}),
+              ...(written.article !== undefined ? { article: written.article } : {}),
+              ...(written.producer !== undefined ? { producer: written.producer } : {}),
+              ...(written.category !== undefined ? { category: written.category } : {}),
+              ...(written.group !== undefined ? { group: written.group } : {}),
+              ...(written.subGroup !== undefined ? { subGroup: written.subGroup } : {}),
+              ...(written.quantity !== undefined ? { quantity: written.quantity } : {}),
+            });
+            window.dispatchEvent(new CustomEvent("partson:product-admin-saved", { detail: { code } }));
+          }
+          belowCostAsked.current = priceKey;
           setTab("main");
-          setError(`${result.error || "Ціна продажу нижча за закупівельну"}. Натисніть «Зберегти» ще раз, щоб підтвердити цю ціну.`);
+          setError(`${result.error || "Ціна нижча за закупівельну"}. ${Object.keys(written).length ? "Інші зміни вже збережено. " : ""}Натисніть «Зберегти» ще раз, щоб підтвердити ціни.`);
           return;
         }
         setError(result.error || "Помилка збереження");

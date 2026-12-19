@@ -10,7 +10,7 @@ import { useProductQuantity } from "app/lib/use-product-quantity";
 import { AdminStockStepper, type StockMovement } from "app/components/QuantityStepper";
 import { getAdminIdToken } from "app/lib/get-admin-token";
 import { loadPrivateProductPrice } from "app/lib/private-product-price-client";
-import { saveProductAdminFields, type ProductAdminEditFields } from "app/lib/product-admin-mutations";
+import { belowCostKey, saveProductAdminFields, type ProductAdminEditFields } from "app/lib/product-admin-mutations";
 import { invalidateCatalogClientCache } from "app/lib/catalog-client-cache";
 import { notifyProductImageUpdated } from "app/lib/product-image-updates";
 import { useProductPhotoEdit } from "app/lib/use-product-photo-edit";
@@ -222,7 +222,7 @@ export default function ProductPageAdminEditPanel({
 
   const qtySubmitLock = useRef(false);
   // Sell price 1C refused as below the purchase price and the admin was asked about.
-  const belowCostAsked = useRef<number | null>(null);
+  const belowCostAsked = useRef<string | null>(null);
   // The stock counter appears only after "Змінити залишок", so the page
   // doesn't show it next to the purchase panel's own counter all the time.
   const [stockEditing, setStockEditing] = useState(false);
@@ -508,13 +508,15 @@ export default function ProductPageAdminEditPanel({
     setSaving(true);
     setError(null);
     try {
-      if (fields.priceEuro !== undefined && belowCostAsked.current === fields.priceEuro) fields.allowBelowCost = true;
+      const priceKey = belowCostKey(fields);
+      if (priceKey && belowCostAsked.current === priceKey) fields.allowBelowCost = true;
       const result = await saveProductAdminFields(code, values.article || "", fields, token);
       if (!result.ok) {
-        if (result.reason === "below_cost" && fields.priceEuro !== undefined) {
-          // Saving the same price again confirms it (ДозволитиНижчеЗакупки).
-          belowCostAsked.current = fields.priceEuro;
-          setError(`${result.error || "Ціна продажу нижча за закупівельну"}. Збережіть ще раз, щоб підтвердити цю ціну.`);
+        if (result.reason === "below_cost" && priceKey) {
+          // Sale, purchase or promo price: saving the same value again
+          // confirms it (ДозволитиНижчеЗакупки).
+          belowCostAsked.current = priceKey;
+          setError(`${result.error || "Ціна нижча за закупівельну"}. Збережіть ще раз, щоб підтвердити цю ціну.`);
           return;
         }
         setError(result.error || "Помилка збереження");

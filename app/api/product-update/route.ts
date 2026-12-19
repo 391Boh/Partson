@@ -380,10 +380,32 @@ export async function POST(request: NextRequest) {
     const errors: string[] = [];
     if (!productOk) errors.push(parsed.product_result?.message || parsed.product_result?.error_message || "Помилка оновлення реквізитів");
     const priceMessage = parsed.price_result?.message || parsed.price_result?.error_message || "";
-    if (!priceOk && !allowBelowCost && isBelowCostRefusal(priceMessage) && productOk && photoOk && quantityOk) {
-      // Only the price was refused by 1C's below-cost guard. Ask the admin to
-      // confirm this exact price; the client resends with allowBelowCost.
-      return json({ ok: false, reason: "below_cost", error: priceMessage || "Ціна продажу нижча за закупівельну", priceEuro }, 409);
+    if (
+      !priceOk && !allowBelowCost && isBelowCostRefusal(priceMessage) && productOk && photoOk && quantityOk && groupOk &&
+      // A movement is already posted; a confirming resend would post it twice.
+      receipt === undefined && sale === undefined
+    ) {
+      // Only the price was refused by 1C's below-cost guard. 1C writes the
+      // requisites, group, quantity and photo before and after the price
+      // without a transaction, so those are already committed: drop cached
+      // copies now and tell the client which fields need no resend. The
+      // client confirms by resending only the prices with allowBelowCost.
+      const committed = [
+        productName !== undefined && "name",
+        catalogNumber !== undefined && "catalogNumber",
+        producer !== undefined && "producer",
+        (group !== undefined || subGroup !== undefined || category !== undefined) && "category",
+        quantity !== undefined && "quantity",
+        Boolean(image.imageBase64) && "image",
+      ].filter((field): field is string => Boolean(field));
+      if (committed.length) invalidateAfterWrite(code, article);
+      return json({
+        ok: false,
+        reason: "below_cost",
+        error: priceMessage || "Ціна продажу нижча за закупівельну",
+        priceEuro, costPriceEuro, promoPriceEuro,
+        committed,
+      }, 409);
     }
     if (!priceOk) errors.push(priceMessage || "Помилка оновлення ціни");
     if (!photoOk) errors.push(parsed.photo_result?.message || parsed.photo_result?.error_message || "Помилка оновлення фото");
@@ -646,11 +668,17 @@ async function verifyWriteByRead(
   }
 ) {
   if (expected.unverifiable) return false;
-  const fresh = await fetchExactCatalogProductByLookup(code, { cacheTtlMs: 0, retries: 0, timeoutMs: 5_000 }).catch(() => null);
+  const fresh = await fetchExactCatalogProductByLookup(code, {
+    cacheTtlMs: 0, retries: 0, timeoutMs: 5_000,
+    // Without it the purchase price reads back empty and any edit that
+    // touched ЦінаЗакуп could never be confirmed.
+    includeCostPrice: expected.costPriceEuro !== undefined,
+  }).catch(() => null);
   if (!fresh || fresh.code.trim().toLowerCase() !== code.trim().toLowerCase()) return false;
   const same = (a: string | undefined, b: string) => a === undefined || a.trim().toLowerCase() === b.trim().toLowerCase();
+  // The catalog reads a zero price as "none" (null/undefined).
   const sameNumber = (a: number | undefined, b: number | null | undefined) =>
-    a === undefined || (typeof b === "number" && Math.abs(a - b) < 0.000001);
+    a === undefined || (typeof b === "number" ? Math.abs(a - b) < 0.000001 : a === 0);
   return (
     same(expected.productName, fresh.name) &&
     same(expected.catalogNumber, fresh.article) &&
