@@ -13,11 +13,11 @@ const localNetworkAddresses = Object.values(networkInterfaces())
   .filter((iface) => iface.family === "IPv4" && !iface.internal)
   .map((iface) => iface.address);
 
-const contentSecurityPolicy = [
+const buildContentSecurityPolicy = (frameAncestors = "'self'") => [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
-  "frame-ancestors 'self'",
+  `frame-ancestors ${frameAncestors}`,
   "form-action 'self' https:",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
@@ -39,7 +39,14 @@ const securityHeaders = [
   { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
   { key: "Cross-Origin-Resource-Policy", value: "same-site" },
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains; preload" },
-  { key: "Content-Security-Policy", value: contentSecurityPolicy },
+  { key: "Content-Security-Policy", value: buildContentSecurityPolicy() },
+];
+
+// A heatmap embeds the storefront in the Plerdy dashboard. Only these public
+// pages may be framed there. Enforced frame-ancestors takes precedence over
+// X-Frame-Options, which remains a fallback for older browsers.
+const heatmapPageHeaders = [
+  { key: "Content-Security-Policy", value: buildContentSecurityPolicy("'self' https://app.plerdy.com") },
 ];
 
 const isProduction = process.env.NODE_ENV === "production";
@@ -222,6 +229,17 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: securityHeaders,
       },
+      // The last matching header wins. Leave private routes, APIs and assets
+      // with the default policy even if new routes are added in the future.
+      ...[
+        "/",
+        "/katalog",
+        "/product/:code",
+        "/:section(auto|groups)/:slug?/:detail?",
+        "/:section(blog|inform|manufacturers)/:slug?",
+        "/authors/partson",
+        "/:page(editorial-policy|nove-nadkhodzhennya|oferta|partnership|pidbir-za-vin|telegram)",
+      ].map((source) => ({ source, headers: heatmapPageHeaders })),
       // Override CORP last, only on public social images. Third-party previews
       // embed them with <img>. Keep same-site on HTML, private APIs and scripts.
       ...[
