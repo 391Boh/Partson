@@ -30,7 +30,8 @@ for (const path of [
 ]) {
   const h = await headers(path);
   assert.equal(h.get("content-security-policy"), publicPolicy, path);
-  assert.equal(h.get("x-frame-options"), "SAMEORIGIN", path);
+  // Plerdy refuses a page that sends X-Frame-Options; frame-ancestors guards it.
+  assert.equal(h.get("x-frame-options"), null, path);
   assert.equal(h.get("cross-origin-resource-policy"), "same-site", path);
 }
 
@@ -38,6 +39,8 @@ for (const path of [
   "/api/auth", "/api/admin/orders", "/reset-password", "/success", "/__health",
   "/admin", "/checkout", "/account", "/unknown", "/_next/static/chunks/app.js",
   "/auto/audi/opengraph-image/card", "/product-image/123/photo/test.webp",
+  "/product/tros-ad030213/extra", "/katalog/x", "/blog/a/b", "/authors/other", "/opengraph-partson-v4.jpg",
+  "/fonts/inter.woff2", "/robots.txt", "/sitemap.xml", "/telegramx", "/partnership/apply",
 ]) {
   const h = await headers(path);
   assert.equal(h.get("content-security-policy"), policy, path);

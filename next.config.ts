@@ -43,11 +43,26 @@ const securityHeaders = [
 ];
 
 // A heatmap embeds the storefront in the Plerdy dashboard. Only these public
-// pages may be framed there. Enforced frame-ancestors takes precedence over
-// X-Frame-Options, which remains a fallback for older browsers.
+// pages may be framed there, and only by https://app.plerdy.com: CSP
+// frame-ancestors enforces that. Plerdy refuses any page that also sends
+// X-Frame-Options, so those pages go without it; every other response keeps it.
 const heatmapPageHeaders = [
   { key: "Content-Security-Policy", value: buildContentSecurityPolicy("'self' https://app.plerdy.com") },
 ];
+const heatmapPageSources = [
+  "/",
+  "/katalog",
+  "/product/:code",
+  "/:section(auto|groups)/:slug?/:detail?",
+  "/:section(blog|inform|manufacturers)/:slug?",
+  "/authors/partson",
+  "/:page(editorial-policy|nove-nadkhodzhennya|oferta|partnership|pidbir-za-vin|telegram)",
+];
+// The same pages as one negative lookahead (the root needs none: ".+" never
+// matches it). Keep both lists in step; scripts/test-plerdy-frames.mjs checks them.
+const nonHeatmapPathSource = "/:path((?!(?:katalog|product/[^/]+|(?:auto|groups)(?:/[^/]+){0,2}|(?:blog|inform|manufacturers)(?:/[^/]+)?|authors/partson|editorial-policy|nove-nadkhodzhennya|oferta|partnership|pidbir-za-vin|telegram)$).+)";
+const frameOptionsHeader = securityHeaders.filter((header) => header.key === "X-Frame-Options");
+const securityHeadersWithoutFrameOptions = securityHeaders.filter((header) => header.key !== "X-Frame-Options");
 
 const isProduction = process.env.NODE_ENV === "production";
 const nextDistDir = process.env.NEXT_DIST_DIR || ".next";
@@ -227,19 +242,15 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/(.*)",
-        headers: securityHeaders,
+        headers: securityHeadersWithoutFrameOptions,
+      },
+      {
+        source: nonHeatmapPathSource,
+        headers: frameOptionsHeader,
       },
       // The last matching header wins. Leave private routes, APIs and assets
       // with the default policy even if new routes are added in the future.
-      ...[
-        "/",
-        "/katalog",
-        "/product/:code",
-        "/:section(auto|groups)/:slug?/:detail?",
-        "/:section(blog|inform|manufacturers)/:slug?",
-        "/authors/partson",
-        "/:page(editorial-policy|nove-nadkhodzhennya|oferta|partnership|pidbir-za-vin|telegram)",
-      ].map((source) => ({ source, headers: heatmapPageHeaders })),
+      ...heatmapPageSources.map((source) => ({ source, headers: heatmapPageHeaders })),
       // Override CORP last, only on public social images. Third-party previews
       // embed them with <img>. Keep same-site on HTML, private APIs and scripts.
       ...[
