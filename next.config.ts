@@ -222,6 +222,23 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: securityHeaders,
       },
+      // Override CORP last, only on public social images. Third-party previews
+      // embed them with <img>. Keep same-site on HTML, private APIs and scripts.
+      ...[
+        "/opengraph-partson-v4.jpg",
+        "/partson-mark-v3.webp",
+        "/images/partnership-workshop-v1.webp",
+        "/telegram/bot-welcome.png",
+        "/:section(auto|groups|inform)/:slug/:kind(opengraph-image|twitter-image)/card",
+        "/:section(auto|groups)/:slug/:detail/:kind(opengraph-image|twitter-image)/card",
+        "/product-image/:code/:ratio(photo|16x9)/:file.webp",
+        "/Brands/:file.:ext(png|jpg|jpeg|webp|PNG|JPG|JPEG|WEBP)",
+        "/images/blog/editorial-v1/:file-1200.webp",
+        "/api/blog/og-image/:slug",
+      ].map((source) => ({
+        source,
+        headers: [{ key: "Cross-Origin-Resource-Policy", value: "cross-origin" }],
+      })),
     ];
   },
 };

@@ -46,3 +46,16 @@ source.status=200;source.buffer=await sharp({create:{width:300,height:600,channe
 source.buffer=Buffer.from('broken');assert.equal((await exp.GET(request('1x1'),context('1x1'))).status,503);
 assert.equal((await exp.GET(request('__proto__'),context('__proto__'))).status,404);assert.equal((await exp.GET(request('1x1'),context('1x1','%ZZ'))).status,404);
 console.log('PASS product images: stable named photo URL, real photos, 1:1/4:3/16:9, gallery-only primary, no fake logo, portrait preservation, shared variants, ETag, upload freshness and transient 503 recovery');
+
+// A product without a photo previews with the full-size brand cover, which the
+// constant must describe truthfully; the small logo stays a page fallback only.
+{
+  const {PRODUCT_SOCIAL_FALLBACK_IMAGE:cover,PRODUCT_IMAGE_FALLBACK_PATH:logo}=load('app/lib/product-image-constants.ts');
+  const meta=await sharp(path.resolve('public'+cover.url)).metadata();
+  assert.equal(meta.format,'jpeg');assert.equal(meta.width,cover.width);assert.equal(meta.height,cover.height);
+  assert.deepEqual([cover.width,cover.height],[1200,630]);assert.notEqual(cover.url,logo);
+  const page=readFileSync('app/product/[code]/page.tsx','utf8');
+  assert(page.includes('metadataImages.primary || `${siteUrl}${PRODUCT_SOCIAL_FALLBACK_IMAGE.url}`'),'Preview falls back to the brand cover, not the logo');
+  const none=images({...options,hasCatalogPhoto:false,gallery:[]});
+  assert.equal(none.primary,'','No photo means no product image: the cover is never a Product photo');
+}

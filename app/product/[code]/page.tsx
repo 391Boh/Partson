@@ -53,7 +53,7 @@ import {
   buildGroupPath,
   buildManufacturerPathFromLabel,
 } from "app/lib/catalog-links";
-import { PRODUCT_IMAGE_FALLBACK_PATH } from "app/lib/product-image-constants";
+import { PRODUCT_IMAGE_FALLBACK_PATH, PRODUCT_SOCIAL_FALLBACK_IMAGE } from "app/lib/product-image-constants";
 import { getGoogleProductCategory } from "app/lib/google-merchant-feed";
 import {
   buildLegacyProductNameSlug,
@@ -1830,7 +1830,11 @@ export async function generateMetadata({
     label: productImageAlt,
     hasCatalogPhoto: routeProduct?.hasPhoto === true, gallery: metadataGallery ?? [],
   });
-  const productImageUrl = metadataImages.primary || `${siteUrl}${PRODUCT_IMAGE_FALLBACK_PATH}`;
+  // Without a photo of this very product, link previews get the 1200×630
+  // brand cover, never the small logo or another product's photo. This is
+  // metadata only: structured data, sitemaps and Merchant keep "no photo".
+  const productImageUrl = metadataImages.primary || `${siteUrl}${PRODUCT_SOCIAL_FALLBACK_IMAGE.url}`;
+  const productImageSize = metadataImages.primary ? {} : { width: PRODUCT_SOCIAL_FALLBACK_IMAGE.width, height: PRODUCT_SOCIAL_FALLBACK_IMAGE.height };
   // The same photo at 16:9 for link previews that crop to landscape.
   const productWideImagePath = routeProduct?.hasPhoto === true
     ? buildProductImageVariantPath(routeProduct.code || resolvedCode, "16x9", productImageAlt, routeProduct.article)
@@ -1895,7 +1899,7 @@ export async function generateMetadata({
       title: seoTitle,
       description,
       images: [
-        { url: productImageUrl, alt: productImageAlt },
+        { url: productImageUrl, alt: productImageAlt, ...productImageSize },
         ...(productWideImagePath ? [{ url: `${siteUrl}${productWideImagePath}`, alt: productImageAlt }] : []),
       ],
       siteName: "PartsON",
@@ -1905,7 +1909,9 @@ export async function generateMetadata({
       card: "summary_large_image",
       title: seoTitle,
       description,
-      images: [{ url: productWideImagePath ? `${siteUrl}${productWideImagePath}` : productImageUrl, alt: productImageAlt }],
+      images: [productWideImagePath
+        ? { url: `${siteUrl}${productWideImagePath}`, alt: productImageAlt }
+        : { url: productImageUrl, alt: productImageAlt, ...productImageSize }],
     },
     robots: {
       index: shouldIndexProduct,
