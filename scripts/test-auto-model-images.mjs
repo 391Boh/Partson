@@ -15,7 +15,7 @@ process.env.AUTO_MODEL_IMAGES_DIR = dir;
 process.env.AUTO_MODEL_SITEMAP_SNAPSHOT_PATH = join(dir, "missing-snapshot.json");
 
 const { parseAutoModelName } = load("../app/lib/auto-model-images/model-name.ts");
-const { isCommercialFreeLicense } = load("../app/lib/auto-model-images/wikimedia.ts");
+const { isCommercialFreeLicense, findCommonsCandidates } = load("../app/lib/auto-model-images/wikimedia.ts");
 const { processAutoModelImage, judgeMask, inspectInput, AutoModelImageInputError } = load("../app/lib/auto-model-images/process.ts");
 const store = load("../app/lib/auto-model-images/store.ts");
 const { importOwnFile } = load("../app/lib/auto-model-images/pipeline.ts");
@@ -175,6 +175,29 @@ try {
   assert.deepEqual(Object.keys(await getAutoModelPhotosForBrand("VOLKSWAGEN", ["Golf VII"])), ["Golf VII"]);
   response = await api.PATCH(new NextRequest(url, { method: "PATCH", body: JSON.stringify({ key: "VOLKSWAGEN::Golf VII", action: "delete-all" }), headers: { "content-type": "application/json", "x-forwarded-for": "10.0.0.3" } }));
   assert.equal(response.status, 400);
+  // ── Commons body-code categories ("Kia Rio (JB)") matched by model years ──
+  {
+    const files = {
+      "Category:Kia Rio (DC)": ["File:2001 Kia Rio front.jpg", "File:2002 Kia Rio sedan front.jpg", "File:2003 Kia Rio front left.jpg", "File:2004 Kia Rio front.jpg"],
+      "Category:Kia Rio (JB)": ["File:2006 Kia Rio front.jpg", "File:2007 Kia Rio LX front left.jpg", "File:2008 Kia Rio front.jpg", "File:2010 Kia Rio5 front.jpg", "File:2016 Kia Rio front.jpg"],
+    };
+    const calls = [];
+    const client = {
+      async api(params) {
+        calls.push(params);
+        if (params.list === "search") return { query: { search: [{ title: "Category:Kia Rio" }, { title: "Category:Kia Rio (DC)" }, { title: "Category:Kia Rio (JB)" }] } };
+        if (params.list === "categorymembers") return { query: { categorymembers: params.cmtype === "subcat" ? [] : (files[params.cmtitle] ?? []).map((title) => ({ title })) } };
+        const pages = params.titles.split("|").map((title) => ({ title, categories: [], imageinfo: [{ url: `https://upload.example/${title}`, thumburl: `https://upload.example/${title}`, width: 3000, height: 2000, extmetadata: { LicenseShortName: { value: "CC BY-SA 4.0" }, Artist: { value: "Someone" } } }] }));
+        return { query: { pages } };
+      },
+    };
+    const found = await findCommonsCandidates(client, { brand: "KIA", model: "Rio II", parsed: parseAutoModelName("Rio II"), yearFrom: 2005, yearTo: 2009 }, 6);
+    assert.ok(found.length > 0, "the JB category is Rio II by its files' model years");
+    assert.ok(found.every((candidate) => /200[5-9]|2010/.test(candidate.title)), "files of other years are left out");
+    assert.equal(found[0].confidence, "high");
+    const none = await findCommonsCandidates(client, { brand: "KIA", model: "Rio II", parsed: parseAutoModelName("Rio II"), yearFrom: null, yearTo: null }, 6);
+    assert.ok(none.every((candidate) => candidate.confidence !== "high"), "without years no code category is tied to the generation");
+  }
   console.log("auto-model-images: ok");
 } finally {
   await rm(dir, { recursive: true, force: true });

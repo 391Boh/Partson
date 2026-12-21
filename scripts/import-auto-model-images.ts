@@ -82,7 +82,9 @@ const parseArgs = (argv: string[]): Args => {
   };
 };
 
-const SITE_URL = (process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "https://partson.shop").replace(/\/$/, "");
+// Model years come from the public /auto/<brand> page. Not SITE_URL: a local
+// .env.local points it at a placeholder, which silently drops every year.
+const SITE_URL = (process.env.AUTO_MODEL_IMAGES_SITE_URL || "https://partson.shop").replace(/\/$/, "");
 
 // The brand page carries every model with its years in its RSC payload.
 async function yearsFromSite(brand: string): Promise<Map<string, { yearFrom: number | null; yearTo: number | null }>> {

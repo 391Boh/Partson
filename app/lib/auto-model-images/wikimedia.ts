@@ -141,6 +141,15 @@ export const commonsFamilyName = (brand: string, base: string) => {
 };
 
 const WORD = (value: string) => new RegExp(`(?:^|[^A-Za-z0-9])${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$|[^A-Za-z0-9])`, "i");
+const ESC = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const ROMAN: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 };
+/** "SEAT Leon Mk2": Commons' Mk number for the 1C roman numeral. */
+const mkPattern = (roman: string | null) => (roman && ROMAN[roman] ? new RegExp(`\\bMk\\.?\\s?${ROMAN[roman]}\\b`, "i") : null);
+/** Model year a file or category name starts with or carries ("2012 Kia Rio …"). */
+const nameYear = (title: string) => {
+  const match = /\b(19[5-9]\d|20[0-3]\d)\b/.exec(title.replace(/^(?:File|Category):/, "").replace(/_/g, " "));
+  return match ? Number(match[1]) : null;
+};
 const chassisPattern = (code: string) => (/x$/i.test(code) ? new RegExp(`(?:^|[^A-Za-z0-9])${code.slice(0, -1)}\\d(?:$|[^A-Za-z0-9])`, "i") : WORD(code));
 
 // Category or file words that rule a photo out.
@@ -180,13 +189,17 @@ const yearInTitle = (title: string) => {
   return match ? Number(match[1]) : null;
 };
 
-interface ScoredCategory { title: string; score: number; reasons: string[]; generationTie: boolean }
+/** BAD_CONTEXT without the make's own name: "SEAT" is not a seat. */
+const badContext = (brand: string, text: string) =>
+  BAD_CONTEXT.test(commonsBrandNames(brand).reduce((rest, name) => rest.replace(WORD(name), " "), text));
+
+interface ScoredCategory { title: string; score: number; reasons: string[]; generationTie: boolean; years?: [number, number] }
 
 function scoreCategory(query: ModelQuery, title: string): ScoredCategory | null {
   const name = title.replace(/^Category:/, "");
   const brands = commonsBrandNames(query.brand);
   if (!brands.some((brand) => name.toLowerCase().includes(brand.toLowerCase()))) return null;
-  if (BAD_CONTEXT.test(name) || /\bin\b|\bat\b|\bby\b|\bon\b|photographed|models of|colou?r|\b(?:red|blue|white|black|silver|grey|gray|green|yellow|orange|brown|gold)\b/i.test(name)) return null;
+  if (badContext(query.brand, name) || /\bin\b|\bat\b|\bby\b|\bon\b|photographed|models of|colou?r|\b(?:red|blue|white|black|silver|grey|gray|green|yellow|orange|brown|gold)\b/i.test(name)) return null;
   const { parsed } = query;
   const family = commonsFamilyName(query.brand, parsed.base);
   const reasons: string[] = [];
@@ -204,7 +217,8 @@ function scoreCategory(query: ModelQuery, title: string): ScoredCategory | null 
     score += 3;
     reasons.push(`family ${family}`);
   }
-  if (parsed.generationRoman && WORD(parsed.generationRoman).test(name)) {
+  const mk = mkPattern(parsed.generationRoman);
+  if (parsed.generationRoman && (WORD(parsed.generationRoman).test(name) || mk?.test(name))) {
     if (familyHit) {
       score += 4;
       generationTie = true;
@@ -251,7 +265,7 @@ function scoreFile(query: ModelQuery, file: { title: string; categories: string[
   const name = file.title.replace(/^File:/, "").replace(/\.[a-z]+$/i, "").replace(/_/g, " ");
   const reasons: string[] = [...category.reasons];
   let score = category.score;
-  if (BAD_CONTEXT.test(name)) return null;
+  if (badContext(query.brand, name)) return null;
   // The file's own name names another generation of the family.
   const family = commonsFamilyName(query.brand, query.parsed.base);
   const romanInName = new RegExp(`${family.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\(?\\s*(I{1,3}|IV|V|VI{1,3}|IX|X)\\b`, "i").exec(name);
@@ -318,6 +332,35 @@ export const withCommonsGenerationCodes = (brand: string, parsed: ParsedAutoMode
   return extra ? { ...parsed, chassis: [...new Set([...parsed.chassis, ...extra])] } : parsed;
 };
 
+/**
+ * Commons files Kia, SEAT, Lexus and Jeep generations under body codes
+ * ("Kia Rio (JB)", "Lexus RX (XU30)") that the 1C roman numeral doesn't name.
+ * Picks the code category whose file names mostly carry model years of this
+ * 1C generation, so the code is matched by evidence rather than a lookup table.
+ */
+async function codeCategoryByYears(client: CommonsClient, query: ModelQuery, family: string): Promise<ScoredCategory | null> {
+  if (!query.yearFrom || !family) return null;
+  const from = query.yearFrom;
+  const to = Math.max(query.yearTo ?? from + 6, from);
+  const brands = commonsBrandNames(query.brand);
+  const shape = new RegExp(`^Category:(?:${brands.map(ESC).join("|")})\\s+${ESC(family)}\\s+\\(([A-Z0-9]{2,5}(?:\\s*[/,]\\s*[A-Z0-9]{2,5})*)\\)$`, "i");
+  const titles = new Set<string>();
+  for (const brand of brands.slice(0, 2)) {
+    const data = await client.api({ action: "query", list: "search", srsearch: `${brand} ${family}`, srnamespace: 14, srlimit: 30 });
+    for (const result of ((data.query as { search?: { title: string }[] })?.search ?? [])) if (shape.test(result.title)) titles.add(result.title);
+  }
+  let best: { title: string; code: string; fit: number } | null = null;
+  for (const title of titles) {
+    const members = await client.api({ action: "query", list: "categorymembers", cmtitle: title, cmtype: "file|subcat", cmlimit: FILES_PER_CATEGORY });
+    const years = ((members.query as { categorymembers?: { title: string }[] })?.categorymembers ?? []).map((member) => nameYear(member.title)).filter((year): year is number => Boolean(year));
+    if (years.length < 4) continue;
+    const fit = years.filter((year) => year >= from - 1 && year <= to + 1).length / years.length;
+    if (fit >= 0.55 && (!best || fit > best.fit)) best = { title, code: shape.exec(title)![1], fit };
+  }
+  if (!best) return null;
+  return { title: best.title, score: 10, generationTie: true, years: [from, to], reasons: [`code ${best.code} by model years ${from}–${to} (${Math.round(best.fit * 100)}% of files)`] };
+}
+
 export async function findCommonsCandidates(client: CommonsClient, input: ModelQuery, limit = 6): Promise<CommonsCandidate[]> {
   const query = { ...input, parsed: withCommonsGenerationCodes(input.brand, input.parsed) };
   const { parsed } = query;
@@ -331,6 +374,7 @@ export async function findCommonsCandidates(client: CommonsClient, input: ModelQ
     searches.add(`${brand} ${searchable}`);
   }
   if (parsed.generationRoman) searches.add(`${brand} ${family} ${parsed.generationRoman}`);
+  if (parsed.generationRoman && ROMAN[parsed.generationRoman]) searches.add(`${brand} ${family} Mk${ROMAN[parsed.generationRoman]}`);
   if (!parsed.chassis.length && (!parsed.generationRoman || query.singleGeneration)) searches.add(`${brand} ${family}`);
 
   const categories = new Map<string, ScoredCategory>();
@@ -343,6 +387,10 @@ export async function findCommonsCandidates(client: CommonsClient, input: ModelQ
     }
   }
   const topCategories = [...categories.values()].sort((a, b) => b.score - a.score).slice(0, CATEGORY_LIMIT);
+  if (!parsed.chassis.length && !topCategories.some((category) => category.generationTie)) {
+    const coded = await codeCategoryByYears(client, query, family);
+    if (coded) topCategories.splice(0, topCategories.length, coded); // untied family categories hold other generations
+  }
   if (!topCategories.length) return [];
 
   // Files of each category and of its direct subcategories (body styles,
@@ -355,13 +403,16 @@ export async function findCommonsCandidates(client: CommonsClient, input: ModelQ
       const scored = scoreCategory(query, sub.title);
       if (!scored) continue;
       // A subcategory inherits the parent's tie unless it contradicts it.
-      sources.push({ ...scored, score: Math.max(scored.score, category.score - 1), generationTie: category.generationTie || scored.generationTie, reasons: category.reasons });
+      sources.push({ ...scored, score: Math.max(scored.score, category.score - 1), generationTie: category.generationTie || scored.generationTie, reasons: category.reasons, years: category.years });
     }
     for (const source of sources.slice(0, 8)) {
       const members = await client.api({ action: "query", list: "categorymembers", cmtitle: source.title, cmtype: "file", cmlimit: FILES_PER_CATEGORY });
       for (const member of ((members.query as { categorymembers?: { title: string }[] })?.categorymembers ?? [])) {
         if (!/\.(?:jpe?g|png|webp)$/i.test(member.title)) continue;
-        if (BAD_CONTEXT.test(member.title.replace(/_/g, " "))) continue;
+        if (badContext(query.brand, member.title.replace(/_/g, " "))) continue;
+        // A code category matched by years: its files of other years are the other 1C generation (facelift or predecessor).
+        const year = source.years ? nameYear(member.title) : null;
+        if (source.years && year && (year < source.years[0] - 1 || year > source.years[1] + 1)) continue;
         const previous = files.get(member.title);
         if (!previous || previous.score < source.score) files.set(member.title, source);
       }
