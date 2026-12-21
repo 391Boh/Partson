@@ -133,7 +133,7 @@ export class OpenverseClient {
 }
 
 // Words in a Flickr title that rule a photo out (SEAT/seat handled below).
-const BAD_TITLE = /\b(?:interior|interieur|cockpit|dashboard|engine|motor|trunk|boot|seats?|wheels?|rims?|badge|emblem|logo|grill?e|headlights?|tail ?lights?|lamps?|detail|rear|back|heck|police|polizei|politie|policia|taxi|ambulance|fire|military|crash(?:ed)?|accident|damaged|wreck(?:ed)?|junk(?:yard)?|scrap|burn(?:ed|t)|rally|racing|race|racecar|drift|motorsport|tuning|tuned|modified|stance[d]?|slammed|lowered|concept|prototype|model car|diecast|die-cast|scale|toy|lego|hot ?wheels|matchbox|advert|brochure|ad\b|poster|render|drawing|sketch|limo|hearse|camper|wedding|mirror|key|steering|door|roof|hood|bonnet|underside|chassis|cutaway|sticker|decal|wrap(?:ped)?|livery|parts?|for sale|dealer)\b/i;
+const BAD_TITLE = /\b(?:interior|interieur|cockpit|dashboard|engine|motor|trunk|boot|seats?|wheels?|rims?|badge|emblem|logo|grill?e|headlights?|tail ?lights?|lamps?|detail|rear|back|heck|police|polizei|politie|policia|taxi|ambulance|fire|military|crash(?:ed)?|accident|damaged|wreck(?:ed)?|junk(?:yard)?|scrap|burn(?:ed|t)|rally|racing|race|racecar|drift|motorsport|tuning|tuned|modified|stance[d]?|slammed|lowered|concept|prototype|model car|diecast|die-cast|scale|toy|lego|hot ?wheels|matchbox|advert|brochure|ad\b|poster|render|drawing|sketch|limo|hearse|camper|wedding|mirror|key|steering|door|roof|hood|bonnet|underside|chassis|cutaway|sticker|decal|wrap(?:ped)?|livery|parts?|for sale|dealer|advert\w*|magazine|catalog(?:ue)?|patrol|sheriff|highway|trooper|fleet|vs\.?|versus|and|with|meets)\b/i;
 // Tags are noisier: only the strongest signals.
 const BAD_TAG = /^(?:interior|engine|dashboard|police|taxi|crash|accident|wreck|rally|racing|race|drift|toy|diecast|lego|hotwheels|matchbox|model ?car|scale ?model|junkyard|rear|tuning|stance)$/i;
 
@@ -166,8 +166,11 @@ export function scoreOpenverseResult(query: OpenverseQuery, result: OpenverseRes
   if (tags.some((tag) => BAD_TAG.test(tag))) return null;
 
   const brandHit = brands.some((name) => WORD(name).test(title) || tags.some((tag) => squash(tag) === squash(name)));
-  const familyHit = WORD(family).test(title) || tags.some((tag) => squash(tag) === squash(family) || brands.some((name) => squash(tag) === squash(name + family)));
+  // The family must be in the title itself: tags alone tie too many unrelated photos.
+  const familyHit = WORD(family).test(title);
   if (!brandHit || !familyHit) return null;
+  // Two cars named in one title ("Renault Mégane / Ford Escort") are two cars in one frame.
+  if (/\s[/&+]\s|,\s*\d{4}\s/.test(title)) return null;
   // "Kia Rio" must not take a "Kia Rio X-Line": a longer family name in the title.
   const after = new RegExp(`${family.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+([A-Za-z][\\w-]*)`, "i").exec(title)?.[1];
   if (after && /^(?:x-?line|cross|gt|rs|sport|wagon|estate|van|pickup|coupe|cabrio(?:let)?|convertible|limo|electric|ev|hybrid|plus|max|l|xl)$/i.test(after) && !new RegExp(`\\b${after}\\b`, "i").test(query.parsed.base)) return null;

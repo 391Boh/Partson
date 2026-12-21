@@ -214,6 +214,9 @@ try {
     assert.equal(scoreOpenverseResult(rio, result("Kia Ceed 2007")), null, "another family is left out");
     assert.equal(scoreOpenverseResult(rio, result("Kia Rio 2007", { width: 640 })), null, "small files are left out");
     assert.equal(scoreOpenverseResult({ ...rio, yearFrom: null, yearTo: null }, result("Kia Rio 2007")), null, "no years, no tie to a generation");
+    assert.equal(scoreOpenverseResult(rio, result("1997 Renault Megane / 2007 Kia Rio")), null, "two cars in one title are left out");
+    assert.equal(scoreOpenverseResult(rio, result("2007 Kia Rio Highway Patrol")), null, "patrol cars are left out");
+    assert.equal(scoreOpenverseResult(rio, result("2007 Hyundai Accent", { tags: [{ name: "kia" }, { name: "rio" }] })), null, "the family must be in the title");
     const seat = { brand: "SEAT", model: "Leon II", parsed: parseAutoModelName("Leon II"), yearFrom: 2005, yearTo: 2009 };
     assert.ok(scoreOpenverseResult(seat, result("SEAT Leon 2008")), "SEAT is the make, not a seat");
   }
