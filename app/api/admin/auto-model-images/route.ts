@@ -237,7 +237,7 @@ export async function PATCH(request: NextRequest) {
     } else if (action === "reject") {
       record.status = "rejected";
       // Remember the file so a later import picks another one.
-      if (record.current?.source.kind === "wikimedia") {
+      if (record.current?.source.kind === "wikimedia" || record.current?.source.kind === "openverse") {
         record.rejectedSources = [...new Set([...(record.rejectedSources ?? []), record.current.source.title])];
       }
     } else if (!rollbackRecord(record, versionId as string | undefined)) {

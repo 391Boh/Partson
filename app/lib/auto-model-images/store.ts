@@ -18,7 +18,7 @@ export type AutoModelImageWidth = (typeof AUTO_MODEL_IMAGE_WIDTHS)[number];
 export type AutoModelImageStatus = "published" | "review" | "rejected" | "unpublished";
 
 export interface AutoModelImageSource {
-  kind: "wikimedia" | "manual" | "import";
+  kind: "wikimedia" | "openverse" | "manual" | "import";
   /** Commons file title, upload name or manifest path. */
   title: string;
   pageUrl?: string;
@@ -183,7 +183,7 @@ export function applyVersion(
 ): { applied: boolean; reason?: string } {
   const existing = manifest.records[input.key];
   if (existing?.manual && !input.manual && !input.force) return { applied: false, reason: "manual-protected" };
-  if (input.version.source.kind === "wikimedia" && existing?.rejectedSources?.includes(input.version.source.title)) {
+  if ((input.version.source.kind === "wikimedia" || input.version.source.kind === "openverse") && existing?.rejectedSources?.includes(input.version.source.title)) {
     return { applied: false, reason: "source rejected for this model" };
   }
   if (existing?.current?.checksum === input.version.checksum && existing.status === input.status) {

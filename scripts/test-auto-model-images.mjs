@@ -19,6 +19,7 @@ const { isCommercialFreeLicense, findCommonsCandidates } = load("../app/lib/auto
 const { processAutoModelImage, judgeMask, inspectInput, AutoModelImageInputError } = load("../app/lib/auto-model-images/process.ts");
 const store = load("../app/lib/auto-model-images/store.ts");
 const { importOwnFile } = load("../app/lib/auto-model-images/pipeline.ts");
+const { scoreOpenverseResult } = load("../app/lib/auto-model-images/openverse.ts");
 
 try {
   // ── 1C labels ──
@@ -197,6 +198,24 @@ try {
     assert.equal(found[0].confidence, "high");
     const none = await findCommonsCandidates(client, { brand: "KIA", model: "Rio II", parsed: parseAutoModelName("Rio II"), yearFrom: null, yearTo: null }, 6);
     assert.ok(none.every((candidate) => candidate.confidence !== "high"), "without years no code category is tied to the generation");
+  }
+  // ── Openverse: licence, make/family, model year, bad context ──
+  {
+    const rio = { brand: "KIA", model: "Rio II", parsed: parseAutoModelName("Rio II"), yearFrom: 2005, yearTo: 2009 };
+    const result = (title, extra = {}) => ({ id: title, title, url: "https://live.staticflickr.com/1/a_b.jpg", foreign_landing_url: "https://www.flickr.com/photos/x/1", creator: "A", license: "by-sa", license_version: "2.0", width: 1024, height: 683, tags: [], source: "flickr", ...extra });
+    const ok = scoreOpenverseResult(rio, result("Kia Rio JB 1.4 EX 2007"));
+    assert.ok(ok, "a 2007 Kia Rio is a Rio II");
+    assert.equal(ok.confidence, "medium", "Openverse photos always go to review");
+    assert.equal(ok.license, "CC BY-SA 2.0");
+    assert.equal(scoreOpenverseResult(rio, result("2011 Kia Rio Ecodynamics")), null, "other years are left out");
+    assert.equal(scoreOpenverseResult(rio, result("Kia Rio 2007", { license: "by-nc" })), null, "NC licences are never used");
+    assert.equal(scoreOpenverseResult(rio, result("Crashed Kia Rio 2007")), null, "wrecks are left out");
+    assert.equal(scoreOpenverseResult(rio, result("Kia Rio 2007 interior")), null, "interiors are left out");
+    assert.equal(scoreOpenverseResult(rio, result("Kia Ceed 2007")), null, "another family is left out");
+    assert.equal(scoreOpenverseResult(rio, result("Kia Rio 2007", { width: 640 })), null, "small files are left out");
+    assert.equal(scoreOpenverseResult({ ...rio, yearFrom: null, yearTo: null }, result("Kia Rio 2007")), null, "no years, no tie to a generation");
+    const seat = { brand: "SEAT", model: "Leon II", parsed: parseAutoModelName("Leon II"), yearFrom: 2005, yearTo: 2009 };
+    assert.ok(scoreOpenverseResult(seat, result("SEAT Leon 2008")), "SEAT is the make, not a seat");
   }
   console.log("auto-model-images: ok");
 } finally {

@@ -21,6 +21,7 @@ import {
   type AutoModelImageStatus,
   type AutoModelImageVersion,
 } from "app/lib/auto-model-images/store";
+import { findOpenverseCandidates, OpenverseClient } from "app/lib/auto-model-images/openverse";
 import { CommonsClient, findCommonsCandidates, type CommonsCandidate } from "app/lib/auto-model-images/wikimedia";
 import { buildPlainSeoSlug } from "app/lib/seo-slug";
 
@@ -35,6 +36,9 @@ export interface ImportTarget {
 export interface ImportContext {
   dir?: string;
   client?: CommonsClient;
+  /** Where candidates come from; Openverse results always go to review. */
+  source?: "commons" | "openverse";
+  openverse?: OpenverseClient;
   process?: ProcessOptions;
   force?: boolean;
   dryRun?: boolean;
@@ -122,7 +126,7 @@ export async function storeProcessedVersion(input: {
 }
 
 const sourceFromCandidate = (candidate: CommonsCandidate): AutoModelImageSource => ({
-  kind: "wikimedia",
+  kind: candidate.title.startsWith("openverse:") ? "openverse" : "wikimedia",
   title: candidate.title,
   pageUrl: candidate.pageUrl,
   author: candidate.author,
@@ -136,11 +140,15 @@ export async function importFromCommons(target: ImportTarget, context: ImportCon
   const key = buildAutoModelKey(target.brand, target.model);
   const parsed = parseAutoModelName(target.model);
   const base: ImportResult = { key, brand: target.brand, model: target.model, outcome: "no-candidate", reasons: [] };
-  const client = context.client ?? new CommonsClient();
+  const openverse = context.source === "openverse" ? context.openverse ?? new OpenverseClient() : null;
+  const client = openverse ?? context.client ?? new CommonsClient();
   let candidates: CommonsCandidate[];
   try {
-    candidates = await findCommonsCandidates(client, { brand: target.brand, model: target.model, parsed, yearFrom: target.yearFrom, yearTo: target.yearTo, singleGeneration: target.singleGeneration }, 6);
+    candidates = openverse
+      ? await findOpenverseCandidates(openverse, { brand: target.brand, model: target.model, parsed, yearFrom: target.yearFrom, yearTo: target.yearTo }, 6)
+      : await findCommonsCandidates(client as CommonsClient, { brand: target.brand, model: target.model, parsed, yearFrom: target.yearFrom, yearTo: target.yearTo, singleGeneration: target.singleGeneration }, 6);
   } catch (error) {
+    if (error instanceof Error && error.name === "OpenverseQuotaError") throw error;
     return { ...base, outcome: "failed", reasons: [`source unavailable: ${(error as Error).message}`] };
   }
   if (!parsed.generationRoman && !parsed.chassis.length) base.reasons.push("label names no generation or chassis");
@@ -150,7 +158,7 @@ export async function importFromCommons(target: ImportTarget, context: ImportCon
     return { ...base, outcome: "dry-run", confidence: top.confidence, source: top.pageUrl, license: top.license, author: top.author, reasons: [...base.reasons, ...top.reasons] };
   }
 
-  let fallback: { candidate: CommonsCandidate; original: Buffer; processed: ProcessedAutoModelImage; reasons: string[] } | null = null;
+  let fallback: { candidate: CommonsCandidate; original: Buffer; processed: ProcessedAutoModelImage; reasons: string[]; ok: boolean } | null = null;
   const excluded = new Set(context.excludeSources ?? []);
   const attempts = candidates.filter((candidate) => !excluded.has(candidate.title)).slice(0, context.maxAttempts ?? 3);
   for (const candidate of attempts) {
@@ -202,7 +210,9 @@ export async function importFromCommons(target: ImportTarget, context: ImportCon
         files: Object.values(stored.version.variants).map((variant) => variant.file),
       };
     }
-    if (!fallback) fallback = { candidate, original, processed, reasons };
+    // For review keep the first candidate whose cut-out passed the framing checks.
+    if (!fallback || (!fallback.ok && judged.ok)) fallback = { candidate, original, processed, reasons, ok: judged.ok };
+    if (openverse && judged.ok) break;
   }
 
   if (!fallback) return { ...base, outcome: "failed", reasons: base.reasons.length ? base.reasons : ["every candidate failed"] };

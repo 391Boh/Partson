@@ -20,8 +20,9 @@ import { buildAutoModelPath, buildAutoBrandPath } from "app/lib/catalog-links";
 import { buildAutoModelKey, splitAutoModelKey } from "app/lib/auto-model-keys";
 import { parseAutoModelName, type ParsedAutoModelName } from "app/lib/auto-model-images/model-name";
 import { importFromCommons, importOwnFile, type ImportResult, type ImportTarget } from "app/lib/auto-model-images/pipeline";
-import { SegmentWorker, AutoModelImageInputError } from "app/lib/auto-model-images/process";
+import { SegmentWorker, AutoModelImageInputError, judgeMask, processAutoModelImage } from "app/lib/auto-model-images/process";
 import { getAutoModelImagesDir, readManifest, readOriginal } from "app/lib/auto-model-images/store";
+import { OpenverseClient, OpenverseQuotaError } from "app/lib/auto-model-images/openverse";
 import { CommonsClient } from "app/lib/auto-model-images/wikimedia";
 
 type Args = {
@@ -31,6 +32,8 @@ type Args = {
   missing: boolean;
   /** Re-run models whose photo a person rejected, skipping the rejected files. */
   retryRejected: boolean;
+  /** commons (default) or openverse: Flickr photos for models still without one, always to review. */
+  source: "commons" | "openverse";
   limit: number;
   resume: boolean;
   force: boolean;
@@ -41,6 +44,10 @@ type Args = {
   jobId: string | null;
   /** Adds missing size variants to current versions from their 1200 file. */
   backfillVariants: boolean;
+  /** Cuts the stored originals of records in this status again (AUTO_MODEL_IMAGES_SEG_MODEL), in place. */
+  recut: "review" | "rejected" | null;
+  /** Limits --recut to these keys ("|"-separated). */
+  keys: string[];
   /** Visual review: keys (separated by "|") whose current photo is turned down. */
   reject: string[];
   approve: string[];
@@ -65,6 +72,7 @@ const parseArgs = (argv: string[]): Args => {
     model: value("model"),
     missing: flag("missing"),
     retryRejected: flag("retry-rejected"),
+    source: value("source") === "openverse" ? "openverse" : "commons",
     limit: Number(value("limit")) || Infinity,
     resume: flag("resume"),
     force: flag("force"),
@@ -74,6 +82,8 @@ const parseArgs = (argv: string[]): Args => {
     yearsFrom1c: flag("years-from-1c"),
     jobId: value("job"),
     backfillVariants: flag("backfill-variants"),
+    keys: (value("keys") ?? "").split("|").map((key) => key.trim()).filter(Boolean),
+    recut: value("recut") === "review" || value("recut") === "rejected" ? (value("recut") as "review" | "rejected") : null,
     reject: (value("reject") ?? "").split("|").map((key) => key.trim()).filter(Boolean),
     approve: (value("approve") ?? "").split("|").map((key) => key.trim()).filter(Boolean),
     reason: value("reason"),
@@ -288,6 +298,50 @@ async function main() {
       console.log(JSON.stringify({ backfilled: made.size }));
       return;
     }
+    if (args.recut) {
+      // Same original, same file names: only the cut-out changes. Never touches published records.
+      const { updateManifest, savePublicFile } = await import("app/lib/auto-model-images/store");
+      const keys = Object.values((await readManifest()).records)
+        .filter((record) => record.status === args.recut && record.current && !record.manual && (!args.brands.length || args.brands.includes(record.brand.toUpperCase())) && (!args.keys.length || args.keys.includes(record.key)))
+        .map((record) => ({ key: record.key, brand: record.brand, model: record.model, id: record.current!.id, original: record.current!.original.file, source: record.current!.source }))
+        .slice(0, args.limit);
+      const worker = new SegmentWorker();
+      let done = 0;
+      try {
+        for (const item of keys) {
+          const started = Date.now();
+          try {
+            const original = await readOriginal(item.original);
+            const processed = await processAutoModelImage(original, { worker });
+            const judged = judgeMask(processed.qa);
+            const variants: Record<string, { file: string; width: number; height: number; bytes: number }> = {};
+            const stem = (await readManifest()).records[item.key]?.current?.variants["1200"].file.replace(/-1200\.webp$/, "");
+            if (!stem) continue;
+            for (const [width, variant] of Object.entries(processed.variants)) {
+              const file = `${stem}-${width}.webp`;
+              await savePublicFile(file, variant.buffer);
+              variants[width] = { file, width: variant.width, height: variant.height, bytes: variant.buffer.length };
+            }
+            await updateManifest((manifest) => {
+              const current = manifest.records[item.key]?.current;
+              if (!current || current.id !== item.id) return;
+              Object.assign(current.variants, variants);
+              current.segmentation = processed.segmentation;
+              current.qa = { ...processed.qa, box: JSON.stringify(processed.qa.box) };
+              current.reasons = [...current.reasons.filter((reason) => !/^(?:car cut|too narrow|too flat|car too small|mask had|uncertain mask)/.test(reason)), ...judged.reasons];
+            });
+            done++;
+            console.log(`[${done}/${keys.length}] ${item.key} -> recut ${judged.ok ? "ok" : judged.reasons.join("; ")} ${((Date.now() - started) / 1000).toFixed(1)}s`);
+          } catch (error) {
+            console.log(`${item.key} -> failed ${(error as Error).message}`);
+          }
+        }
+      } finally {
+        worker.close();
+      }
+      console.log(JSON.stringify({ recut: done }));
+      return;
+    }
     if (args.approve.length) {
       // Manual review of "review" records: a person checked the photo is this generation.
       const { updateManifest } = await import("app/lib/auto-model-images/store");
@@ -309,7 +363,7 @@ async function main() {
         if (!record?.current) return false;
         record.status = "rejected";
         record.note = `rejected on review${args.reason ? `: ${args.reason}` : ""}`;
-        if (record.current.source.kind === "wikimedia") record.rejectedSources = [...new Set([...(record.rejectedSources ?? []), record.current.source.title])];
+        if (record.current.source.kind === "wikimedia" || record.current.source.kind === "openverse") record.rejectedSources = [...new Set([...(record.rejectedSources ?? []), record.current.source.title])];
         record.updatedAt = new Date().toISOString();
         return true;
       }));
@@ -352,14 +406,15 @@ async function main() {
     // One progress file per selection, so parallel runs over different makes
     // never overwrite each other's resume state.
     const selection = [args.brands.join("_"), args.model ?? ""].filter(Boolean).join("-").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80);
-    const statePath = join(dir, `import-state${selection ? `-${selection}` : ""}.json`);
+    const statePath = join(dir, `import-state${args.source === "openverse" ? "-openverse" : ""}${selection ? `-${selection}` : ""}.json`);
     const done = new Set<string>(args.resume ? JSON.parse(await readFile(statePath, "utf8").catch(() => "[]")) : []);
     const usedSources = new Map<string, { key: string; parsed: ParsedAutoModelName }>();
     for (const record of Object.values(manifest.records)) {
-      if (record.current?.source.kind === "wikimedia") usedSources.set(record.current.source.title, { key: record.key, parsed: parseAutoModelName(record.model) });
+      if (record.current?.source.kind === "wikimedia" || record.current?.source.kind === "openverse") usedSources.set(record.current.source.title, { key: record.key, parsed: parseAutoModelName(record.model) });
     }
 
     const client = new CommonsClient({ cacheDir: join(dir, "cache", "commons"), delayMs: 300 });
+    const openverse = args.source === "openverse" ? new OpenverseClient({ cacheDir: join(dir, "cache", "openverse") }) : undefined;
     const worker = new SegmentWorker();
     let processed = 0;
     try {
@@ -372,19 +427,32 @@ async function main() {
           report.push({ key, brand: target.brand, model: target.model, outcome: "skipped", reasons: ["manual photo is protected (use --force)"] });
           continue;
         }
-        if (args.retryRejected && record?.status !== "rejected") continue;
+        if (openverse) {
+          // Only models no person has passed: no photo, or a Commons pick left in review or rejected.
+          if (record?.status === "published" || (record?.current?.source.kind === "openverse" && !args.force)) {
+            report.push({ key, brand: target.brand, model: target.model, outcome: "skipped", reasons: [`already ${record.status}${record.status === "published" ? "" : " from openverse"}`] });
+            continue;
+          }
+        } else if (args.retryRejected && record?.status !== "rejected") continue;
         const retrying = args.retryRejected && record?.status === "rejected";
-        if (args.missing && record && record.status !== "unpublished" && !retrying) {
+        if (!openverse && args.missing && record && record.status !== "unpublished" && !retrying) {
           report.push({ key, brand: target.brand, model: target.model, outcome: "skipped", reasons: [`already ${record.status}`] });
           continue;
         }
-        if (!args.missing && !args.force && record?.status === "published") {
+        if (!openverse && !args.missing && !args.force && record?.status === "published") {
           report.push({ key, brand: target.brand, model: target.model, outcome: "skipped", reasons: ["already published (use --force to replace)"] });
           continue;
         }
         processed++;
         const started = Date.now();
-        const result = await importFromCommons(target, { client, process: { worker }, force: args.force || retrying, dryRun: args.dryRun, usedSources, excludeSources: record?.rejectedSources, maxAttempts: retrying ? 4 : 3, actor: args.jobId ? `job:${args.jobId}` : "cli" });
+        let result: ImportResult;
+        try {
+          result = await importFromCommons(target, { client, source: args.source, openverse, process: { worker }, force: args.force || retrying || Boolean(openverse), dryRun: args.dryRun, usedSources, excludeSources: record?.rejectedSources, maxAttempts: retrying || openverse ? 4 : 3, actor: args.jobId ? `job:${args.jobId}` : "cli" });
+        } catch (error) {
+          if (!(error instanceof OpenverseQuotaError)) throw error;
+          console.log(`openverse quota reached after ${openverse?.calls ?? 0} searches: rerun with --resume later`);
+          break;
+        }
         report.push(result);
         console.log(`[${processed}/${Math.min(targets.length, args.limit)}] ${key} -> ${result.outcome}${result.confidence ? ` (${result.confidence})` : ""} ${((Date.now() - started) / 1000).toFixed(1)}s${result.reasons.length && result.outcome !== "published" ? ` · ${result.reasons.slice(-2).join("; ")}` : ""}`);
         if (!args.dryRun) {

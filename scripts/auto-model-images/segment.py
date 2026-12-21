@@ -21,6 +21,9 @@ PROVIDERS = ["CPUExecutionProvider"]
 
 def cut(session, source: str, target: str) -> None:
     image = ImageOps.exif_transpose(Image.open(source)).convert("RGB")
+    # The site's largest variant is 1200px: a 2000px cut-out is plenty, and
+    # mask post-processing on 6000px originals costs minutes per photo.
+    image.thumbnail((2000, 2000), Image.LANCZOS)
     # The model separates the car by shape, so white paint, chrome and light
     # wheels stay; post_process_mask smooths the mask edge.
     result = remove(image, session=session, post_process_mask=True)
