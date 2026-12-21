@@ -22,6 +22,7 @@ import { getAutoBrandFeaturedProducts, getAutoBrandPopularGroups } from "app/lib
 import { pluralizeUk } from "app/lib/pluralize-uk";
 import { carBrands } from "app/components/carBrands";
 import { findCarBrandBySlug, getModelsForBrand, getPopularModelFamilies } from "app/lib/auto-directory-data";
+import { getAutoModelPhotosForBrand } from "app/lib/auto-model-images/read";
 import { buildCarBrandInfoParagraph } from "app/lib/car-brand-info";
 import { formatCarBrandWithCyrillic, getCarBrandCyrillicName } from "app/lib/car-brand-cyrillic";
 import { buildAutoBrandPath, buildAutoModelPath } from "app/lib/catalog-links";
@@ -156,6 +157,12 @@ export default async function AutoBrandModelsPage({ params }: AutoBrandPageProps
     getAutoBrandFeaturedProducts(brand.name),
   ]);
   const models = modelsData?.models ?? [];
+  // One manifest read for the whole make, passed down with the list.
+  const modelPhotos = Object.fromEntries(
+    Object.entries(await getAutoModelPhotosForBrand(brand.name, models.map((model) => model.name))).map(
+      ([name, { src, srcMedium, srcLarge, width, height }]) => [name, { src, ...(srcMedium ? { srcMedium } : {}), srcLarge, width, height }]
+    )
+  );
   const brandInfoParagraph = buildCarBrandInfoParagraph(brand.name);
 
   const siteUrl = getSiteUrl();
@@ -270,7 +277,7 @@ export default async function AutoBrandModelsPage({ params }: AutoBrandPageProps
         </div>
       </div>
 
-      <ModelsDirectoryClient brand={brand.name} brandLogo={brand.logo} models={models} />
+      <ModelsDirectoryClient brand={brand.name} brandLogo={brand.logo} models={models} photos={modelPhotos} />
 
       {popularGroups.length > 0 || featuredProducts.items.length > 0 ? (
         <div className="page-shell-inline mt-6 grid gap-6 sm:mt-8">
@@ -404,7 +411,11 @@ export default async function AutoBrandModelsPage({ params }: AutoBrandPageProps
         ]}
       />
 
-
+      {Object.keys(modelPhotos).length > 0 ? (
+        <p className="page-shell-inline model-photo-credit">
+          Фото моделей {brand.name} — Wikimedia Commons (CC BY-SA, CC BY, CC0), фон прибрано. Автор і ліцензія кожного фото вказані на сторінці моделі.
+        </p>
+      ) : null}
     </div>
   );
 }

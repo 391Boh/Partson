@@ -13,6 +13,8 @@ import CatalogSeoTextSection from "app/components/CatalogSeoTextSection";
 import ModelGroupCard from "app/components/ModelGroupCard";
 import OpenChatButton from "app/components/OpenChatButton";
 import SmartLink from "app/components/SmartLink";
+import AutoModelImage from "app/components/AutoModelImage";
+import { getAutoModelPhoto, type AutoModelPhoto } from "app/lib/auto-model-images/read";
 import {
   catalogPageBackgroundClass,
   directoryDescriptionClass,
@@ -448,6 +450,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
     </ul>
   );
 
+  const modelPhoto = await getAutoModelPhoto(brand, model);
   const siteUrl = getSiteUrl();
   const brandPath = buildAutoBrandPath(brand);
   const modelPath = buildAutoModelPath(brand, model);
@@ -463,6 +466,50 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
     systems: categories.map((category) => category.label),
   });
   const topSystems = formatSystems(categories.map((category) => category.label));
+
+  // The car of this exact generation: beside the heading from 640px, above
+  // it on phones (in place of the make's logo, which the make switcher above
+  // already shows). Purely a picture: no caption, no link, no hover.
+  const renderHeroPhoto = (photo: AutoModelPhoto) => (
+    <figure className="model-hero-photo">
+      <AutoModelImage
+        variant="hero"
+        photo={photo}
+        priority
+        alt={`${brand} ${displayModel(model)}${yearsText ? `, ${yearsText}` : ""}`}
+        sizes="(min-width: 1280px) 520px, (min-width: 640px) 42vw, 72vw"
+        fallback={
+          // eslint-disable-next-line @next/next/no-img-element -- static make logo as the fallback picture
+          <img src={darkLogoFor(brandEntry.logo) ?? brandEntry.logo} alt="" width={120} height={80} decoding="async" />
+        }
+      />
+    </figure>
+  );
+
+  // Attribution the photo's licence asks for, at the foot of the page rather
+  // than under the picture.
+  const renderPhotoCredit = (photo: AutoModelPhoto | null) => {
+    const credit = photo?.credit;
+    if (!credit) return null;
+    const author = credit.author || "автор невідомий";
+    return (
+      <p className="model-photo-credit">
+        Фото {brand} {displayModel(model)}:{" "}
+        {credit.pageUrl ? (
+          <a href={credit.pageUrl} target="_blank" rel="noopener nofollow">{author}</a>
+        ) : author}
+        {credit.license ? (
+          <>
+            {", "}
+            {credit.licenseUrl ? (
+              <a href={credit.licenseUrl} target="_blank" rel="noopener nofollow license">{credit.license}</a>
+            ) : credit.license}
+          </>
+        ) : null}
+        {" · Wikimedia Commons, фон прибрано."}
+      </p>
+    );
+  };
 
   const renderHeroNav = () => (
     <div className="model-hero-nav relative z-[1]">
@@ -550,7 +597,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
 
               {renderHeroNav()}
 
-              <div className="relative grid items-stretch gap-4">
+              <div className={`relative grid items-stretch gap-4${modelPhoto ? " model-hero-body model-hero-body--photo" : ""}`}>
                 <div className="rounded-[24px] border border-white/85 bg-white/74 p-5 shadow-[0_18px_42px_rgba(15,23,42,0.065)] ring-1 ring-sky-100/65 sm:p-7">
                   <div className="directory-detail-identity grid gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start">
                     <div className="directory-hub-tile">
@@ -594,7 +641,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
                     </div>
                   </div>
                 </div>
-
+                {modelPhoto ? renderHeroPhoto(modelPhoto) : null}
               </div>
             </section>
 
@@ -638,6 +685,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
                 </SmartLink>
               </div>
             </section>
+            {renderPhotoCredit(modelPhoto)}
           </div>
         </div>
       </div>
@@ -708,6 +756,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
 
             {renderHeroNav()}
 
+            <div className={modelPhoto ? "model-hero-body model-hero-body--photo" : undefined}>
             <div className="relative max-w-3xl">
               <div className="directory-detail-identity grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
                 <div className="directory-hub-tile">
@@ -750,6 +799,8 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
 
                 </div>
               </div>
+            </div>
+            {modelPhoto ? renderHeroPhoto(modelPhoto) : null}
             </div>
           </section>
 
@@ -870,6 +921,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
               { href: "/groups", label: "Усі групи запчастин" },
             ]}
           />
+          {renderPhotoCredit(modelPhoto)}
         </div>
       </div>
     </div>

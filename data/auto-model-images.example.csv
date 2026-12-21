@@ -1,0 +1,3 @@
+brand,model,file,source_url,author,license,note
+BMW,3er V E9x,photos/bmw-3er-e90-front.png,https://example.com/press/bmw-e90,BMW AG press,"press kit, commercial use allowed",own transparent PNG keeps its alpha
+VOLKSWAGEN,Golf VII,photos/golf-7-front.jpg,,PartsON,own photo,rembg cuts the background

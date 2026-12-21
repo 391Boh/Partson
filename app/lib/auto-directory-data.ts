@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { cache } from "react";
 
 import { carBrands, type CarBrand } from "app/components/carBrands";
+import { buildAutoModelKey } from "app/lib/auto-model-keys";
 import { fetchBrandModels, type AutoSeoModelEntry } from "app/lib/auto-seo";
 import {
   cleanCarModelForSearch,
@@ -970,7 +971,7 @@ const AUTO_MODEL_SITEMAP_SNAPSHOT_PATH =
   process.env.AUTO_MODEL_SITEMAP_SNAPSHOT_PATH ||
   join(/* turbopackIgnore: true */ process.cwd(), ".cache", "auto-model-sitemap.json");
 
-export const buildAutoModelKey = (brand: string, model: string) => `${brand}::${model}`;
+export { buildAutoModelKey };
 
 // Verification drives navigation. A complete scan with >=10 products is
 // required for search. Freeze those decisions at sync time: ISR can write

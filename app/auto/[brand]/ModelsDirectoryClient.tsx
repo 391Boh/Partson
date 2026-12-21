@@ -18,6 +18,7 @@ import { uniqueDirectoryItems } from "app/lib/directory-items";
 import DirectoryGrid from "app/components/DirectoryGrid";
 import DirectoryPagination, { useDirectoryPagination } from "app/components/DirectoryPagination";
 import SmartLink from "app/components/SmartLink";
+import AutoModelImage, { type AutoModelImageData } from "app/components/AutoModelImage";
 import { buildAutoModelPath, buildCatalogCarSearchPath } from "app/lib/catalog-links";
 import type { AutoModelListEntry } from "app/lib/auto-directory-data";
 import { pluralizeUk as pluralize } from "app/lib/pluralize-uk";
@@ -26,6 +27,8 @@ interface ModelsDirectoryClientProps {
   brand: string;
   brandLogo?: string;
   models: AutoModelListEntry[];
+  /** Published model photos by exact 1C model name. */
+  photos?: Record<string, AutoModelImageData>;
 }
 
 type SortMode = "name" | "newest" | "oldest";
@@ -70,10 +73,17 @@ const ModelCard = memo(function ModelCard({
   model,
   era,
   year = null,
+  photo,
+  photoLayout = false,
+  brandLogo,
 }: {
   brand: string;
   model: AutoModelListEntry;
   era: EraRange;
+  /** The make has photos: every card gets the wide picture zone, so the grid stays even. */
+  photoLayout?: boolean;
+  photo?: AutoModelImageData;
+  brandLogo?: string;
   /** The year picked in the toolbar, marked on the era bar. */
   year?: number | null;
 }) {
@@ -92,11 +102,28 @@ const ModelCard = memo(function ModelCard({
     <SmartLink
       href={modelHref}
       aria-label={`Відкрити групи запчастин для ${brand} ${formatCarModelName(model.name)}`}
-      className="dcard"
+      className={photoLayout ? "dcard dcard--model" : "dcard"}
     >
-      <span className="dcard__media" aria-hidden="true">
-        <Car size={24} strokeWidth={1.9} />
-      </span>
+      {photoLayout ? (
+        <AutoModelImage
+          variant="card"
+          photo={photo}
+          sizes="(min-width: 1280px) 300px, (min-width: 1024px) 30vw, (min-width: 640px) 45vw, 92vw"
+          className="dcard__photo"
+          fallback={
+            brandLogo ? (
+              // eslint-disable-next-line @next/next/no-img-element -- static make logo used as a placeholder
+              <img src={brandLogo} alt="" width={64} height={40} loading="lazy" decoding="async" />
+            ) : (
+              <Car size={30} strokeWidth={1.7} aria-hidden="true" />
+            )
+          }
+        />
+      ) : (
+        <span className="dcard__media" aria-hidden="true">
+          <Car size={24} strokeWidth={1.9} />
+        </span>
+      )}
       <span className="dcard__body">
         <span className="dcard__title">{formatCarModelName(model.name)}</span>
         {yearLabel ? (
@@ -121,7 +148,8 @@ const ModelCard = memo(function ModelCard({
   );
 });
 
-export default function ModelsDirectoryClient({ brand, brandLogo, models }: ModelsDirectoryClientProps) {
+export default function ModelsDirectoryClient({ brand, brandLogo, models, photos }: ModelsDirectoryClientProps) {
+  const photoLayout = Boolean(photos && Object.keys(photos).length > 0);
   const [query, setQuery] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("name");
   // Year of manufacture: keeps the models built that year. Mirrored in the
@@ -359,7 +387,7 @@ export default function ModelsDirectoryClient({ brand, brandLogo, models }: Mode
               >
                   {pagination.items.map((model) => (
                   <div key={model.name} className="directory-result" role="listitem">
-                    <ModelCard brand={brand} model={model} era={era} year={year} />
+                    <ModelCard brand={brand} model={model} era={era} year={year} photoLayout={photoLayout} photo={photos?.[model.name]} brandLogo={brandLogo} />
                   </div>
                 ))}
               </DirectoryGrid>

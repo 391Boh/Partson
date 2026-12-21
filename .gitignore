@@ -42,3 +42,6 @@ build.log
 
 # VITOL supplier sync: which 1C codes were created from the feed + last run report
 data/vitol/
+
+# Car-model photos, originals, reports and import cache (AUTO_MODEL_IMAGES_DIR)
+data/auto-model-images/
