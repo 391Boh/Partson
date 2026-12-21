@@ -35,6 +35,7 @@ npm run auto:images -- --brand=VOLKSWAGEN --model="Golf VII" --force
 npm run auto:images -- --missing --resume              # продовжити після збою
 npm run auto:images -- --manifest=data/auto-model-images.example.csv   # власні файли
 npm run auto:images -- --reject="BMW::8er E31|AUDI::R8 II" --reason="вигляд ззаду"   # відхилити після перегляду
+npm run auto:images -- --approve="KIA::Rio II|SEAT::Leon II" --reason="ручна перевірка"   # опублікувати review-записи після перегляду
 npm run auto:images -- --brand=AUDI,BMW --retry-rejected   # шукати інші фото для відхилених (відхилені файли пропускаються)
 npm run auto:images -- --backfill-variants             # додати відсутні розміри (800w) до чинних фото
 ```

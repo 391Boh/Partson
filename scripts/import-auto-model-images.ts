@@ -43,6 +43,7 @@ type Args = {
   backfillVariants: boolean;
   /** Visual review: keys (separated by "|") whose current photo is turned down. */
   reject: string[];
+  approve: string[];
   reason: string | null;
   /** Admin upload: a file already in the store's originals/. */
   original: string | null;
@@ -74,6 +75,7 @@ const parseArgs = (argv: string[]): Args => {
     jobId: value("job"),
     backfillVariants: flag("backfill-variants"),
     reject: (value("reject") ?? "").split("|").map((key) => key.trim()).filter(Boolean),
+    approve: (value("approve") ?? "").split("|").map((key) => key.trim()).filter(Boolean),
     reason: value("reason"),
     original: value("original"),
     author: value("author"),
@@ -284,6 +286,20 @@ async function main() {
         }
       });
       console.log(JSON.stringify({ backfilled: made.size }));
+      return;
+    }
+    if (args.approve.length) {
+      // Manual review of "review" records: a person checked the photo is this generation.
+      const { updateManifest } = await import("app/lib/auto-model-images/store");
+      const changed = await updateManifest((manifest) => args.approve.filter((key) => {
+        const record = manifest.records[key];
+        if (!record?.current || record.status !== "review") return false;
+        record.status = "published";
+        record.note = `approved on review${args.reason ? `: ${args.reason}` : ""}`;
+        record.updatedAt = new Date().toISOString();
+        return true;
+      }));
+      console.log(JSON.stringify({ approved: changed.length, unknown: args.approve.filter((key) => !changed.includes(key)) }));
       return;
     }
     if (args.reject.length) {
