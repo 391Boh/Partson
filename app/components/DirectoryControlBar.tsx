@@ -2,7 +2,7 @@ import { carBrands } from "app/components/carBrands";
 import DirectoryControlBarClient, { type ControlBarItem } from "app/components/DirectoryControlBarClient";
 import { buildAutoBrandPath, buildGroupPath, buildManufacturerPath } from "app/lib/catalog-links";
 import { getCategoryIconPath } from "app/lib/category-icons";
-import { categoryHue } from "app/lib/category-hue";
+import { darkLogoFor } from "app/lib/dark-logo";
 import { buildVisibleCatalogGroupName } from "app/lib/catalog-group-label";
 import type { DirectorySection } from "app/lib/directory-appearance";
 import { getFullGroupsDirectoryData } from "app/lib/groups-directory-data";
@@ -22,7 +22,6 @@ const loadItems = async (section: DirectorySection): Promise<ControlBarItem[]> =
         href: buildGroupPath(group.slug),
         label,
         image: getCategoryIconPath(label),
-        hue: categoryHue(group.label),
       };
     });
   }
@@ -32,6 +31,7 @@ const loadItems = async (section: DirectorySection): Promise<ControlBarItem[]> =
       href: buildAutoBrandPath(brand.name) || "/auto",
       label: brand.name,
       image: brand.logo,
+      darkImage: darkLogoFor(brand.logo),
       logo: true,
     }));
   }
@@ -45,6 +45,7 @@ const loadItems = async (section: DirectorySection): Promise<ControlBarItem[]> =
       href: buildManufacturerPath(producer.slug),
       label: producer.label,
       image: producer.logoPath as string,
+      darkImage: darkLogoFor(producer.logoPath),
       logo: true,
     }));
 };

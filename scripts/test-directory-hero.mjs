@@ -15,8 +15,10 @@ const fixture = await build({
     import Loading from './app/components/CatalogDirectoryLoading';
     import{CarFront}from'lucide-react';
     const names={auto:'Підбір автозапчастин за маркою і моделлю авто',groups:'Категорії автозапчастин',manufacturers:'Виробники автозапчастин'};
+    const items=Array.from({length:32},(_,i)=>({key:String(i),href:'/auto/test-'+i,label:'Марка '+i,logo:true,
+      image:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="30" height="30"/%3E'}));
     function App(){const[current,setCurrent]=useState('auto');window.navigateDirectory=next=>{history.pushState({},'', '/'+next);setCurrent(next)};
-      return <main className="site-main"><Bar section={current} items={[]}/>{location.search.includes('loading')?<Loading current={current}/>:<div className="catalog-directory-page"><div className="catalog-hub-stage"><Hero current={current} title={names[current]} description="Оберіть розділ, знайдіть потрібні товари та перевірте сумісність перед замовленням." badge="" icon={CarFront}/></div></div>}</main>;
+      return <main className="site-main"><Bar section={current} items={location.search.includes('loading')?[]:items}/>{location.search.includes('loading')?<Loading current={current}/>:<div className="catalog-directory-page"><div className="catalog-hub-stage"><Hero current={current} title={names[current]} description="Оберіть розділ, знайдіть потрібні товари та перевірте сумісність перед замовленням." badge="" icon={CarFront}/></div></div>}</main>;
     }createRoot(document.getElementById('root')).render(<App/>);
   ` }, bundle: true, write: false, platform: 'browser', jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' },
@@ -75,6 +77,24 @@ try {
     }
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await page.locator('.dir-bar__section').first().evaluate(el => getComputedStyle(el).transitionDuration), '0s');
+    const bar = page.getByRole('navigation', { name: 'Навігація каталогом' });
+    assert.equal(await bar.locator('.dir-bar__sections').getByRole('link').count(), 3);
+    const all = bar.getByRole('link', { name: 'Усі бренди' });
+    const initial = await all.boundingBox();
+    const rail = bar.locator('.dir-bar__rail');
+    await bar.getByRole('button', { name: 'Прокрутити праворуч' }).click();
+    assert(await rail.evaluate(el => el.scrollLeft > 0));
+    assert.deepEqual(await all.boundingBox(), initial);
+    const first = rail.getByRole('link').first();
+    await first.focus();
+    await page.keyboard.press('End');
+    await page.waitForSelector('.dir-bar__step:last-child:disabled');
+    assert(await rail.getByRole('link').last().evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Home');
+    await page.waitForSelector('.dir-bar__step:first-of-type:disabled');
+    assert(await first.evaluate(el => el === document.activeElement));
+    await page.keyboard.press('ArrowRight');
+    assert(await rail.getByRole('link').nth(1).evaluate(el => el === document.activeElement));
     await page.goto('http://directory.test/auto?loading');
     await page.locator('[aria-busy="true"]').waitFor();
     assert.equal(await page.locator('main').count(), 1, 'The loading boundary keeps a single main landmark');

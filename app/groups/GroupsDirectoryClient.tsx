@@ -204,7 +204,6 @@ export default function GroupsDirectoryClient({
 }: GroupsDirectoryClientProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
-  const pushedRef = useRef(false);
   const shellRef = useRef<HTMLDivElement>(null);
   const [directoryData, setDirectoryData] = useState({
     items,
@@ -287,22 +286,18 @@ export default function GroupsDirectoryClient({
   const openCategory = useCallback((slug: string) => {
     const url = new URL(window.location.href);
     url.searchParams.set(CATEGORY_PARAM, slug);
+    // Back returns to the previous system. The explicit "all" link below
+    // must always open the root, even after several changes in the bar.
     window.history.pushState({ groupsCategory: slug }, "", url);
-    pushedRef.current = true;
     setActiveSlug(slug);
     requestAnimationFrame(bringShellIntoView);
   }, [bringShellIntoView]);
 
   const closeCategory = useCallback(() => {
-    if (pushedRef.current && window.history.state?.groupsCategory) {
-      pushedRef.current = false;
-      window.history.back();
-    } else {
-      const url = new URL(window.location.href);
-      url.searchParams.delete(CATEGORY_PARAM);
-      window.history.replaceState(null, "", url);
-      setActiveSlug(null);
-    }
+    const url = new URL(window.location.href);
+    url.searchParams.delete(CATEGORY_PARAM);
+    window.history.replaceState(null, "", url);
+    setActiveSlug(null);
     requestAnimationFrame(bringShellIntoView);
   }, [bringShellIntoView]);
 
