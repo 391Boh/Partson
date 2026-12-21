@@ -225,7 +225,10 @@ export async function findOpenverseCandidates(client: OpenverseClient, query: Op
   const family = commonsFamilyName(query.brand, query.parsed.base);
   const yearTo = query.yearTo ?? query.yearFrom + 6;
   const middle = Math.round((query.yearFrom + yearTo) / 2);
-  const pools = [await client.search(`${brand} ${family} ${middle}`), await client.search(`${brand} ${family}`)];
+  // The middle year, then the family at large, then the generation's first and last years.
+  const queries = [...new Set([`${brand} ${family} ${middle}`, `${brand} ${family}`, `${brand} ${family} ${query.yearFrom}`, `${brand} ${family} ${yearTo}`])];
+  const pools: OpenverseResult[][] = [];
+  for (const q of queries) pools.push(await client.search(q));
   const seen = new Set<string>();
   const scored: CommonsCandidate[] = [];
   for (const result of pools.flat()) {
