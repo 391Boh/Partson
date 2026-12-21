@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { cache } from "react";
 
 import { carBrands, type CarBrand } from "app/components/carBrands";
+import { buildAutoModelPath } from "app/lib/catalog-links";
+import { uniqueDirectoryItems } from "app/lib/directory-items";
 import { buildAutoModelKey } from "app/lib/auto-model-keys";
 import { fetchBrandModels, type AutoSeoModelEntry } from "app/lib/auto-seo";
 import {
@@ -670,6 +672,34 @@ export const readModelBreakdownSnapshot = async (
   }
 };
 
+export type RankedAutoModel = AutoModelListEntry & { productCount: number | null };
+
+// One scan per generation is already saved by warm:auto-model-breakdowns.
+// Read only local results, in bounded batches, never fan out to 1C on a make page.
+export const rankBrandModels = async (brand: string, models: AutoModelListEntry[]) => {
+  const unique = uniqueDirectoryItems(models, model => buildAutoModelPath(brand, model.name));
+  const ranked: RankedAutoModel[] = [];
+  for (let i = 0; i < unique.length; i += 16) {
+    const batch = await Promise.all(unique.slice(i, i + 16).map(async model => {
+      if (await hasRecentModelEmptyMarker(brand, model.name)) return { ...model, productCount: 0 };
+      const report = await readModelBreakdownSnapshot(brand, model.name);
+      const total = report?.data.totalProducts;
+      const productCount = typeof total === "number" && Number.isSafeInteger(total) && total >= 0 ? total : null;
+      return { ...model, productCount };
+    }));
+    ranked.push(...batch);
+  }
+  const collator = new Intl.Collator("uk", { numeric: true, sensitivity: "base" });
+  return ranked.sort((a, b) =>
+    (b.productCount ?? -1) - (a.productCount ?? -1) || collator.compare(a.name, b.name)
+  );
+};
+
+export const getRankedBrandModels = cache(async (brand: string) => {
+  const data = await getModelsForBrand(brand);
+  return rankBrandModels(brand, data?.models ?? []);
+});
+
 // The make's model families that fit the most products ("Lanos", "Aveo",
 // "Sprinter" — the first word of "Lanos (KLAT)"), counted from the fitment
 // lines of product descriptions where the make is explicit: what the brand
@@ -714,9 +744,11 @@ const fitmentFamiliesByMake = cache(async (): Promise<Map<string, Map<string, nu
 });
 export const getPopularModelFamilies = cache(
   async (brand: string, models: readonly AutoModelListEntry[], limit = 4): Promise<string[]> => {
+    if (!models.length) return [];
     const counts = (await fitmentFamiliesByMake()).get(fitmentMake(brand));
     if (!counts || counts.size === 0) return [];
-    // The site's own spelling when the make lists that family ("Lanos").
+    // Keep only families actually listed for this make. Free-text fitment
+    // lines sometimes mix other makes into the same group.
     const spelling = new Map<string, string>();
     for (const model of models) {
       const family = model.name.trim().split(/\s+/)[0] || "";
@@ -724,7 +756,7 @@ export const getPopularModelFamilies = cache(
       if (family && (!spelling.has(key) || family !== key)) spelling.set(key, family);
     }
     return Array.from(counts)
-      .filter(([family]) => isCountableModelFamily(family))
+      .filter(([family]) => spelling.has(family) && isCountableModelFamily(family))
       .sort((left, right) => right[1] - left[1])
       .slice(0, limit)
       .map(([family]) => readableFamily(spelling.get(family) ?? family));

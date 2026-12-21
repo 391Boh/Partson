@@ -21238,18 +21238,18 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
 }
 
 /* The first panel rises into the hero: one surface from title to search. */
-.catalog-directory-page :is(#auto-brands-directory,#groups-directory,#manufacturers-directory.directory-panel,#auto-models-directory.directory-panel),
+.catalog-directory-page :is(#auto-brands-directory,#groups-directory,#manufacturers-directory.directory-panel),
 :is(.catalog-directory-page.directory-detail-shell,.catalog-directory-page .directory-detail-shell) > div:has(> .directory-detail-hero) + .directory-panel,
 .catalog-directory-page.directory-loading-page .directory-loading-list {
   position:relative; z-index:2; margin-top:calc(var(--dir-rise) * -1);
 }
-.catalog-directory-page :is(#auto-brands-directory > .page-shell-inline > .directory-panel:first-child,#groups-directory > .directory-panel:first-child,#manufacturers-directory.directory-panel,#auto-models-directory.directory-panel),
+.catalog-directory-page :is(#auto-brands-directory > .page-shell-inline > .directory-panel:first-child,#groups-directory > .directory-panel:first-child,#manufacturers-directory.directory-panel),
 :is(.catalog-directory-page.directory-detail-shell,.catalog-directory-page .directory-detail-shell) > div:has(> .directory-detail-hero) + .directory-panel {
   border:1px solid #dce9ef; border-radius:22px; background:#fff;
   box-shadow:0 1px 0 #ffffff inset,0 32px 64px -40px #071b28a6,0 10px 24px -18px #071b2840;
   --tw-ring-shadow:0 0 #0000;
 }
-.catalog-directory-page :is(#auto-brands-directory,#groups-directory,#manufacturers-directory,#auto-models-directory) .directory-panel-header,
+.catalog-directory-page :is(#auto-brands-directory,#groups-directory,#manufacturers-directory) .directory-panel-header,
 :is(.catalog-directory-page.directory-detail-shell,.catalog-directory-page .directory-detail-shell) > div:has(> .directory-detail-hero) + .directory-panel > .directory-panel-header {
   padding:26px 28px 24px; background:linear-gradient(180deg,#fbfdfe,#fff 70%); border-bottom-color:#e6eff3;
 }
@@ -21297,7 +21297,7 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
   :is(.catalog-directory-page.directory-detail-shell,.catalog-directory-page .directory-detail-shell) .directory-detail-hero { padding-top:calc(var(--header-height,4rem) + 20px); }
   .catalog-directory-page :is(.directory-intro,.directory-detail-hero) .directory-nav-shell { margin-bottom:18px; }
   .catalog-directory-page .directory-intro-breadcrumb { margin-bottom:12px; }
-  .catalog-directory-page :is(#auto-brands-directory,#groups-directory,#manufacturers-directory,#auto-models-directory) .directory-panel-header,
+  .catalog-directory-page :is(#auto-brands-directory,#groups-directory,#manufacturers-directory) .directory-panel-header,
   :is(.catalog-directory-page.directory-detail-shell,.catalog-directory-page .directory-detail-shell) > div:has(> .directory-detail-hero) + .directory-panel > .directory-panel-header { padding:20px 16px 18px; }
   .catalog-directory-page .directory-collection-toolbar { padding:16px; }
   .catalog-directory-page .directory-search-input,.catalog-directory-page .directory-collection-search { min-height:52px; }
@@ -21309,7 +21309,7 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
 /* Without stats the copy column takes the room the stats aside would use. */
 .catalog-directory-page .directory-detail-hero > .relative.grid:not(:has(> aside)) { grid-template-columns:minmax(0,1fr); max-width:860px; }
 @media (min-width:1024px) { .catalog-directory-page .directory-detail-hero .directory-detail-identity p { max-width:78ch; } }
-.catalog-directory-page section:has(> .page-shell-inline > :is(#manufacturers-directory,#auto-models-directory)) { padding-top:0; }
+.catalog-directory-page section:has(> .page-shell-inline > #manufacturers-directory) { padding-top:0; }
 .catalog-directory-page :is(.directory-intro,.directory-detail-hero) nav[aria-label="Навігаційні хлібні крихти"] ol { display:flex; flex-flow:row wrap; align-items:center; justify-content:flex-start; }
 .catalog-directory-page :is(.directory-intro,.directory-detail-hero) nav[aria-label="Навігаційні хлібні крихти"] li { display:inline-flex; align-items:center; gap:8px; width:auto; }
 
@@ -21865,8 +21865,6 @@ html:active-view-transition-type(dir-nav)::view-transition-new(root) { animation
 .dcard__meta { display:inline-flex; align-items:center; gap:5px; color:#55717f; font-size:12.5px; font-weight:600; font-variant-numeric:tabular-nums; }
 .dcard__meta svg { color:#0e8aa3; flex:none; }
 .dcard__meta b { color:#0b5f75; font-weight:800; }
-.dcard__era { position:relative; display:block; height:4px; margin-top:3px; border-radius:4px; background:#e2eef2; overflow:hidden; }
-.dcard__era > span { position:absolute; top:0; bottom:0; border-radius:4px; background:linear-gradient(90deg,#0e9bb3,#5eead4); }
 .dcard__go { position:relative; display:grid; place-items:center; width:38px; height:38px; border-radius:10px; background:#fff; border:1px solid #d5e5ec; color:#0e8aa3; transition:background-color .2s,color .2s,border-color .2s,transform .3s cubic-bezier(.16,1,.3,1); }
 .dcard__go::after {
   content:""; position:absolute; inset:3px; pointer-events:none; --t:var(--tick);
@@ -21877,17 +21875,6 @@ html:active-view-transition-type(dir-nav)::view-transition-new(root) { animation
     linear-gradient(var(--t),var(--t)) right bottom / 6px 1.5px, linear-gradient(var(--t),var(--t)) right bottom / 1.5px 6px;
   background-repeat:no-repeat; transition:inset .3s cubic-bezier(.16,1,.3,1);
 }
-.dcard__era { overflow:visible; }
-.dcard__era-mark { position:absolute; top:-3px; bottom:-3px; width:2px; margin-left:-1px; border-radius:2px; background:#0b2232; box-shadow:0 0 0 2px #fff; }
-/* Year of manufacture picker, next to the sort options. */
-.dmod-year { display:inline-flex; align-items:center; gap:4px; margin-left:6px; }
-.dmod-year label { position:relative; display:inline-flex; align-items:center; gap:6px; min-height:30px; padding:0 8px 0 10px; border:1px solid #cfe2e9; border-radius:9px; background:#fff; color:#0b5f75; font-size:11.5px; font-weight:700; cursor:pointer; transition:border-color .15s,box-shadow .15s; }
-.dmod-year label:focus-within { border-color:#0e8aa3; box-shadow:0 0 0 3px #0e8aa326; }
-.dmod-year select { border:0; background:transparent; color:#0c2433; font:inherit; font-weight:800; font-variant-numeric:tabular-nums; cursor:pointer; outline:none; padding-right:2px; }
-.dmod-year__clear { display:grid; place-items:center; width:30px; height:30px; border:1px solid #cfe2e9; border-radius:9px; background:#fff; color:#55717f; cursor:pointer; }
-.dmod-year__clear:hover { border-color:#0e8aa3; color:#0b5f75; }
-@media (pointer:coarse) { .dmod-year label,.dmod-year__clear { min-height:40px; height:40px; } .dmod-year__clear { width:40px; } }
-
 @media (hover:hover) and (pointer:fine) {
   .dcard:hover { transform:translateY(-3px); border-color:#9fcfdc; box-shadow:inset 0 1px 0 #fff,0 2px 4px #0c34460d,0 22px 38px -22px #0a3c4ca6; }
   .dcard:hover::before { opacity:1; }
@@ -24444,35 +24431,167 @@ img[data-fade="in"] { opacity: 1; transition: opacity 520ms cubic-bezier(.16,1,.
 .amodel-img__fallback { position:absolute; inset:0; display:grid; place-items:center; color:#9db8c4; }
 .amodel-img__fallback img { width:auto; height:auto; max-width:30%; max-height:34%; object-fit:contain; opacity:.32; filter:grayscale(1); }
 
-/* Model cards: the car stands on the card itself (no inner tile), name,
-   years and era bar below it. A make either shows photo cards throughout
-   or the compact cards, so a grid never mixes the two. */
-.dcard.dcard--model {
-  grid-template-columns:minmax(0,1fr) 38px; grid-template-areas:"photo photo" "body go";
-  grid-template-rows:auto 1fr; align-items:start; align-content:start; gap:6px 12px; padding:6px 14px 14px;
+/* Make pages: an open list with one baseline for years and product totals. */
+.catalog-directory-page.make-page {
+  --dir-hero-h:0px;
+  --make-ink:#0c2838;
+  --make-accent:#00758a;
+  --make-muted:#476273;
+  --make-line:#d5e3e9;
+  --make-gap:clamp(18px,2.5vw,40px);
+  --make-ease:cubic-bezier(.16,1,.3,1);
+  background:#fff;
 }
-.dcard--model .dcard__meta b { white-space:nowrap; }
-.dcard--model .dcard__photo { grid-area:photo; margin:0 -4px; }
-.dcard--model .dcard__photo img { transform-origin:50% 92%; transition:transform .5s cubic-bezier(.16,1,.3,1); }
-.dcard--model .dcard__body { grid-area:body; }
-.dcard--model .dcard__go { grid-area:go; align-self:end; }
+.make-page.catalog-directory-page .catalog-hub-stage > .directory-intro--showcase {
+  background:#071725; padding-bottom:clamp(28px,3.3vw,52px);
+}
+.make-page.catalog-directory-page .directory-intro > .directory-hero-backdrop {
+  -webkit-mask-image:none; mask-image:none;
+}
+.make-page .directory-hero-backdrop::after { content:none; }
+.make-page :is(.make-tools,.make-section) h2 {
+  color:var(--make-ink); font-size:clamp(23px,2.3vw,32px);
+  line-height:1.15; font-weight:780; letter-spacing:-.025em; text-wrap:balance;
+}
+.make-directory { padding-top:clamp(22px,2.6vw,40px); }
+.make-tools { display:flex; align-items:center; gap:12px 20px; flex-wrap:wrap; }
+.make-total,.make-status,.make-empty,.make-section p { color:var(--make-muted); font-size:14px; }
+.make-total { font-variant-numeric:tabular-nums; }
+.make-status { margin-block:12px; }
+.make-field {
+  display:flex; align-items:center; gap:10px; min-height:46px;
+  color:var(--make-accent); border-bottom:1px solid #9ab4c1;
+}
+.make-field:focus-within { border-color:var(--make-accent); box-shadow:0 1px var(--make-accent); }
+.make-search { margin-left:auto; width:clamp(230px,24vw,360px); }
+.make-field :is(input,select) {
+  min-width:0; flex:1; height:44px; background:none; border:0; padding:0;
+  color:var(--make-ink); font:inherit; font-size:16px; caret-color:var(--make-accent);
+}
+.make-field :is(input,select):focus-visible { outline:none; }
+.make-search input::placeholder { color:var(--make-muted); opacity:1; }
+.make-year { width:164px; position:relative; }
+.make-year select { appearance:none; cursor:pointer; font-weight:600; }
+.make-year svg { pointer-events:none; }
+.make-year > svg:last-child { position:absolute; right:2px; }
+.make-year:not(:has(button)) select { padding-right:19px; }
+.make-field button {
+  width:44px; height:44px; display:grid; place-items:center; margin-inline:-8px;
+  color:var(--make-muted); cursor:pointer;
+}
+.make-order { display:flex; gap:clamp(16px,2.4vw,36px); margin-top:12px; border-bottom:1px solid var(--make-line); }
+.make-order button {
+  position:relative; min-height:48px; color:var(--make-muted);
+  font-size:15px; font-weight:600; cursor:pointer;
+}
+.make-order button::after,.make-link::after {
+  content:""; position:absolute; inset:auto 0 -1px; height:2px; background:var(--make-accent);
+  transform:scaleX(0); transform-origin:left;
+}
+.make-order button[aria-pressed=true],.make-order button:hover,.make-field button:hover { color:var(--make-accent); }
+.make-order button[aria-pressed=true]::after,.make-link:focus-visible::after { transform:scaleX(1); }
+.make-directory .directory-swipe-track { grid-template-rows:none; gap:0 var(--make-gap); }
+.make-link {
+  height:100%; position:relative; color:var(--make-ink); border-bottom:1px solid var(--make-line);
+  overflow-wrap:anywhere;
+}
+.make-model {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-content:start;
+  align-items:baseline; gap:6px 8px; padding:20px 0;
+}
+.make-model .amodel-img { grid-column:1/-1; width:94%; max-width:320px; justify-self:center; margin-bottom:7px; }
+.make-model:has(.amodel-img) { grid-template-rows:auto 1fr auto; }
+.make-model:not(:has(.amodel-img)) { grid-template-rows:1fr auto; }
+.make-model-name { text-wrap:balance; font-size:clamp(18px,1.4vw,22px); font-weight:750; line-height:1.18; letter-spacing:-.015em; }
+.make-arrow { flex:none; color:var(--make-accent); align-self:start; margin:3px 5px 0 0; }
+.make-model-meta {
+  grid-column:1/-1; display:flex; flex-wrap:wrap; gap:3px 14px; font-size:14px; font-weight:500;
+  font-variant-numeric:tabular-nums; color:var(--make-muted);
+}
+.make-model-meta span:last-child:not(:first-child) { margin-left:auto; }
+.make-model-meta span { white-space:nowrap; }
+.make-model-meta .make-products,.make-count { color:#076378; font-weight:600; }
+.make-page .make-directory > .directory-pagination { background:none; border:0; padding:20px 0; }
+.make-empty { padding:36px 0; text-align:center; }
+.make-empty :is(a,button) {
+  display:inline-flex; align-items:center; gap:6px; min-height:44px; color:var(--make-accent); font-weight:650; cursor:pointer;
+}
+.make-index summary {
+  display:flex; align-items:center; gap:8px; width:fit-content; min-height:44px;
+  list-style:none; cursor:pointer; font-weight:650; color:var(--make-accent);
+}
+.make-index summary::-webkit-details-marker { display:none; }
+.make-index[open] summary svg { transform:rotate(180deg); }
+.make-index ul { columns:220px; column-gap:var(--make-gap); margin-top:12px; }
+.make-index li { break-inside:avoid; }
+.make-index a { display:block; padding:10px 0; color:var(--make-ink); overflow-wrap:anywhere; }
+.make-section { margin-top:clamp(36px,4vw,64px); }
+.make-section p { margin-top:10px; }
+.make-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr)); column-gap:var(--make-gap); margin-top:16px; }
+.make-row { display:flex; align-items:center; gap:12px; padding:16px 0; font-weight:650; line-height:1.35; }
+.make-row .make-product-image { border:0; border-radius:0; background:none; }
+.make-row small { display:block; margin-top:4px; color:var(--make-muted); font-size:13px; font-weight:500; }
+.make-count { white-space:nowrap; font-size:13px; margin-left:auto; font-variant-numeric:tabular-nums; }
+.make-row .make-arrow { align-self:center; margin-top:0; }
+.make-row:not(:has(.make-count)) .make-arrow { margin-left:auto; }
+.make-page :is(.make-link,.make-order button,.make-index a,summary):focus-visible {
+  outline:2px solid var(--make-accent); outline-offset:2px; color:var(--make-accent);
+}
 @media (hover:hover) and (pointer:fine) {
-  .dcard--model:hover .dcard__photo img { transform:scale(1.04); }
+  .make-link:hover,.make-index a:hover { color:var(--make-accent); }
+  .make-link:hover::after { transform:scaleX(1); }
+  .make-index a:hover { text-decoration:underline; text-underline-offset:4px; }
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  .make-link,.make-order button { transition:color .16s ease; }
+  .make-link::after,.make-order button::after { transition:transform .36s var(--make-ease); }
+  .make-arrow,.make-model .amodel-img { transition:transform .42s var(--make-ease); }
+  .make-link:is(:hover,:focus-visible) .make-arrow { transform:translateX(5px); }
+  .make-link:is(:hover,:focus-visible) .amodel-img:not(.amodel-img--empty) { transform:translateY(-3px) scale(1.045); }
+}
+@media (max-width:899px) {
+  .make-tools { display:grid; grid-template-columns:minmax(0,1fr) auto; }
+  .make-total { text-align:right; }
+  .make-search { margin-left:0; width:auto; }
+  .make-year { width:150px; }
+  .make-order { margin-top:6px; }
 }
 @media (max-width:639px) {
-  .dcard.dcard--model { grid-template-columns:minmax(0,1fr) 34px; gap:4px 10px; padding:4px 12px 12px; }
+  .make-page .directory-hub-identity { grid-template-columns:56px minmax(0,1fr); align-items:center; gap:12px; }
+  .make-page .directory-hub-identity > .directory-hub-tile { width:56px; height:56px; padding:6px; }
+  .make-page .directory-hub-identity > :not(.directory-hub-tile) { display:contents; }
+  .make-page .directory-hub-identity h1 { overflow-wrap:anywhere; }
+  .make-page.catalog-directory-page .catalog-hub-stage > .directory-intro .directory-intro-copy p {
+    grid-column:1/-1; font-size:14px; line-height:1.5; margin-top:0;
+  }
+  .make-page.catalog-directory-page .catalog-hub-stage > .directory-intro--showcase { padding-bottom:22px; }
 }
-@container (max-width:240px) {
-  .dcard.dcard--model { grid-template-areas:"photo photo" "body go"; grid-template-columns:minmax(0,1fr) 32px; gap:2px 8px; padding:2px 10px 10px; }
-  .dcard--model .dcard__photo { margin:0 -6px; }
+@media (max-width:540px) {
+  .make-tools { gap:10px 14px; grid-template-columns:minmax(0,1fr) 132px; }
+  .make-tools h2 { grid-column:1/-1; grid-row:1; padding-right:92px; overflow-wrap:anywhere; }
+  .make-total { grid-column:2; grid-row:1; justify-self:end; font-size:12px; max-width:88px; }
+  .make-field { gap:6px; }
+  .make-year { width:auto; }
+  .make-year select { font-size:14px; }
+  .make-order { gap:0; justify-content:space-between; }
+  .make-order button { font-size:clamp(13px,3.65vw,15px); }
+  .make-model { padding:14px 0; gap:5px; }
+  .make-model .amodel-img { width:96%; margin-bottom:4px; }
+  .make-model:has(.amodel-img) { grid-template-rows:auto 1fr auto; }
+.make-model:not(:has(.amodel-img)) { grid-template-rows:1fr auto; }
+.make-model-name { text-wrap:balance; font-size:17px; }
+  .make-model-meta { font-size:13px; gap:2px 7px; }
+  .make-arrow { width:16px; height:16px; margin:2px 0 0; }
+  .make-row { gap:8px; font-size:14px; }
 }
-/* The narrowest cells (two columns on a 320px phone): the whole card is the
-   link, so the arrow gives its width back to the name and the years. */
-@container (max-width:170px) {
-  .dcard.dcard--model { grid-template-areas:"photo" "body"; grid-template-columns:minmax(0,1fr); }
-  .dcard--model .dcard__go { display:none; }
+@media (max-width:389px) {
+  .make-search > svg { display:none; }
+  .make-model-meta { flex-direction:column; }
+  .make-model-meta span:last-child:not(:first-child) { margin-left:0; }
+  .make-model .make-arrow { display:none; }
+  .make-model { grid-template-columns:minmax(0,1fr); }
 }
-@media (prefers-reduced-motion:reduce) { .dcard--model .dcard__photo img { transition:none; transform:none !important; } }
+
 
 /* Model header with a photo. The car replaces the make's logo tile (the
    make switcher above already carries the logo): above the heading on
