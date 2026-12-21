@@ -23,6 +23,9 @@ export class OpenverseQuotaError extends Error {
 
 export interface OpenverseClientOptions {
   cacheDir?: string;
+  /** Registered app (client_credentials): a far larger quota than anonymous use. */
+  clientId?: string;
+  clientSecret?: string;
   delayMs?: number;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
@@ -45,9 +48,30 @@ export interface OpenverseResult {
 
 export class OpenverseClient {
   private lastCall = 0;
+  private token: { value: string; expires: number } | null = null;
+  private readonly options: OpenverseClientOptions;
   /** Searches answered from the network (not the cache) this run. */
   calls = 0;
-  constructor(private readonly options: OpenverseClientOptions = {}) {}
+  constructor(options: OpenverseClientOptions = {}) {
+    this.options = options;
+  }
+
+  /** Bearer token for a registered app; null for anonymous use. */
+  private async bearer(): Promise<string | null> {
+    const { clientId, clientSecret } = this.options;
+    if (!clientId || !clientSecret) return null;
+    if (this.token && this.token.expires > Date.now() + 60_000) return this.token.value;
+    const response = await (this.options.fetchImpl ?? fetch)(`${API.replace(/images\/$/, "")}auth_tokens/token/`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": USER_AGENT },
+      body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) throw new Error(`openverse token ${response.status} (is the app's email verified?)`);
+    const data = (await response.json()) as { access_token: string; expires_in: number };
+    this.token = { value: data.access_token, expires: Date.now() + data.expires_in * 1000 };
+    return this.token.value;
+  }
 
   private async throttle() {
     const wait = this.lastCall + (this.options.delayMs ?? 1500) - Date.now();
@@ -65,8 +89,9 @@ export class OpenverseClient {
     }
     for (let attempt = 0; ; attempt++) {
       await this.throttle();
+      const token = await this.bearer();
       const response = await (this.options.fetchImpl ?? fetch)(url, {
-        headers: { "user-agent": USER_AGENT },
+        headers: { "user-agent": USER_AGENT, ...(token ? { authorization: `Bearer ${token}` } : {}) },
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 30_000),
       }).catch((error: Error) => error);
       if (response instanceof Error || response.status >= 500) {
@@ -76,6 +101,10 @@ export class OpenverseClient {
       }
       // The anonymous daily quota is spent: stop the run, resume tomorrow.
       if (response.status === 429) throw new OpenverseQuotaError("openverse quota reached");
+      if (response.status === 401 && this.token && attempt < 2) {
+        this.token = null;
+        continue;
+      }
       this.calls++;
       const data = (await response.json()) as { results?: OpenverseResult[] };
       if (!response.ok) return [];

@@ -414,7 +414,13 @@ async function main() {
     }
 
     const client = new CommonsClient({ cacheDir: join(dir, "cache", "commons"), delayMs: 300 });
-    const openverse = args.source === "openverse" ? new OpenverseClient({ cacheDir: join(dir, "cache", "openverse") }) : undefined;
+    // Registered app credentials: a JSON file ({client_id, client_secret}) named by env, never in the repo.
+    const openverseCredentials = args.source === "openverse" && process.env.AUTO_MODEL_IMAGES_OPENVERSE_CREDENTIALS
+      ? (JSON.parse(await readFile(process.env.AUTO_MODEL_IMAGES_OPENVERSE_CREDENTIALS, "utf8")) as { client_id?: string; client_secret?: string })
+      : {};
+    const openverse = args.source === "openverse"
+      ? new OpenverseClient({ cacheDir: join(dir, "cache", "openverse"), clientId: openverseCredentials.client_id, clientSecret: openverseCredentials.client_secret, delayMs: openverseCredentials.client_id ? 700 : 1500 })
+      : undefined;
     const worker = new SegmentWorker();
     let processed = 0;
     try {
