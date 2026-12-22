@@ -18,7 +18,8 @@ const LASTMOD_PATH = path.join(process.cwd(), ".cache/product-sitemap-lastmod.js
 // 2026-11-02: consistent public prices and real product/gallery image schema.
 // 2026-11-11: one stable, named photo URL in the page, JSON-LD and og:image.
 // 2026-12-11: Product name in JSON-LD carries maker + article (snippets).
-const PRODUCT_PAGE_REVISED_AT = "2026-12-11T00:00:00.000Z";
+// 2026-12-22: revised titles, photos, seller and product identifiers.
+const PRODUCT_PAGE_REVISED_AT = "2026-12-22T00:00:00.000Z";
 
 type LastmodRecord = { f: string; d: string; priceUah?: number | null };
 
@@ -73,7 +74,7 @@ const fingerprint = (entry: ProductSitemapEntry, _priceUah: number | null, galle
     // The fitment line feeds the meta description and the vehicle picker.
     entry.fitment ?? "",
     "",
-    gallery.join(","),
+    gallery.join(",") + (entry.gtin ? "#gtin=" + entry.gtin : ""),
   ].join("|");
 
 /** Per-product lastmod (ISO), keyed by product code. */
@@ -135,6 +136,6 @@ export async function getLatestStoredProductLastModified(codes: string[]): Promi
     const date = records[code.trim()]?.d;
     if (date && date > latest) latest = date;
   }
-  if (!latest) return null;
+  if (!latest && !codes.length) return null;
   return latest > PRODUCT_PAGE_REVISED_AT ? latest : PRODUCT_PAGE_REVISED_AT;
 }

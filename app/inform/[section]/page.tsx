@@ -5,11 +5,13 @@ import InformationPageClient from "../InformationPageClient";
 import {
   INFORMATION_UPDATED_AT,
   getInformationMetadata,
+  informationPageImage,
   getInformationSection,
   informationSections,
   type InformationSectionKey,
 } from "../section-config";
 import { CRITICAL_CSS_PRECEDENCE, resolveCriticalCssHref } from "app/lib/critical-css";
+import { primaryPageImage } from "app/lib/directory-seo-image";
 import { getSiteUrl } from "app/lib/site-url";
 import { safeJsonLd } from "app/lib/safe-json-ld";
 
@@ -50,6 +52,7 @@ export default async function InformationSectionPage({
   }
 
   const siteUrl = getSiteUrl();
+  const primaryImageOfPage = primaryPageImage(siteUrl, informationPageImage(resolvedSection.key));
   const faqSchema = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -82,12 +85,6 @@ export default async function InformationSectionPage({
                 {
                   "@type": "ListItem",
                   position: 2,
-                  name: "Інформація",
-                  item: `${siteUrl}/inform`,
-                },
-                {
-                  "@type": "ListItem",
-                  position: 3,
                   name: resolvedSection.title,
                   item: `${siteUrl}/inform/${resolvedSection.key}`,
                 },
@@ -100,15 +97,17 @@ export default async function InformationSectionPage({
               url: `${siteUrl}/inform/${resolvedSection.key}`,
               description: resolvedSection.seoDescription,
               inLanguage: "uk-UA",
+              primaryImageOfPage,
               dateModified: resolvedSection.updatedAt ?? INFORMATION_UPDATED_AT,
               isPartOf: {
                 "@type": "WebSite",
+                "@id": `${siteUrl}#website`,
                 name: "PartsON",
                 url: siteUrl,
               },
               about: {
                 "@type": "AutoPartsStore",
-                "@id": `${siteUrl}/#organization`,
+                "@id": `${siteUrl}#local-business`,
                 name: "PartsON",
                 telephone: "+380634211851",
                 address: {
@@ -136,7 +135,7 @@ export default async function InformationSectionPage({
                 "Доставка автозапчастин PartsON у Львові, самовивіз з вул. Перфецького, 8 та відправлення у кожне місто України Новою Поштою, Укрпоштою або Meest.",
               provider: {
                 "@type": "AutoPartsStore",
-                "@id": `${siteUrl}/#organization`,
+                "@id": `${siteUrl}#local-business`,
                 name: "PartsON",
                 url: siteUrl,
                 telephone: "+380634211851",
@@ -196,12 +195,6 @@ export default async function InformationSectionPage({
                 {
                   "@type": "ListItem",
                   position: 2,
-                  name: "Інформація",
-                  item: `${siteUrl}/inform`,
-                },
-                {
-                  "@type": "ListItem",
-                  position: 3,
                   name: "Про PartsON",
                   item: `${siteUrl}/inform/about`,
                 },
@@ -209,14 +202,18 @@ export default async function InformationSectionPage({
             },
             {
               "@type": "AboutPage",
+              url: `${siteUrl}/inform/about`,
+              inLanguage: "uk-UA",
+              isPartOf: { "@id": `${siteUrl}#website` },
               "@id": `${siteUrl}/inform/about#about`,
+              primaryImageOfPage,
               dateModified: resolvedSection.updatedAt ?? INFORMATION_UPDATED_AT,
               name: "Про PartsON — магазин автозапчастин у Львові",
               description:
                 "PartsON — інтернет-магазин і магазин автозапчастин у Львові на вул. Перфецького, 8 з підбором деталей за VIN, артикулом, кодом і маркою авто.",
               mainEntity: {
                 "@type": "AutoPartsStore",
-                "@id": `${siteUrl}/#organization`,
+                "@id": `${siteUrl}#local-business`,
                 name: "PartsON",
                 url: siteUrl,
                 image: `${siteUrl}/storefront/photos/partson-store-1.jpg`,
@@ -277,12 +274,6 @@ export default async function InformationSectionPage({
                 {
                   "@type": "ListItem",
                   position: 2,
-                  name: "Інформація",
-                  item: `${siteUrl}/inform`,
-                },
-                {
-                  "@type": "ListItem",
-                  position: 3,
                   name: "Комп'ютерна діагностика авто у Львові",
                   item: `${siteUrl}/inform/diagnostics`,
                 },
@@ -295,18 +286,13 @@ export default async function InformationSectionPage({
               url: `${siteUrl}/inform/diagnostics`,
               description: resolvedSection.seoDescription,
               inLanguage: "uk-UA",
+              primaryImageOfPage,
               dateModified: resolvedSection.updatedAt ?? INFORMATION_UPDATED_AT,
               isPartOf: {
                 "@type": "WebSite",
+                "@id": `${siteUrl}#website`,
                 name: "PartsON",
                 url: siteUrl,
-              },
-              primaryImageOfPage: {
-                "@type": "ImageObject",
-                url: `${siteUrl}/images/information/diagnostics-bg-v11-1440.webp`,
-                width: 1440,
-                height: 650,
-                caption: "Двигун автомобіля: комп'ютерна діагностика авто у PartsON, Львів",
               },
               mainEntity: {
                 "@id": `${siteUrl}/inform/diagnostics#computer-diagnostics`,
@@ -336,11 +322,12 @@ export default async function InformationSectionPage({
                 },
               ],
               provider: {
-                "@type": ["AutoPartsStore", "AutoRepair"],
-                "@id": `${siteUrl}/#organization`,
+                "@type": "AutoRepair",
+                "@id": `${siteUrl}/inform/diagnostics#workshop`,
+                parentOrganization: { "@id": `${siteUrl}#organization` },
                 name: "PartsON",
                 url: siteUrl,
-                image: `${siteUrl}/Katlogo/datchyky_ta_elektronika.png`,
+                image: primaryImageOfPage,
                 telephone: "+380934804261",
                 address: {
                   "@type": "PostalAddress",

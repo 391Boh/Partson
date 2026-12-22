@@ -1,4 +1,5 @@
 import "server-only";
+import { productGtin } from "app/lib/product-identifiers";
 import { readVehicleSelection, vehicleModelQuery, matchesVehicleFitment, type VehicleSelection } from "./vehicle-fitment";
 
 import { oneCRequest } from "app/api/_lib/oneC";
@@ -10,6 +11,7 @@ import { parseAnalogCodesFromName } from "app/lib/product-url";
 import { articleRelaxations, buildSearchVocabulary, compareProductNames, correctSearchSpelling, decodeSearchCursor, encodeSearchCursor, compactSearchCode, isSearchArticleAllowed, layoutAlternatives, matchesCrossNumbers, matchesSearchField, rankSearchMatches, searchAlternatives, stemVariants, searchProductFields, WEAK_LITERAL_HITS, type SearchField, type SearchSortOrder } from "app/lib/catalog-search";
 
 export interface CatalogProduct {
+  gtin?: string;
   code: string;
   article: string;
   name: string;
@@ -62,6 +64,7 @@ const CODE_FIELDS = [
   "ID",
   "Id",
 ];
+const GTIN_FIELDS = ["GTIN", "gtin", "EAN", "ean", "EAN13", "ean13", "EAN-13", "ШтрихКод", "Штрихкод", "ШтрихКодEAN13", "Barcode", "barcode"];
 const ARTICLE_FIELDS = [
   "\u041d\u043e\u043c\u0435\u0440\u041f\u043e\u041a\u0430\u0442\u0430\u043b\u043e\u0433\u0443",
   "\u0410\u0440\u0442\u0438\u043a\u0443\u043b",
@@ -343,6 +346,7 @@ const normalizeProduct = (raw: unknown): CatalogProduct => {
 
   return {
     code: resolvedCode,
+    gtin: productGtin(readFirstString(record, GTIN_FIELDS)),
     article,
     name,
     producer,

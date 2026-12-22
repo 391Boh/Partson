@@ -14,6 +14,14 @@ export async function GET() {
   const siteUrl = getSiteUrl();
   const lastModified = getConfiguredSitemapLastModified();
   const productSitemapIds = await getPricedProductSitemapIds().catch(() => []);
+  // A missing catalog snapshot must not publish a successful index that
+  // silently drops every product sitemap. Retry after the cache refresh.
+  if (!productSitemapIds.length) {
+    return new Response("Product sitemap temporarily unavailable", {
+      status: 503,
+      headers: { "Cache-Control": "no-store", "Retry-After": "300" },
+    });
+  }
   // Each product chunk carries the newest change among its products, so
   // Google re-reads only the chunks that changed.
   const productSitemaps = await Promise.all(productSitemapIds.map(async ({ id }) => {
@@ -25,15 +33,8 @@ export async function GET() {
     };
   }));
 
-  // Category, brand and car-model pages list the same products, so their
-  // sitemaps change whenever a product does: report the newest product change
-  // instead of the templates' fixed date, or Google stops re-reading them.
-  const newestProductChange = productSitemaps.reduce(
-    (latest, entry) => (entry.lastModified > latest ? entry.lastModified : latest),
-    lastModified
-  );
-  const PRODUCT_DERIVED_SECTIONS = new Set(["/groups-sitemap.xml", "/manufacturers-sitemap.xml", "/auto-sitemap.xml"]);
-
+  // Each directory has its own URL and image set. A price change on a
+  // product page alone does not update those XML files.
   return createSitemapXmlResponse(
     buildSitemapIndexXml(siteUrl, [
       ...PAGE_SITEMAP_SECTION_PATHS.map((path) => ({
@@ -41,7 +42,7 @@ export async function GET() {
         // Blog posts can be edited independently of templates and products.
         // Its URL set carries the actual dates; do not advertise a stale
         // template timestamp for that changing sitemap in the index.
-        lastModified: path === "/blog-sitemap.xml" ? undefined : PRODUCT_DERIVED_SECTIONS.has(path) ? newestProductChange : lastModified,
+        lastModified: path === "/blog-sitemap.xml" ? undefined : getConfiguredSitemapLastModified(path),
       })),
       ...productSitemaps,
     ])

@@ -35,11 +35,27 @@ entries.push({ code: 'NO-PRICE', name: 'Без ціни', priceEuro: 0, hasPhoto
 entries[1].category = 'Гальмівна система';
 entries[2].category = 'Інструмент';
 entries[3].category = 'Аксесуари';
+entries[1].gtin = '4006381333931';
+entries[2].gtin = '4006381333932';
+entries[2].producer = 'NO BRAND';
+entries[3].producer = '';
+entries[3].article = '';
+entries[4].article = entries[4].code;
+const { productGtin, productBrand } = load('app/lib/product-identifiers.ts', {});
+for (const gtin of ['96385074', '036000291452', '4006381333931', '10012345000017']) {
+  assert.equal(productGtin(gtin), gtin);
+}
+assert.equal(productGtin('4006 3813-33931'), '4006381333931');
+for (const value of ['00000000', '4006381333932', '2000000000008', '123', 'A036000291452', '-4006381333931', 4006381333931]) {
+  assert.equal(productGtin(value), undefined);
+}
+for (const value of ['no_brand', 'PartsON', 'Без бренду', ' - ']) assert.equal(productBrand(value), undefined);
 // A conflicting record in another source chunk must not advertise a
 // different price/stock state at the first record's canonical URL.
 entries.push({ ...entries[0], code: 'DUPLICATE', canonical: '/product/C-00001', priceEuro: 999, quantity: 10 });
 const feed = load('app/lib/google-merchant-feed.ts', {
   'server-only': {}, 'app/lib/catalog-server': catalog,
+  'app/lib/product-identifiers': load('app/lib/product-identifiers.ts', {}),
   'app/lib/product-image-variant-path': { buildProductPhotoPath: ({ code }) => `/product-image/${code}/photo/${code}.webp` },
   'app/lib/product-sitemap': { getAllProductSitemapEntries: async () => entries },
   'app/lib/catalog-label-format': { fixCatalogSpelling: value => value, formatCatalogLabel: value => value },
@@ -58,6 +74,14 @@ const capped = await feed.getGoogleMerchantFeedSnapshot();
 const itemXml = (code) => capped.xml.split('<item>').find(chunk => chunk.includes(`<g:id>${code}</g:id>`)) || '';
 assert.match(itemXml(entries[0].code), /<g:availability>in stock<\/g:availability>[\s\S]*<g:max_handling_time>3<\/g:max_handling_time>/, 'Supplier stock is sellable with the supplier handling time');
 assert.match(itemXml(entries[10].code), /<g:availability>out of stock<\/g:availability>/, 'Other products without store stock stay out of stock');
+assert(itemXml(entries[1].code).includes('<g:gtin>4006381333931</g:gtin>'));
+assert(!itemXml(entries[2].code).includes('<g:gtin>'));
+assert(!itemXml(entries[2].code).includes('<g:brand>'));
+assert(itemXml(entries[2].code).includes('<g:custom_label_0>NO BRAND</g:custom_label_0>'));
+assert(!itemXml(entries[3].code).includes('<g:brand>'));
+assert(!itemXml(entries[3].code).includes('<g:mpn>'));
+assert(!itemXml(entries[4].code).includes('<g:mpn>'));
+assert(!itemXml(entries[10].code).includes('Доступно під замовлення'));
 assert.equal(capped.itemCount, 1000, 'Reproduce the legacy cap in the environment');
 assert.match(itemXml(entries[1].code), /<g:google_product_category>/, 'Actual vehicle parts retain the taxonomy override');
 assert(!itemXml(entries[2].code).includes('<g:google_product_category>'), 'Tools use automatic categorization instead of a false vehicle-parts category');

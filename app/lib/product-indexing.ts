@@ -1,3 +1,4 @@
+import { productBrand } from "app/lib/product-identifiers";
 import { splitProductFitmentLine } from "./product-fitment-format";
 import { hasPublicCatalogPrice } from "./public-catalog-product";
 
@@ -25,10 +26,9 @@ export function hasProductSeoDetails(description = "") {
 export function isIndexableProduct(product: SearchProduct) {
   if (!hasPublicCatalogPrice(product)) return false;
   if (product.hasPhoto === true) return true;
-  const maker = product.producer?.trim();
   return Boolean(
     product.quantity > 0 && Number.isFinite(product.quantity) &&
-    product.article?.trim() && maker && !/^(?:no[ _-]*brand|partson|без бренду|-)$/iu.test(maker) &&
+    product.article?.trim() && productBrand(product.producer) &&
     (product.hasSeoDetails || hasProductSeoDetails(product.description || product.fitment))
   );
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { productBrand, productGtin, productMpn } from "app/lib/product-identifiers";
 
 import {
   fetchConfirmedEuroRate,
@@ -57,8 +58,9 @@ type GoogleMerchantFeedItem = {
   condition: string;
   price: string;
   priceEuro: number;
-  brand: string;
-  mpn: string;
+  brand?: string;
+  mpn?: string;
+  gtin?: string;
   productType: string;
   googleProductCategory?: string;
   customLabel0?: string;
@@ -177,7 +179,7 @@ const buildProductDescription = (entry: ProductSitemapEntry, supplierOrder = fal
       ? `В наявності ${entry.quantity} шт.`
       : supplierOrder
         ? "Під замовлення у постачальника, відправка за 1–3 дні."
-        : "Доступно під замовлення.";
+        : "Наявність і строк постачання уточнюйте в менеджера.";
 
   return [
     `${visibleName}${entry.producer ? ` від виробника ${entry.producer}` : ""}.`,
@@ -463,7 +465,7 @@ const toGoogleMerchantFeedItem = (
   // Brand + article first: buyers on Shopping search by exactly that
   // ("bosch 0986424815"), and Google's own matching against its GTIN/MPN
   // catalog weighs the front of the title more heavily than the tail.
-  const producer = (entry.producer || "").trim();
+  const producer = productBrand(entry.producer);
   const visibleName = fixCatalogSpelling(buildVisibleProductName(entry.name || code));
   const baseTitle = [producer, article, visibleName].filter(Boolean).join(" ").trim() || visibleName;
   const titleMakes = buildFitmentMakes(entry.fitment, baseTitle);
@@ -472,7 +474,7 @@ const toGoogleMerchantFeedItem = (
   return {
     id: code,
     title,
-    description: buildProductDescription(entry, supplierOrder),
+    description: buildProductDescription({ ...entry, producer }, supplierOrder),
     link: `${siteUrl}${buildProductPath(productInput)}`,
     imageLink: `${siteUrl}${imagePath}`,
     additionalImageLinks: (galleryImages.get(code) ?? [])
@@ -489,11 +491,12 @@ const toGoogleMerchantFeedItem = (
     condition: "new",
     price: `${priceUah.toFixed(2)} UAH`,
     priceEuro: priceEuro!,
-    brand: producer || "PartsON",
-    mpn: article || code,
+    brand: producer,
+    mpn: productMpn(article, code),
+    gtin: productGtin(entry.gtin),
     productType: buildProductType(entry),
     googleProductCategory: getGoogleProductCategory(entry.category),
-    customLabel0: producer || undefined,
+    customLabel0: entry.producer?.trim() || undefined,
     customLabel1: entry.quantity > 0 ? "in_stock" : supplierOrder ? "supplier_1_3_days" : "backorder",
     customLabel2: buildPriceBandLabel(priceUah),
     // Top-level catalog section ("Гальмівна система", "Деталі для ТО"...).
@@ -535,8 +538,9 @@ const buildGoogleMerchantFeedXml = (
         `      <g:availability>${escapeXml(item.availability)}</g:availability>`,
         `      <g:condition>${escapeXml(item.condition)}</g:condition>`,
         `      <g:price>${escapeXml(item.price)}</g:price>`,
-        `      <g:brand>${escapeXml(item.brand)}</g:brand>`,
-        `      <g:mpn>${escapeXml(item.mpn)}</g:mpn>`,
+        item.brand ? `      <g:brand>${escapeXml(item.brand)}</g:brand>` : null,
+        item.mpn ? `      <g:mpn>${escapeXml(item.mpn)}</g:mpn>` : null,
+        item.gtin ? `      <g:gtin>${item.gtin}</g:gtin>` : null,
         item.productType
           ? `      <g:product_type>${escapeXml(item.productType)}</g:product_type>`
           : null,

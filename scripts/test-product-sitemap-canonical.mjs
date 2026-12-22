@@ -8,6 +8,7 @@ import { buildProductPath } from "../app/lib/product-url.ts";
 const product = (code, article, name = "Фільтр оливи") => ({ code, article, name, producer: "TEST", priceEuro: 10, quantity: 0, hasPhoto: true });
 let entries = [product("A", "A1"), product("B", "B1"), product("C", "C1"), product("DUPLICATE-A", "A1"),
   { ...product("NO-PHOTO", "PHOTO"), hasPhoto: false }, { ...product("NO-PRICE", "PRICE"), priceEuro: 0 }];
+entries[0].gtin = "4006381333931";
 let now = 1_000_000;
 let reads = 0;
 const env = { PRODUCT_SITEMAP_MAX_ITEMS: "2" };
@@ -42,6 +43,7 @@ const canonical = batches.flat().map(buildProductPath);
 assert.equal(canonical.length, 3);
 assert.equal(new Set(canonical).size, canonical.length, "Canonical duplicates are removed across chunks");
 assert.equal(batches[0].length, 2);
+assert.equal(batches[0][0].gtin, entries[0].gtin, "Keep barcodes for the Product schema on snapshot reads");
 assert.equal(batches[1].length, 1);
 assert.equal((await api.getAllProductSitemapEntries()).length, 4, "Sitemap deduplication does not mutate the source snapshot");
 const warmReads = reads;

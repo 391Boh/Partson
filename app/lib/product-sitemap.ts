@@ -136,6 +136,7 @@ const logProductSitemapFailure = (message: string, error: unknown) => {
 };
 
 export type ProductSitemapEntry = {
+  gtin?: string;
   code: string;
   article?: string;
   name?: string;
@@ -177,6 +178,7 @@ const toProductSitemapEntry = (product: CatalogProduct): ProductSitemapEntry | n
 
   return {
     code,
+    gtin: product.gtin,
     article: (product.article || "").trim() || undefined,
     name: product.name,
     producer: product.producer,
@@ -217,6 +219,7 @@ const toSnapshotProductSitemapEntry = (value: unknown): ProductSitemapEntry | nu
 
   return {
     code,
+    gtin: typeof record.gtin === "string" ? record.gtin : undefined,
     article: article || undefined,
     name: name || undefined,
     producer: producer || undefined,

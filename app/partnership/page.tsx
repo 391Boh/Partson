@@ -1,3 +1,5 @@
+import { partnershipImage } from "app/lib/landing-page-images";
+import { primaryPageImage } from "app/lib/directory-seo-image";
 import type { Metadata } from "next";
 import Link from "next/link";
 import CatalogCriticalStyles from "app/components/CatalogCriticalStyles";
@@ -23,7 +25,7 @@ export const metadata: Metadata = buildPageMetadata({
   description,
   canonicalPath: "/partnership",
   keywords: ["автозапчастини для СТО", "партнерська програма PartsON", "знижки на автозапчастини", "постачальник запчастин Львів", "автозапчастини для автомагазинів"],
-  image: { url: "/images/partnership-workshop-v1.webp", width: 1920, height: 720, alt: "Автозапчастини для СТО та автомагазинів — партнерська програма PartsON" },
+  image: partnershipImage,
 });
 
 const faqs = [
@@ -47,7 +49,7 @@ export default function PartnershipPage() {
   const structuredData = {
     "@context": "https://schema.org",
     "@graph": [
-      { "@type": "WebPage", "@id": `${url}#webpage`, url, name: title, description, inLanguage: "uk-UA", breadcrumb: { "@id": `${url}#breadcrumbs` } },
+      { "@type": "WebPage", "@id": `${url}#webpage`, url, name: title, description, primaryImageOfPage: primaryPageImage(siteUrl, partnershipImage), inLanguage: "uk-UA", breadcrumb: { "@id": `${url}#breadcrumbs` } },
       { "@type": "BreadcrumbList", "@id": `${url}#breadcrumbs`, itemListElement: [
         { "@type": "ListItem", position: 1, name: "Головна", item: siteUrl },
         { "@type": "ListItem", position: 2, name: "Партнерська програма", item: url },

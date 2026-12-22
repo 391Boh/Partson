@@ -34,17 +34,6 @@ import {
   directoryPanelClass,
 } from 'app/components/catalog-directory-styles';
 
-const HERO_PHOTO_ALT: Record<InformationSectionKey, string> = {
-  delivery: 'Посилки з автозапчастинами у фургоні перед доставкою',
-  payment: 'Платіжний термінал і банківська картка',
-  about: 'Фасад магазину автозапчастин PartsON у Львові',
-  location: 'Навігатор в автомобілі з маршрутом на карті',
-  privacy: 'Навісний замок із ключем',
-  warranty: 'Гальмівний диск у автосервісі',
-  returns: 'Картонні коробки для повернення й обміну товару',
-  diagnostics: 'Двигун автомобіля зблизька',
-};
-
 type InformationPageClientProps = {
   initialSectionKey: InformationSectionKey;
 };
@@ -97,7 +86,7 @@ export default function InformationPageClient({ initialSectionKey }: Information
                   src={photo.src}
                   srcSet={photo.srcSet}
                   sizes="(min-width: 1440px) 100vw, 1440px"
-                  alt={HERO_PHOTO_ALT[section.key]}
+                  alt={photo.alt}
                   fetchPriority="high"
                   decoding="async"
                   className="info-hero-photo"

@@ -53,6 +53,17 @@ export const INFORMATION_SECTION_ACCENTS: Record<InformationSectionKey, [string,
   diagnostics: ["#0ea5e9", "#8b5cf6"],
 };
 
+const HERO_PHOTO_ALT: Record<InformationSectionKey, string> = {
+  delivery: 'Посилки з автозапчастинами у фургоні перед доставкою',
+  payment: 'Платіжний термінал і банківська картка',
+  about: 'Фасад магазину автозапчастин PartsON у Львові',
+  location: 'Навігатор в автомобілі з маршрутом на карті',
+  privacy: 'Навісний замок із ключем',
+  warranty: 'Гальмівний диск у автосервісі',
+  returns: 'Картонні коробки для повернення й обміну товару',
+  diagnostics: 'Двигун автомобіля зблизька',
+};
+
 // Each section has its own subject composed on a dark workshop backdrop.
 // The wide copy crops by height, so phones get their own portrait composition
 // instead of an enlarged slice of it.
@@ -60,10 +71,16 @@ export const getInformationHeroPhoto = (key: InformationSectionKey) => {
   const base = `/images/information/${key}-bg-v11`;
   return {
     src: `${base}-1440.webp`,
+    alt: HERO_PHOTO_ALT[key],
     srcSet: `${base}-1440.webp 1440w, ${base}.webp 2880w`,
     phoneSrcSet: `${base}-phone-780.webp 780w, ${base}-phone.webp 1170w`,
   };
 };
+
+export function informationPageImage(key: InformationSectionKey) {
+  const photo = getInformationHeroPhoto(key);
+  return { url: photo.src, alt: photo.alt, width: 1440, height: 650 };
+}
 
 export const DEFAULT_INFORMATION_SECTION: InformationSectionKey = "delivery";
 

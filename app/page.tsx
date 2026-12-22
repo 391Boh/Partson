@@ -1,3 +1,5 @@
+import { homeImage } from "app/lib/landing-page-images";
+import { primaryPageImage } from "app/lib/directory-seo-image";
 import type { Metadata } from "next";
 
 import { CRITICAL_CSS_PRECEDENCE, resolveCriticalCssHref } from "app/lib/critical-css";
@@ -46,10 +48,7 @@ export const metadata: Metadata = {
     "автозапчастини україна",
   ],
   openGraphTitle: homeTitle,
-  image: {
-    url: "/opengraph-partson-v4.jpg",
-    alt: "Інтернет-магазин автозапчастин у Львові PartsON",
-  },
+  image: homeImage,
   }),
 };
 
@@ -59,6 +58,7 @@ export default async function HomePage() {
   // all) are read once per regeneration and the pickers arrive in the HTML
   // with no loading preview. If either source fails, that picker falls back
   // to loading in the browser (HomeDeferredStack).
+  const siteUrl = getSiteUrl();
   const pickerData = await getHomePickerData();
   // Only the page's critical stylesheet blocks first paint:
   // React hoists this render-blocking <link> into <head>, and the root
@@ -74,7 +74,21 @@ export default async function HomePage() {
       ) : null}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLd(buildStorePhotosJsonLd(getSiteUrl())) }}
+        dangerouslySetInnerHTML={{ __html: safeJsonLd([
+          buildStorePhotosJsonLd(siteUrl),
+          {
+            "@context": "https://schema.org",
+            "@type": "WebPage",
+            "@id": `${siteUrl}#homepage`,
+            url: siteUrl,
+            name: homeTitle,
+            description: homeDescription,
+            inLanguage: "uk-UA",
+            isPartOf: { "@id": `${siteUrl}#website` },
+            mainEntity: { "@id": `${siteUrl}#local-business` },
+            primaryImageOfPage: primaryPageImage(siteUrl, homeImage),
+          },
+        ]) }}
       />
       <HomeHighlightsSection />
       {isWinterSeason() ? <HomeWinterSection /> : <HomeNewArrivalsBanner />}

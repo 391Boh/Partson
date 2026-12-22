@@ -5,9 +5,10 @@ import { unstable_cache } from "next/cache";
 
 import { brands } from "app/components/brandsData";
 import { carBrands } from "app/components/carBrands";
-import { getInformationPath, informationSections } from "app/inform/section-config";
+import { getInformationPath, informationPageImage, informationSections } from "app/inform/section-config";
 import { getIndexableAutoModelKeys } from "app/lib/auto-directory-data";
 import { getAutoModelPhotoUrls } from "app/lib/auto-model-images/read";
+import { arrivalPhotos, homeImage, partnershipImage } from "app/lib/landing-page-images";
 import { directorySeoImage } from "app/lib/directory-seo-image";
 import { getCatalogPhotos } from "app/lib/catalog-seo-image";
 import { getBrandLogoMap, resolveProducerLogo } from "app/lib/brand-logo";
@@ -153,7 +154,7 @@ const collectGroupListingPaths = (
 };
 
 const buildGroupsSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
-  const contentLastModified = getConfiguredSitemapLastModified();
+  const contentLastModified = getConfiguredSitemapLastModified("/groups-sitemap.xml");
   const maxGroupPages = parsePositiveInt(process.env.SITEMAP_MAX_GROUP_PAGES, 6000);
   const maxGroupListingPages = parsePositiveInt(
     process.env.SITEMAP_MAX_GROUP_LISTING_PAGES,
@@ -248,7 +249,7 @@ const buildGroupsSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
 };
 
 const buildManufacturersSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
-  const contentLastModified = getConfiguredSitemapLastModified();
+  const contentLastModified = getConfiguredSitemapLastModified("/manufacturers-sitemap.xml");
   const maxManufacturerPages = parseOptionalPositiveInt(
     process.env.SITEMAP_MAX_MANUFACTURER_PAGES
   );
@@ -396,7 +397,7 @@ const buildManufacturersSitemapEntries = async (): Promise<SitemapPathEntry[]> =
 
 const getGroupsSitemapEntriesCached = unstable_cache(
   buildGroupsSitemapEntries,
-  ["groups-sitemap-v6-photos"],
+  ["groups-sitemap-v7-photos"],
   {
     revalidate: SITEMAP_REVALIDATE_SECONDS,
     tags: ["groups-sitemap"],
@@ -405,7 +406,7 @@ const getGroupsSitemapEntriesCached = unstable_cache(
 
 const getManufacturersSitemapEntriesCached = unstable_cache(
   buildManufacturersSitemapEntries,
-  ["manufacturers-sitemap-v7-photos"],
+  ["manufacturers-sitemap-v8-photos"],
   {
     revalidate: SITEMAP_REVALIDATE_SECONDS,
     tags: ["manufacturers-sitemap"],
@@ -413,7 +414,7 @@ const getManufacturersSitemapEntriesCached = unstable_cache(
 );
 
 const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
-  const contentLastModified = getConfiguredSitemapLastModified();
+  const contentLastModified = getConfiguredSitemapLastModified("/auto-sitemap.xml");
   const entries: SitemapPathEntry[] = [];
   const seenPaths = new Set<string>();
 
@@ -469,7 +470,7 @@ const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
 
 const getAutoSitemapEntriesCached = unstable_cache(
   buildAutoSitemapEntries,
-  ["auto-sitemap-v6-model-photos"],
+  ["auto-sitemap-v7-model-photos"],
   {
     revalidate: SITEMAP_REVALIDATE_SECONDS,
     tags: ["auto-sitemap"],
@@ -484,29 +485,8 @@ export const getManufacturersSitemapEntries = cache(
 
 export const getAutoSitemapEntries = cache(async () => getAutoSitemapEntriesCached());
 
-const STORE_PHOTO_CAPTION = "Магазин автозапчастин PartsON у Львові, вул. Перфецького, 8";
-const INFORMATION_SECTION_STORE_PHOTOS: Partial<
-  Record<(typeof informationSections)[number]["key"], NonNullable<SitemapPathEntry["images"]>>
-> = {
-  location: [
-    { loc: "/storefront/photos/partson-store-1.jpg", title: "Вхід у магазин PartsON", caption: STORE_PHOTO_CAPTION },
-  ],
-  about: [1, 4, 6, 2].map((index) => ({
-    loc: `/storefront/photos/partson-store-${index}.jpg`,
-    title: "Магазин автозапчастин PartsON",
-    caption: STORE_PHOTO_CAPTION,
-  })),
-  diagnostics: [
-    {
-      loc: "/images/information/diagnostics-bg-v11-1440.webp",
-      title: "Комп'ютерна діагностика авто у Львові",
-      caption: "Двигун автомобіля: комп'ютерна діагностика авто у PartsON, Львів",
-    },
-  ],
-};
-
 export const getInformationSitemapEntries = cache(async (): Promise<SitemapPathEntry[]> => {
-  const contentLastModified = getConfiguredSitemapLastModified();
+  const contentLastModified = getConfiguredSitemapLastModified("/information-sitemap.xml");
 
   return informationSections.map((section) => ({
     path: getInformationPath(section.key),
@@ -517,9 +497,10 @@ export const getInformationSitemapEntries = cache(async (): Promise<SitemapPathE
         : contentLastModified,
     changeFrequency: "monthly",
     priority: section.key === "delivery" ? 0.74 : 0.64,
-    // Real photos of the Lviv store for the store-facing sections — the same
-    // ones shown on those pages and in the AutoPartsStore JSON-LD.
-    images: INFORMATION_SECTION_STORE_PHOTOS[section.key],
+    images: [
+      { loc: informationPageImage(section.key).url },
+      ...(section.key === "about" ? [{ loc: "/storefront/photos/partson-store-1.jpg" }] : []),
+    ],
   }));
 });
 
@@ -529,66 +510,23 @@ export const getOtherPagesSitemapEntries = cache(async (): Promise<SitemapPathEn
   return [
     {
       path: "/",
-      lastModified: contentLastModified,
+      lastModified: getConfiguredSitemapLastModified("/"),
       changeFrequency: "daily",
       priority: 1,
-      // The homepage's real storefront photo gallery (app/components/
-      // AdvantagesSection.tsx's `galleryItems`, kept in sync with that list)
-      // wasn't in any sitemap — real photos of the physical shop are the
-      // most distinctive, non-duplicated images on the whole site, and the
-      // homepage is the highest-authority page to submit them under for
-      // Google Images (e.g. "автозапчастини львів" image search).
       images: [
-        {
-          loc: directorySeoImage("auto").url,
-          title: "PartsON - інтернет-магазин автозапчастин у Львові",
-          caption: "Каталог автозапчастин PartsON з підбором за кодом, авто і виробником",
-        },
-        {
-          loc: "/storefront/photos/partson-store-1.jpg",
-          title: "Магазин автозапчастин PartsON у Львові на вулиці Перфецького, 8",
-          caption: "Магазин автозапчастин PartsON у Львові на вулиці Перфецького, 8",
-        },
-        {
-          loc: "/storefront/photos/partson-store-4.jpg",
-          title: "Моторні оливи GM, Mercedes-Benz, Ford, ELF і Mobil у магазині PartsON",
-          caption: "Моторні оливи GM, Mercedes-Benz, Ford, ELF і Mobil у магазині PartsON",
-        },
-        {
-          loc: "/storefront/photos/partson-store-2.jpg",
-          title: "Автотовари Bosch і Vitol, компресори, домкрати та пускові пристрої",
-          caption: "Автотовари Bosch і Vitol, компресори, домкрати та пускові пристрої",
-        },
-        {
-          loc: "/storefront/photos/partson-store-3.jpg",
-          title: "Асортимент запчастин та витратних матеріалів у магазині PartsON",
-          caption: "Асортимент запчастин та витратних матеріалів у магазині PartsON",
-        },
-        {
-          loc: "/storefront/photos/partson-store-5.jpg",
-          title: "Торговий зал інтернет-магазину автозапчастин PartsON у Львові",
-          caption: "Торговий зал інтернет-магазину автозапчастин PartsON у Львові",
-        },
-        {
-          loc: "/storefront/photos/partson-store-6.jpg",
-          title: "Оригінальні автозапчастини та перевірені аналоги в каталозі PartsON",
-          caption: "Оригінальні автозапчастини та перевірені аналоги в каталозі PartsON",
-        },
-        {
-          loc: "/storefront/photos/partson-store-7.jpg",
-          title: "Автомобільні комплектуючі з доставкою зі Львова по Україні",
-          caption: "Автомобільні комплектуючі з доставкою зі Львова по Україні",
-        },
+        { loc: homeImage.url },
+        { loc: "/storefront/photos/bg/store-7-v2.webp" },
+        { loc: "/storefront/photos/bg/store-2-detail.webp" },
       ],
     },
     {
       path: "/auto",
-      lastModified: contentLastModified,
+      lastModified: getConfiguredSitemapLastModified("/auto"),
       changeFrequency: "weekly",
       priority: 0.9,
       images: [
         {
-          loc: "/opengraph-partson-v4.jpg",
+          loc: directorySeoImage("auto").url,
           title: "Підбір автозапчастин по авто | PartsON",
           caption: "Підбір запчастин за маркою, моделлю та модифікацією авто",
         },
@@ -609,13 +547,14 @@ export const getOtherPagesSitemapEntries = cache(async (): Promise<SitemapPathEn
     },
     {
       path: "/pidbir-za-vin",
-      lastModified: contentLastModified,
+      lastModified: getConfiguredSitemapLastModified("/pidbir-za-vin"),
       changeFrequency: "monthly",
       priority: 0.8,
     },
     {
       path: "/nove-nadkhodzhennya",
-      lastModified: contentLastModified,
+      images: arrivalPhotos.map(({ url }) => ({ loc: url })),
+      lastModified: getConfiguredSitemapLastModified("/nove-nadkhodzhennya"),
       changeFrequency: "daily",
       priority: 0.8,
     },
@@ -634,16 +573,10 @@ export const getOtherPagesSitemapEntries = cache(async (): Promise<SitemapPathEn
     },
     {
       path: "/partnership",
-      lastModified: contentLastModified,
+      lastModified: getConfiguredSitemapLastModified("/partnership"),
       changeFrequency: "monthly",
       priority: 0.72,
-      images: [
-        {
-          loc: "/opengraph-partson-v4.jpg",
-          title: "Партнерська програма PartsON — знижки для СТО та автомагазинів",
-          caption: "Умови партнерства PartsON: постійна знижка 8% після 2000 грн замовлень",
-        },
-      ],
+      images: [{ loc: partnershipImage.url }],
     },
     {
       path: "/authors/partson",

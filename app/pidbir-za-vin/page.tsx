@@ -7,17 +7,18 @@ import VinPageButton from "app/pidbir-za-vin/VinPageButton";
 const PAGE_PATH = "/pidbir-za-vin";
 const PAGE_TITLE = "Підбір запчастин за VIN-кодом";
 
+const PAGE_DESCRIPTION = "Надішліть VIN-код і назву деталі — менеджер PartsON підбере оригінал та аналоги, перевірить сумісність, ціну й наявність. Самовивіз у Львові, доставка по Україні.";
+
 export const metadata = buildPageMetadata({
   title: `${PAGE_TITLE} у Львові та по Україні`,
-  description:
-    "Надішліть VIN-код і назву деталі — менеджер PartsON підбере оригінал та аналоги, перевірить сумісність, ціну й наявність. Самовивіз у Львові, доставка по Україні.",
+  description: PAGE_DESCRIPTION,
   canonicalPath: PAGE_PATH,
   keywords: [
     "запчастини по vin коду",
     "підбір запчастин за vin",
     "підбір запчастин по він коду",
     "запчастини за vin кодом львів",
-    "автозапчасти по вин коду",
+    "автозапчастини за VIN-кодом",
   ],
 });
 
@@ -69,6 +70,25 @@ export default function VinSelectionPage() {
   const jsonLd = {
     "@context": "https://schema.org",
     "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": `${pageUrl}#page`,
+        url: pageUrl,
+        name: PAGE_TITLE,
+        description: PAGE_DESCRIPTION,
+        inLanguage: "uk-UA",
+        isPartOf: { "@id": `${siteUrl}#website` },
+        mainEntity: { "@id": `${pageUrl}#service` },
+      },
+      {
+        "@type": "Service",
+        "@id": `${pageUrl}#service`,
+        name: PAGE_TITLE,
+        description: PAGE_DESCRIPTION,
+        url: pageUrl,
+        areaServed: { "@type": "Country", name: "Україна" },
+        provider: { "@id": `${siteUrl}#local-business` },
+      },
       {
         "@type": "BreadcrumbList",
         itemListElement: [

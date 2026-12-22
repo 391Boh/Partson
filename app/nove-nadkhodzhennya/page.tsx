@@ -1,3 +1,5 @@
+import { arrivalPhotos } from "app/lib/landing-page-images";
+import { primaryPageImage } from "app/lib/directory-seo-image";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import CatalogCriticalStyles from "app/components/CatalogCriticalStyles";
@@ -30,7 +32,7 @@ const FAQ = [
   { question: "Як отримати замовлення?", answer: "Самовивіз — з вул. Перфецького, 8 у Львові. Також доставляємо Новою Поштою по Україні. Менеджер узгодить спосіб отримання після оформлення замовлення." },
 ];
 export function generateMetadata(): Metadata {
-  return buildPageMetadata({ title: TITLE, description: DESCRIPTION, canonicalPath: PATH, keywords: KEYWORDS, openGraphTitle: `${PAGE_NAME} | PartsON` });
+  return buildPageMetadata({ title: TITLE, description: DESCRIPTION, canonicalPath: PATH, image: arrivalPhotos[0], keywords: KEYWORDS, openGraphTitle: `${PAGE_NAME} | PartsON` });
 }
 
 // All group names, destinations and featured photos are available without
@@ -141,7 +143,7 @@ async function InStockArrivals() {
 export default function NewArrivalsPage() {
   const siteUrl = getSiteUrl();
   const jsonLd = [
-    { "@context": "https://schema.org", "@type": "CollectionPage", name: PAGE_NAME, headline: TITLE, description: DESCRIPTION, url: `${siteUrl}${PATH}`, inLanguage: "uk-UA", isPartOf: { "@type": "WebSite", name: "PartsON", url: siteUrl }, about: BRANDS.map(brand => ({ "@type": "Brand", name: brand.label })), mainEntity: { "@type": "ItemList", numberOfItems: groups.length, itemListElement: groups.map((group, index) => ({ "@type": "ListItem", position: index + 1, name: group.label, url: `${siteUrl}${group.href}`, ...(group.image ? { image: `${siteUrl}${group.image}` } : {}) })) } },
+    { "@context": "https://schema.org", "@type": "CollectionPage", primaryImageOfPage: primaryPageImage(siteUrl, arrivalPhotos[0]), name: PAGE_NAME, headline: TITLE, description: DESCRIPTION, url: `${siteUrl}${PATH}`, inLanguage: "uk-UA", isPartOf: { "@type": "WebSite", name: "PartsON", url: siteUrl }, about: BRANDS.map(brand => ({ "@type": "Brand", name: brand.label })), mainEntity: { "@type": "ItemList", numberOfItems: groups.length, itemListElement: groups.map((group, index) => ({ "@type": "ListItem", position: index + 1, name: group.label, url: `${siteUrl}${group.href}`, ...(group.image ? { image: `${siteUrl}${group.image}` } : {}) })) } },
     { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Головна", item: siteUrl }, { "@type": "ListItem", position: 2, name: "Нові надходження", item: `${siteUrl}${PATH}` }] },
     { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: FAQ.map(entry => ({ "@type": "Question", name: entry.question, acceptedAnswer: { "@type": "Answer", text: entry.answer } })) },
   ];
@@ -159,7 +161,7 @@ export default function NewArrivalsPage() {
             <div className="arrivals-hero-delivery"><Truck size={17} aria-hidden="true" /><span>Доставка по Україні · Самовивіз у Львові</span></div>
           </div>
           <div className="arrivals-hero-products" aria-hidden="true">
-            {["РТ-00004897", "РТ-00003312", "РТ-00004117"].map((code, index) => <Image key={code} src={HOME_ARRIVAL_IMAGES[code].src} alt="" width={224} height={224} unoptimized loading={index === 0 ? "eager" : "lazy"} className={`arrivals-hero-product arrivals-hero-product-${index}`} />)}
+            {arrivalPhotos.map(({ url, alt }, index) => <Image key={url} src={url} alt={alt} width={224} height={224} unoptimized loading={index === 0 ? "eager" : "lazy"} className={`arrivals-hero-product arrivals-hero-product-${index}`} />)}
             <span>Для авто. Для гаража. Для ваших справ.</span>
           </div>
         </header>

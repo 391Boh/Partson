@@ -71,6 +71,7 @@ import {
   resolveProductCodeFromSeoRoute,
 } from "app/lib/product-route-resolver";
 import { CRITICAL_CSS_PRECEDENCE, resolveCriticalCssHref } from "app/lib/critical-css";
+import { productBrand, productGtin, productMpn } from "app/lib/product-identifiers";
 import { getSiteUrl } from "app/lib/site-url";
 import { safeJsonLd } from "app/lib/safe-json-ld";
 import { buildProductFaqJsonLd } from "app/lib/product-faq";
@@ -490,6 +491,7 @@ const buildCatalogProductFromSitemapEntry = (
   entry: ProductSitemapEntry
 ): CatalogProduct & { hasSeoDetails?: boolean } => ({
   hasSeoDetails: entry.hasSeoDetails,
+  gtin: entry.gtin,
   code: (entry.code || entry.article || "").trim(),
   article: (entry.article || "").trim(),
   name: (entry.name || entry.article || entry.code || "Товар").trim(),
@@ -510,6 +512,7 @@ const buildCatalogProductFromSitemapEntry = (
 });
 
 const buildProductJsonLd = (options: {
+  gtin?: string;
   name: string;
   visibleName: string;
   description: string;
@@ -568,6 +571,7 @@ const buildProductJsonLd = (options: {
                 }
               : undefined,
           seller: {
+            "@id": `${getSiteUrl()}#organization`,
             "@type": "Organization",
             name: "PartsON",
             url: new URL("/", canonicalUrl).toString(),
@@ -624,7 +628,8 @@ const buildProductJsonLd = (options: {
       caption: `${visibleName || name}${article && !(visibleName || name).includes(article) ? ` — артикул ${article}` : ""}`,
     })),
     sku: code || article || undefined,
-    mpn: article || undefined,
+    mpn: productMpn(article, code),
+    gtin: productGtin(options.gtin),
     brand: producer ? { "@type": "Brand", name: producer } : undefined,
     manufacturer: producer ? { "@type": "Organization", name: producer } : undefined,
     identifier: [
@@ -1794,6 +1799,7 @@ export async function generateMetadata({
   const fallbackTitleSource =
     routeSlugs?.nameSlug || resolvedCode || decodedParam || "Товар";
   const productProducer = (routeProduct?.producer || "").trim();
+  const knownBrand = productBrand(productProducer);
   const productArticle = (routeProduct?.article || "").trim();
   const productCategory = (routeProduct?.category || "").trim();
   const productGroup = (routeProduct?.group || productCategory || "").trim();
@@ -1868,7 +1874,7 @@ export async function generateMetadata({
     productName: seoVisibleProductName,
     article: productArticle,
     code: resolvedCode,
-    producer: productProducer,
+    producer: knownBrand || "",
     category: categoryLabel,
     description: routeProduct?.description,
     rawName: routeProduct?.name,
@@ -1927,7 +1933,7 @@ export async function generateMetadata({
     },
     other: {
       "product:retailer_item_id": resolvedCode || productArticle,
-      "product:brand": productProducer,
+      ...(knownBrand ? { "product:brand": knownBrand } : {}),
       "product:category": categoryLabel,
       ...(seoPriceForMeta.priceUah != null
         ? {
@@ -2276,11 +2282,12 @@ export default async function ProductPage({ params }: ProductPageProps) {
   const groupSeoFallbackPath = productGroup
     ? buildProductGroupLandingFallbackPath(productCategory, productGroup)
     : null;
-  const producerLandingPath = product.producer
-    ? buildManufacturerPathFromLabel(product.producer)
+  const visibleBrand = productBrand(product.producer);
+  const producerLandingPath = visibleBrand
+    ? buildManufacturerPathFromLabel(visibleBrand)
     : null;
-  const producerLogoPath = product.producer
-    ? resolveProducerLogo(product.producer, brandLogoMap)
+  const producerLogoPath = visibleBrand
+    ? resolveProducerLogo(visibleBrand, brandLogoMap)
     : null;
   const categoryCatalogPath = categoryCatalogGroupValue
     ? buildCatalogCategoryPath(categoryCatalogGroupValue, categoryCatalogSubcategoryValue)
@@ -2345,7 +2352,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
         description: schemaDescription,
         code: product.code,
         article: product.article,
-        producer: product.producer,
+        producer: visibleBrand || "",
+        gtin: product.gtin,
         group: productGroup,
         subGroup: productSubgroup,
         quantity: product.quantity,
@@ -2380,7 +2388,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
   const faqJsonLd = !isModalView
     ? buildProductFaqJsonLd({
         name: visibleProductName,
-        producer: product.producer,
+        producer: visibleBrand || "",
         group: visibleProductGroup,
         subGroup: visibleProductSubgroup,
         hasPrice: initialPriceUah != null,
@@ -2636,7 +2644,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
                   <div className="product-summary-details">
                     <div className="product-specs">
-                      {product.producer ? (
+                      {visibleBrand ? (
                         <div className="product-spec">
                           <span className="product-spec-media" data-logo={producerLogoPath ? "true" : undefined}>
                             {producerLogoPath ? (
@@ -2655,9 +2663,9 @@ export default async function ProductPage({ params }: ProductPageProps) {
                             <dt>Виробник</dt>
                             <dd>
                               {producerLandingPath ? (
-                                <Link href={producerLandingPath} prefetch={false}>{product.producer}</Link>
+                                <Link href={producerLandingPath} prefetch={false}>{visibleBrand}</Link>
                               ) : (
-                                product.producer
+                                visibleBrand
                               )}
                             </dd>
                           </dl>
@@ -2787,8 +2795,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
                                 ...(categoryLandingHref && (visibleProductSubgroup || visibleProductGroup)
                                   ? [{ href: categoryLandingHref, label: `Усі товари: ${visibleProductSubgroup || visibleProductGroup}` }]
                                   : []),
-                                ...(producerLandingPath && product.producer
-                                  ? [{ href: producerLandingPath, label: `Усі товари ${product.producer}` }]
+                                ...(producerLandingPath && visibleBrand
+                                  ? [{ href: producerLandingPath, label: `Усі товари ${visibleBrand}` }]
                                   : []),
                               ]}
                             />

@@ -1,3 +1,4 @@
+import { productBrand } from "app/lib/product-identifiers";
 import { selectionTip } from "app/lib/catalog-seo-advice";
 import { fixCatalogSpelling, formatCatalogLabel } from "app/lib/catalog-label-format";
 import { splitProductFitmentLine, type ProductFitmentGroup } from "app/lib/product-fitment-format";
@@ -42,7 +43,7 @@ const nameMentionsMaker = (name: string, maker: string) => {
   return spelled.has(brandWords[0]) || (brandWords.length === 1 && spelled.has(brandWords[0].replace(/[^\p{L}\p{N}]/gu, "")));
 };
 const identityParts = (producer?: string, article?: string) => {
-  const maker = clean(producer).replace(/^(?:no[ _-]*brand|partson|без бренду|-)$/iu, "");
+  const maker = productBrand(clean(producer)) || "";
   const code = clean(article);
   return [maker && code && articleCarriesMaker(code, maker) ? "" : maker, code];
 };
