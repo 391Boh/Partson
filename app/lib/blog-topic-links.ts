@@ -16,11 +16,10 @@ const topic = (href: string, label: string, source: string): BlogTopic => ({
 });
 
 export const BLOG_TOPICS: BlogTopic[] = [
-  topic("/groups/ridyna-ta-mastylo/motorne-mastylo-maslo", "Моторні оливи", `моторн${W} (?:олив|масл)${W}|масл${W} для двигуна`),
-  topic("/groups/ridyna-ta-mastylo/mastylo-mekhanichnoyi-kpp-maslo-korobky", "Оливи для МКПП", `трансмісійн${W} олив${W}`),
-  topic("/groups/ridyna-ta-mastylo/mastylo-u-hpk-hidropidsylyuvach-kerma", "Оливи для ГПК", `гідропідсилювач${W} керма`),
-  topic("/groups/ridyna-ta-mastylo/okholodzhuyucha-ridyna-antyfryz-kontsentrat", "Антифриз", `антифриз${W}|охолоджувальн${W} рідин${W}`),
-  topic("/groups/ridyna-ta-mastylo/halmivna-ridyna-dot4-5", "Гальмівна рідина", `гальмівн${W} рідин${W}`),
+  // The former fluid-specific URLs are absent from the sitemap. Link the
+  // current parent once, even if the article names several kinds of fluids.
+  topic("/groups/olyvy-ridyny-ta-avtokhimiya", "Оливи, рідини та автохімія",
+    `моторн${W} (?:олив|масл)${W}|масл${W} для двигуна|трансмісійн${W} олив${W}|олив${W} для гідропідсилювача|антифриз${W}|охолоджувальн${W} рідин${W}|гальмівн${W} рідин${W}`),
   topic("/groups/detali-dlya-to/maslyanyy-filtr", "Масляні фільтри", `маслян${W} фільтр${W}`),
   topic("/groups/detali-dlya-to/povitryanyy-filtr-povitrya", "Повітряні фільтри", `повітрян${W} фільтр${W}`),
   topic("/groups/detali-dlya-to/filtr-palyva-palyvnyy", "Паливні фільтри", `паливн${W} фільтр${W}`),

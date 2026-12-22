@@ -11,8 +11,7 @@ import {
   Gauge,
 } from "lucide-react";
 import { blogReadingMinutes, formatBlogDate } from "app/lib/blog-presentation";
-import { toPublicBlogImageSrc } from "app/lib/blog-media";
-import { getBlogEditorialCover } from "app/lib/blog-editorial-images";
+import { blogPageImage, blogPostCover, blogPostPath, blogSocialImage } from "app/lib/blog-seo";
 
 import { BlogComposerGate } from "app/blog/BlogAdminGate";
 import { getPublishedBlogPostsOrThrow } from "app/lib/blog";
@@ -23,80 +22,88 @@ import { getSiteUrl } from "app/lib/site-url";
 
 export const revalidate = 3600;
 
-export const metadata: Metadata = buildPageMetadata({
-  title: "Блог — статті про автозапчастини та ТО",
-  description: appendSeoContact(
-    "Практичні статті про вибір запчастин, моторної оливи та обслуговування автомобіля. Пояснюємо характеристики деталей і вимоги до їхньої сумісності.",
-  ),
-  canonicalPath: "/blog",
-  keywords: [
-    "блог автозапчастини",
-    "як вибрати запчастини",
-    "підбір автодеталей",
-    "надійні бренди запчастин",
-    "діагностика несправностей авто",
-    "технічне обслуговування автомобіля",
-    "поради автомеханіка",
-    "запчастини Львів",
-    "купити автозапчастини",
-  ],
-  openGraphTitle:
-    "Блог PartsON — корисні статті про запчастини та обслуговування авто",
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const [featured] = await getPublishedBlogPostsOrThrow();
+  return buildPageMetadata({
+    image: blogSocialImage(featured),
+    title: "Блог — статті про автозапчастини та ТО",
+    description: appendSeoContact(
+      "Практичні статті про вибір запчастин, моторної оливи та обслуговування автомобіля. Пояснюємо характеристики деталей і вимоги до їхньої сумісності.",
+    ),
+    canonicalPath: "/blog",
+    keywords: [
+      "блог автозапчастини",
+      "як вибрати запчастини",
+      "підбір автодеталей",
+      "надійні бренди запчастин",
+      "діагностика несправностей авто",
+      "технічне обслуговування автомобіля",
+      "поради автомеханіка",
+      "запчастини Львів",
+      "купити автозапчастини",
+    ],
+    openGraphTitle:
+      "Блог PartsON — корисні статті про запчастини та обслуговування авто",
+  });
+}
 
 export default async function BlogPage() {
   const posts = await getPublishedBlogPostsOrThrow();
   const featured = posts[0];
-  const rest = posts.slice(1);
-
-  const coverSrc = (post: (typeof posts)[number]) =>
-    getBlogEditorialCover(post)?.src || toPublicBlogImageSrc(
-      post.imageDataUrl,
-      post.slug,
-      null,
-      String(
-        new Date(
-          post.updatedAt || post.publishedAt || post.createdAt || 0,
-        ).getTime(),
-      ),
-    );
+  const featuredCover = featured && blogPostCover(featured);
+  const rest = posts.slice(1).map(post => ({ post, cover: blogPostCover(post) }));
 
   const siteUrl = getSiteUrl();
-  const blogJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "Blog",
-    name: "Блог PartsON — автозапчастини",
-    url: `${siteUrl.replace(/\/$/, "")}/blog`,
-    description:
-      "Корисні статті про підбір автозапчастин, надійні бренди та технічне обслуговування авто від фахівців PartsON у Львові.",
-    publisher: {
-      "@type": "Organization",
-      name: "PartsON",
-      logo: {
-        "@type": "ImageObject",
-        url: `${siteUrl.replace(/\/$/, "")}/google-logo-partson-v3.png`,
-      },
+  const url = `${siteUrl}/blog`;
+  const primaryImageOfPage = blogPageImage(siteUrl, featured);
+  const blogJsonLd = [
+    {
+      "@context": "https://schema.org",
+      "@type": "CollectionPage",
+      "@id": `${url}#page`,
+      url,
+      name: "Блог PartsON",
+      inLanguage: "uk-UA",
+      isPartOf: { "@id": `${siteUrl}#website` },
+      primaryImageOfPage,
+      mainEntity: { "@id": `${url}#blog` },
     },
-    blogPost: posts.slice(0, 10).map((p) => ({
-      "@type": "BlogPosting",
-      headline: p.title,
-      description: p.excerpt,
-      url: `${siteUrl.replace(/\/$/, "")}/blog/${p.slug}`,
-      datePublished: p.publishedAt || p.createdAt,
-      dateModified: p.updatedAt || p.publishedAt || p.createdAt,
-      author: {
+    {
+      "@context": "https://schema.org",
+      "@type": "Blog",
+      "@id": `${url}#blog`,
+      image: primaryImageOfPage,
+      name: "Блог PartsON — автозапчастини",
+      url,
+      description:
+        "Корисні статті про підбір автозапчастин, надійні бренди та технічне обслуговування авто від фахівців PartsON у Львові.",
+      publisher: {
         "@type": "Organization",
-        "@id": `${siteUrl.replace(/\/$/, "")}/authors/partson#author`,
-        name: "Редакція PartsON",
-        url: `${siteUrl.replace(/\/$/, "")}/authors/partson`,
+        "@id": `${siteUrl}#organization`,
+        name: "PartsON",
+        logo: {
+          "@type": "ImageObject",
+          url: `${siteUrl}/google-logo-partson-v3.png`,
+        },
       },
-      image: (() => {
-        const src = coverSrc(p);
-        if (!src) return undefined;
-        return /^https?:\/\//.test(src) ? src : `${siteUrl.replace(/\/$/, "")}${src}`;
-      })(),
-    })),
-  };
+      blogPost: posts.slice(0, 10).map((p) => ({
+        "@type": "BlogPosting",
+        "@id": `${siteUrl}${blogPostPath(p.slug)}#article`,
+        headline: p.title,
+        description: p.excerpt,
+        url: `${siteUrl}${blogPostPath(p.slug)}`,
+        datePublished: p.publishedAt || p.createdAt,
+        dateModified: p.updatedAt || p.publishedAt || p.createdAt,
+        author: {
+          "@type": "Organization",
+          "@id": `${siteUrl}/authors/partson#author`,
+          name: "Редакція PartsON",
+          url: `${siteUrl}/authors/partson`,
+        },
+        image: blogPageImage(siteUrl, p),
+      })),
+    },
+  ];
 
   // Own critical CSS (see app/lib/critical-css.ts): the full ~730 KB site
   // stylesheet was render-blocking here and held back first paint.
@@ -145,12 +152,12 @@ export default async function BlogPage() {
       >
         {featured ? (
           <>
-            <Link href={`/blog/${featured.slug}`} className="blog-feature">
+            <Link href={blogPostPath(featured.slug)} className="blog-feature">
               <div className="blog-feature-image">
-                {coverSrc(featured) ? (
+                {featuredCover ? (
                   <BlogCoverImage
-                    src={coverSrc(featured)!}
-                    alt={featured.imageAlt || featured.title}
+                    src={featuredCover.src}
+                    alt={featuredCover.alt}
                     fill
                     quality={75}
                     loading="eager"
@@ -182,17 +189,17 @@ export default async function BlogPage() {
               <div className="blog-more-posts">
                 <h2 className="font-display">Ще більше корисного</h2>
                 <div className="blog-card-grid">
-                  {rest.map((post) => (
+                  {rest.map(({ post, cover }) => (
                     <Link
                       key={post.slug}
-                      href={`/blog/${post.slug}`}
+                      href={blogPostPath(post.slug)}
                       className="blog-story-card"
                     >
                       <div className="blog-story-image">
-                        {coverSrc(post) ? (
+                        {cover ? (
                           <BlogCoverImage
-                            src={coverSrc(post)!}
-                            alt={post.imageAlt || post.title}
+                            src={cover.src}
+                            alt={cover.alt}
                             fill
                             quality={75}
                             loading="lazy"

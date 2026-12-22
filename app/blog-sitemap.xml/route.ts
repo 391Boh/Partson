@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const siteUrl = getSiteUrl();
-  const fallbackLastModified = getConfiguredSitemapLastModified();
+  const fallbackLastModified = getConfiguredSitemapLastModified("/blog-sitemap.xml");
   const posts = await getPublishedBlogPostsOrThrow();
 
   const entries = buildBlogSitemapEntries(posts, fallbackLastModified);

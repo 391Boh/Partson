@@ -1,9 +1,9 @@
 import type { ProducerRow } from "app/lib/producer-rows";
 import type { Metadata } from "next";
-import { applyProducerPageAvailability, buildCatalogBreadcrumbJsonLd, buildCatalogCollectionJsonLd, normalizeValue, resolveCatalogSeoState, type CatalogSeoState } from "app/lib/catalog-page-seo";
+import { applyGroupPageAvailability, applyProducerPageAvailability, buildCatalogBreadcrumbJsonLd, buildCatalogCollectionJsonLd, normalizeValue, resolveCatalogSeoState, type CatalogSeoState } from "app/lib/catalog-page-seo";
 import Image from "next/image";
 import Link from "next/link";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { cookies } from "next/headers";
 import { unstable_cache } from "next/cache";
 import { ArrowUpRight, Car, ListTree, MapPin, Phone, Tags, Truck } from "lucide-react";
@@ -357,6 +357,10 @@ const getCatalogSeoSnapshotPayloadCached = unstable_cache(
 interface KatalogPageProps {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
+
+const loadCatalogTree = cache(() =>
+  resolveWithTimeout(() => getProductTreeDataset(), null, CATALOG_PRODUCT_TREE_TIMEOUT_MS).catch(() => null)
+);
 
 const loadCatalogSeoFacets = () =>
   getCatalogSeoFacetsWithTimeout(CATALOG_SEO_FACETS_TIMEOUT_MS)
@@ -945,7 +949,9 @@ export async function generateMetadata({ searchParams }: KatalogPageProps): Prom
   const baseState = resolveCatalogSeoState(resolvedSearchParams);
   const { title, description, canonicalPath, indexable } = baseState.producer
     ? applyProducerPageAvailability(baseState, await loadCatalogSeoFacets())
-    : baseState;
+    : baseState.group
+      ? applyGroupPageAvailability(baseState, (await loadCatalogTree())?.groups ?? [])
+      : baseState;
 
   return buildPageMetadata({
     title,
@@ -1038,11 +1044,7 @@ export default async function KatalogPage({ searchParams }: KatalogPageProps) {
       initialCatalogTimeoutMs
     ),
     seoFacetsPromise,
-    resolveWithTimeout(
-      () => getProductTreeDataset(),
-      null,
-      CATALOG_PRODUCT_TREE_TIMEOUT_MS
-    ).catch(() => null),
+    loadCatalogTree(),
     manufacturersDirectoryPromise,
     euroRatePromise,
   ]);
@@ -1065,7 +1067,9 @@ export default async function KatalogPage({ searchParams }: KatalogPageProps) {
   const seoTotalCount = promoOnly
     ? initialPagePayload?.totalCount ?? null
     : resolveCatalogSeoTotalCount(state, seoFacets);
-  const structuredDataState = applyProducerPageAvailability(state, seoFacets);
+  const structuredDataState = applyGroupPageAvailability(
+    applyProducerPageAvailability(state, seoFacets), productTreeDataset?.groups ?? []
+  );
   const breadcrumbJsonLd = buildCatalogBreadcrumbJsonLd(siteUrl, structuredDataState);
   const catalogItemListJsonLd = buildCatalogItemListJsonLd(
     siteUrl,

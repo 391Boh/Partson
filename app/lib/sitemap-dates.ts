@@ -19,6 +19,7 @@ const PAGE_REVISIONS: Record<string, string> = {
   "/auto": "2026-12-22",
   "/partnership": "2026-12-22",
   "/nove-nadkhodzhennya": "2026-12-22",
+  "/blog-sitemap.xml": "2026-12-22",
   "/information-sitemap.xml": "2026-12-22",
   "/groups-sitemap.xml": "2026-12-22",
   "/manufacturers-sitemap.xml": "2026-12-22",
