@@ -19,6 +19,11 @@ interface OgImageRouteContext {
 const STORAGE_FETCH_TIMEOUT_MS = 6_000;
 const CROP_MAX_WIDTH = 1200;
 
+const temporarilyUnavailable = () => new NextResponse(null, {
+  status: 503,
+  headers: { "cache-control": "no-store", "retry-after": "60" },
+});
+
 const loadSourceImage = async (value: string | undefined) => {
   if (!value) return null;
 
@@ -30,8 +35,9 @@ const loadSourceImage = async (value: string | undefined) => {
   // Only our own Storage bucket hosts are fetched (isStorageMediaUrl), never
   // an arbitrary URL — this route must not become an open image proxy.
   if (isStorageMediaUrl(value)) {
-    const response = await fetch(value, { signal: AbortSignal.timeout(STORAGE_FETCH_TIMEOUT_MS) }).catch(() => null);
-    if (!response?.ok) return null;
+    const response = await fetch(value, { signal: AbortSignal.timeout(STORAGE_FETCH_TIMEOUT_MS) });
+    if (response.status === 404 || response.status === 410) return null;
+    if (!response.ok) throw new Error("Blog image storage unavailable");
     return {
       contentType: response.headers.get("content-type") || "image/jpeg",
       buffer: Buffer.from(await response.arrayBuffer()),
@@ -75,7 +81,8 @@ export async function GET(request: Request, context: OgImageRouteContext) {
       return new NextResponse(null, { status: 400 });
     }
     const version = searchParams.get("v") || "";
-    const image = await getHomeBlogCover(decodeURIComponent(slug), version, width);
+    const image = await getHomeBlogCover(slug, version, width).catch(() => undefined);
+    if (image === undefined) return temporarilyUnavailable();
     if (!image) return new NextResponse(null, { status: 404 });
     return new NextResponse(new Uint8Array(Buffer.from(image, "base64")), {
       headers: {
@@ -88,7 +95,6 @@ export async function GET(request: Request, context: OgImageRouteContext) {
       },
     });
   }
-  const post = await getPublishedBlogPostBySlug(decodeURIComponent(slug)).catch(() => null);
 
   const rawIndex = searchParams.get("i");
   const index = rawIndex === null ? null : Number(rawIndex);
@@ -97,9 +103,13 @@ export async function GET(request: Request, context: OgImageRouteContext) {
   }
 
   const rawRatio = searchParams.get("ar");
-  const ratio = rawRatio && rawRatio in BLOG_IMAGE_ASPECT_RATIOS ? (rawRatio as BlogImageAspectRatio) : null;
+  const ratio = rawRatio && Object.hasOwn(BLOG_IMAGE_ASPECT_RATIOS, rawRatio) ? (rawRatio as BlogImageAspectRatio) : null;
   if (rawRatio && !ratio) return new NextResponse(null, { status: 404 });
 
+  // The database returns null for absent or unpublished posts. A failed
+  // read should not turn an existing image into a cached 404.
+  const post = await getPublishedBlogPostBySlug(slug).catch(() => undefined);
+  if (post === undefined) return temporarilyUnavailable();
   const value = index === null ? post?.imageDataUrl : post?.extraImages?.[index];
   // Uncropped Storage images are already public URLs — only legacy inline
   // images need serving as-is.
@@ -107,11 +117,12 @@ export async function GET(request: Request, context: OgImageRouteContext) {
     return new NextResponse(null, { status: 404 });
   }
 
-  const source = await loadSourceImage(value);
+  const source = await loadSourceImage(value).catch(() => undefined);
+  if (source === undefined) return temporarilyUnavailable();
   if (!source) return new NextResponse(null, { status: 404 });
 
   const cropped = ratio ? await cropToAspectRatio(source.buffer, ratio).catch(() => null) : null;
-  if (ratio && !cropped) return new NextResponse(null, { status: 404 });
+  if (ratio && !cropped) return temporarilyUnavailable();
 
   return new NextResponse(new Uint8Array(cropped ?? source.buffer), {
     status: 200,

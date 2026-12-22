@@ -1,6 +1,5 @@
 import type { BlogPost } from "./blog";
-import { getBlogEditorialCover } from "./blog-editorial-images";
-import { toPublicBlogImageSrc } from "./blog-media";
+import { blogPostCover, blogPostPath } from "app/lib/blog-seo";
 
 const latestDate = (dates: Array<string | undefined>, fallback: string) => {
   const latest = dates.reduce((latest, value) => {
@@ -11,25 +10,25 @@ const latestDate = (dates: Array<string | undefined>, fallback: string) => {
 };
 
 export function buildBlogSitemapEntries(posts: BlogPost[], templateDate: string) {
+  const featured = posts[0] && blogPostCover(posts[0]);
   return [
     {
       path: "/blog",
       lastModified: latestDate([templateDate, ...posts.flatMap(post => [post.updatedAt, post.publishedAt, post.createdAt])], templateDate),
       changeFrequency: "weekly" as const,
       priority: 0.78,
-      images: [{ loc: "/opengraph-partson-v4.jpg" }],
+      images: featured ? [{ loc: featured.src }] : undefined,
     },
     ...posts.map(post => {
       const modified = latestDate([post.updatedAt, post.publishedAt, post.createdAt], templateDate);
-      const image = getBlogEditorialCover(post)?.src
-        || toPublicBlogImageSrc(post.imageDataUrl, post.slug, null, post.updatedAt || post.publishedAt || post.createdAt);
+      const image = blogPostCover(post);
       return {
-        path: `/blog/${encodeURIComponent(post.slug)}`,
+        path: blogPostPath(post.slug),
         lastModified: modified,
         changeFrequency: "monthly" as const,
         priority: 0.68,
         // No invented article illustration when the author removed the cover.
-        images: image ? [{ loc: image }] : undefined,
+        images: image ? [{ loc: image.src }] : undefined,
       };
     }),
   ];

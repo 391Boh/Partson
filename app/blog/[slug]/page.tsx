@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import React, { Suspense } from "react";
 import Image from "next/image";
 import BlogCoverImage from "app/components/BlogCoverImage";
-import { getBlogEditorialCover } from "app/lib/blog-editorial-images";
+import { blogPageImage, blogPostCover, blogPostPath, blogSocialImage } from "app/lib/blog-seo";
 import Link from "app/components/SmartLink";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, BookOpen, Clock, ShieldCheck, ShoppingBag } from "lucide-react";
@@ -13,10 +13,7 @@ import {
   getPublishedBlogPostBySlug,
   getPublishedBlogPosts,
 } from "app/lib/blog";
-import {
-  buildBlogCoverCropPath,
-  toPublicBlogImageSrc,
-} from "app/lib/blog-media";
+import { toPublicBlogImageSrc } from "app/lib/blog-media";
 import { appendSeoContact, buildPageMetadata } from "app/lib/seo-metadata";
 import { safeJsonLd } from "app/lib/safe-json-ld";
 import { CRITICAL_CSS_PRECEDENCE, resolveCriticalCssHref } from "app/lib/critical-css";
@@ -51,20 +48,15 @@ async function RelatedBlogPosts({ currentSlug }: { currentSlug: string }) {
       <h2 id="blog-related-title">Читайте також</h2>
       <ul>
         {otherPosts.map((other) => {
-          const imageSrc = getBlogEditorialCover(other)?.src || toPublicBlogImageSrc(
-            other.imageDataUrl,
-            other.slug,
-            null,
-            buildBlogImageVersion(other),
-          );
+          const cover = blogPostCover(other);
           return (
             <li key={other.slug}>
-              <Link href={`/blog/${other.slug}`}>
+              <Link href={blogPostPath(other.slug)}>
                 <span className="blog-related-image">
-                  {imageSrc ? (
+                  {cover ? (
                     <BlogCoverImage
-                      src={imageSrc}
-                      alt={other.imageAlt || other.title}
+                      src={cover.src}
+                      alt={cover.alt}
                       fill
                       sizes="112px"
                       loading="lazy"
@@ -211,18 +203,6 @@ const parseContent = (content: string): BlockNode[] => {
   return blocks;
 };
 
-// Changes on every edit, so versioned image URLs can be cached for good.
-const buildBlogImageVersion = (post: {
-  updatedAt?: string;
-  publishedAt?: string;
-  createdAt?: string;
-}) =>
-  String(
-    new Date(
-      post.updatedAt || post.publishedAt || post.createdAt || 0,
-    ).getTime(),
-  );
-
 export async function generateStaticParams() {
   const posts = await getPublishedBlogPosts();
   return posts.map((p) => ({ slug: p.slug }));
@@ -247,16 +227,10 @@ export async function generateMetadata({
     .map((w) => w.trim())
     .filter((w) => w.length >= 5 && !/^\d+$/.test(w))
     .slice(0, 6);
-  // A 16:9 crop of the cover (≤1200px wide) — the shape Google and social
-  // networks use for large previews — instead of the raw upload.
-  const editorial = getBlogEditorialCover(post);
-  const socialImage = editorial?.src || (post.imageDataUrl
-    ? buildBlogCoverCropPath(post.slug, "16x9", buildBlogImageVersion(post))
-    : "/opengraph-partson-v4.jpg");
-  return buildPageMetadata({
+  const metadata = buildPageMetadata({
     title: post.title,
     description: appendSeoContact(post.excerpt),
-    canonicalPath: `/blog/${post.slug}`,
+    canonicalPath: blogPostPath(post.slug),
     type: "article",
     keywords: [
       "блог PartsON",
@@ -264,9 +238,21 @@ export async function generateMetadata({
       post.title,
       ...contentWords,
     ],
-    image: { url: socialImage, alt: editorial?.alt || post.imageAlt || post.title },
-    openGraphTitle: `${post.title} | Блог PartsON`,
+    image: blogSocialImage(post),
+    openGraphTitle: post.title,
   });
+  const author = `${getSiteUrl()}/authors/partson`;
+  return {
+    ...metadata,
+    authors: [{ name: "Редакція PartsON", url: author }],
+    openGraph: {
+      ...metadata.openGraph,
+      type: "article",
+      publishedTime: post.publishedAt || post.createdAt,
+      modifiedTime: post.updatedAt || post.publishedAt || post.createdAt,
+      authors: [author],
+    },
+  };
 }
 
 export default async function BlogPostPage({ params }: BlogPostPageProps) {
@@ -275,18 +261,11 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
   if (!post) notFound();
 
   const siteUrl = getSiteUrl();
-  const canonicalUrl = `${siteUrl.replace(/\/$/, "")}/blog/${post.slug}`;
+  const canonicalUrl = `${siteUrl}${blogPostPath(post.slug)}`;
   const published = post.publishedAt || post.createdAt;
   const updated = post.updatedAt || published;
-  const siteOrigin = siteUrl.replace(/\/$/, "");
-  const editorial = getBlogEditorialCover(post);
-  // Google recommends article images in 16:9, 4:3 and 1:1.
-  const seoImage = post.imageDataUrl
-    ? (["16x9", "4x3", "1x1"] as const).map(
-        (ratio) =>
-          `${siteOrigin}${editorial?.crops[ratio] || buildBlogCoverCropPath(post.slug, ratio, buildBlogImageVersion(post))}`,
-      )
-    : [`${siteOrigin}/opengraph-partson-v4.jpg`];
+  const cover = blogPostCover(post);
+  const seoImage = cover?.variants.map(path => new URL(path, siteUrl).href);
 
   const contentBlocks = parseContent(post.content);
   const topics = findBlogTopics(post.content);
@@ -295,14 +274,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
     Boolean(a && b) && new Date(a!).toDateString() === new Date(b!).toDateString();
   // Legacy posts keep images as inline base64 — swap them for short proxy
   // URLs so the HTML doesn't carry megabytes of image data.
-  const imageVersion = buildBlogImageVersion(post);
-  const originalCoverImageSrc = toPublicBlogImageSrc(
-    post.imageDataUrl,
-    post.slug,
-    null,
-    imageVersion,
-  );
-  const coverImageSrc = editorial?.src || originalCoverImageSrc;
+  const imageVersion = updated;
   const extraImages = (post.extraImages ?? []).map(
     (src, index) =>
       toPublicBlogImageSrc(src, post.slug, index, imageVersion) ?? "",
@@ -312,38 +284,56 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
   // file (see /api/blog/upload), play it natively instead of iframe-embedding.
   const videoFileUrl = post.videoUrl && !videoEmbedUrl ? post.videoUrl : null;
 
-  const jsonLd = {
+  const articleJsonLd = {
     "@context": "https://schema.org",
     "@type": "BlogPosting",
+    "@id": `${canonicalUrl}#article`,
+    url: canonicalUrl,
+    isPartOf: { "@id": `${siteUrl}/blog#blog` },
     headline: post.title,
     description: post.excerpt,
     image: seoImage,
     datePublished: published,
     dateModified: updated,
-    wordCount: Math.round(post.content.split(/\s+/).length / 10) * 10,
+    wordCount: post.content.trim().split(/\s+/).filter(Boolean).length,
     articleSection: "Автозапчастини",
     ...(topics.length
-      ? { about: topics.map((entry) => ({ "@type": "Thing", name: entry.label, url: `${siteUrl.replace(/\/$/, "")}${entry.href}` })) }
+      ? { about: topics.map((entry) => ({ "@type": "Thing", name: entry.label, url: `${siteUrl}${entry.href}` })) }
       : {}),
-    inLanguage: "uk",
+    inLanguage: "uk-UA",
     author: {
       "@type": "Organization",
-      "@id": `${siteUrl.replace(/\/$/, "")}/authors/partson#author`,
+      "@id": `${siteUrl}/authors/partson#author`,
       name: "Редакція PartsON",
-      url: `${siteUrl.replace(/\/$/, "")}/authors/partson`,
+      url: `${siteUrl}/authors/partson`,
       description:
         "Команда фахівців PartsON з практичним досвідом підбору автозапчастин, перевірки сумісності та обслуговування клієнтів.",
     },
     publisher: {
       "@type": "Organization",
+      "@id": `${siteUrl}#organization`,
       name: "PartsON",
       logo: {
         "@type": "ImageObject",
-        url: `${siteUrl.replace(/\/$/, "")}/google-logo-partson-v3.png`,
+        url: `${siteUrl}/google-logo-partson-v3.png`,
       },
     },
-    mainEntityOfPage: canonicalUrl,
+    mainEntityOfPage: { "@id": `${canonicalUrl}#page` },
   };
+  const jsonLd = [
+    articleJsonLd,
+    {
+      "@context": "https://schema.org",
+      "@type": "WebPage",
+      "@id": `${canonicalUrl}#page`,
+      url: canonicalUrl,
+      name: post.title,
+      inLanguage: "uk-UA",
+      isPartOf: { "@id": `${siteUrl}/blog#page` },
+      primaryImageOfPage: blogPageImage(siteUrl, post),
+      mainEntity: { "@id": articleJsonLd["@id"] },
+    },
+  ];
 
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
@@ -359,7 +349,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
         "@type": "ListItem",
         position: 2,
         name: "Блог",
-        item: `${siteUrl.replace(/\/$/, "")}/blog`,
+        item: `${siteUrl}/blog`,
       },
       {
         "@type": "ListItem",
@@ -410,7 +400,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
         initialTitle={post.title}
         initialExcerpt={post.excerpt}
         initialContent={post.content}
-        initialImageDataUrl={originalCoverImageSrc}
+        initialImageDataUrl={cover?.original}
         initialImageAlt={post.imageAlt}
         initialExtraImages={post.extraImages ? extraImages : undefined}
         initialVideoUrl={post.videoUrl}
@@ -427,11 +417,11 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
             </nav>
           </div>
           <div className="blog-article-hero">
-            {coverImageSrc && (
+            {cover && (
               <figure className="blog-article-cover">
                 <BlogCoverImage
-                  src={coverImageSrc}
-                  alt={post.imageAlt || post.title}
+                  src={cover.src}
+                  alt={cover.alt}
                   fill
                   sizes="100vw"
                   quality={75}

@@ -1,7 +1,9 @@
 import {
   buildAutoBrandPath, buildCatalogCategoryPath, buildCatalogProducerPath,
-  buildGroupPath, buildManufacturerPathFromLabel,
+  buildGroupItemPath, buildGroupPath, buildManufacturerPathFromLabel,
 } from "app/lib/catalog-links";
+import { carBrands } from "app/components/carBrands";
+import type { ProductTreeGroup } from "app/lib/product-tree";
 import type { CatalogSeoFacets } from "app/lib/catalog-seo";
 import { appendSeoContact, trimSeoDescription } from "app/lib/seo-metadata";
 import { buildSeoSlug } from "app/lib/seo-slug";
@@ -27,6 +29,8 @@ export type CatalogSeoState = {
   // /manufacturers page (no catalog products) — e.g. ?producer=QH. The
   // canonical and breadcrumb must not point at a URL that 404s.
   producerHasPage: boolean;
+  groupLandingPath?: string;
+  hasAdditionalFilters: boolean;
 };
 
 const pickFirstValue = (value: string | string[] | undefined) =>
@@ -144,7 +148,8 @@ export const resolveCatalogSeoState = (
     // self-referencing this query-string facet — both render the same
     // brand-picker content, and pointing here would split the SEO signal
     // between two URLs for the same page instead of consolidating it.
-    canonicalPath = buildAutoBrandPath(brand);
+    const candidate = buildAutoBrandPath(brand);
+    canonicalPath = carBrands.some(item => buildAutoBrandPath(item.name) === candidate) ? candidate : pagePath;
     title = `${brand} — підбір автозапчастин по авто`;
     description = appendSeoContact(
       `${brand}: підбір автозапчастин у PartsON за моделлю, модифікацією та VIN, швидкий перехід до сумісних товарів і доставка по Україні.`
@@ -173,9 +178,12 @@ export const resolveCatalogSeoState = (
     description = appendSeoContact(
       `Пошук "${searchQuery}" у каталозі PartsON: перевірте автозапчастини за артикулом, назвою, виробником або кодом товару.`
     );
-    // Search results are their own content, not a duplicate of /auto or a
-    // landing page: a canonical pointing elsewhere next to noindex sends
-    // Google two conflicting signals, so a search page points at itself.
+  }
+
+  // Additional filters and pagination change the result set. Avoid claiming
+  // the entire catalog or an unfiltered brand page is their equivalent.
+  const hasAdditionalFilters = usedKeys.some(key => !["tab", "group", "subcategory", "scope", "brand", "producer"].includes(key));
+  if (hasAdditionalFilters) {
     canonicalPath = pagePath;
   }
 
@@ -208,6 +216,7 @@ export const resolveCatalogSeoState = (
     description,
     indexable,
     producerHasPage: true,
+    hasAdditionalFilters,
   };
 };
 
@@ -225,11 +234,44 @@ export const applyProducerPageAvailability = (
   return {
     ...state,
     producerHasPage: false,
-    canonicalPath: isProducerLanding
-      ? buildCatalogProducerPath(state.producer)
+    canonicalPath: isProducerLanding && state.canonicalPath.startsWith("/manufacturers/")
+      ? state.pagePath
       : state.canonicalPath,
   };
 };
+
+// Raw 1C group names can refer to a top category, subgroup or leaf. Use
+// the same parent and collision-safe slugs as /groups. An ambiguous match
+// must not send a crawler to an unrelated category.
+export function applyGroupPageAvailability(state: CatalogSeoState, groups: ProductTreeGroup[]): CatalogSeoState {
+  if (!state.group || state.producer || state.searchQuery || state.promoOnly) return state;
+  const key = (value: string) => normalizeValue(value).toLocaleLowerCase("uk-UA");
+  const group = key(state.group);
+  const sub = key(state.subcategory);
+  const parents = new Set<string>();
+  const targets = new Set<string>();
+  for (const top of groups) {
+    const topMatches = key(top.label) === group;
+    if (topMatches) parents.add(buildGroupPath(top.slug));
+    for (const item of top.subgroups) {
+      const itemMatches = key(item.label) === group;
+      const path = buildGroupItemPath(top.slug, item.slug);
+      if (itemMatches) parents.add(path);
+      if (topMatches && key(item.label) === sub) targets.add(path);
+      for (const leaf of item.children) {
+        const childPath = buildGroupItemPath(top.slug, leaf.slug);
+        if (key(leaf.label) === group) parents.add(childPath);
+        if ((topMatches || itemMatches) && key(leaf.label) === sub) targets.add(childPath);
+      }
+    }
+  }
+  const groupLandingPath = parents.size === 1 ? [...parents][0] : buildCatalogCategoryPath(state.group);
+  const choices = sub ? targets : parents;
+  const canonicalPath = state.hasAdditionalFilters
+    ? state.pagePath
+    : choices.size === 1 ? [...choices][0] : state.pagePath;
+  return { ...state, groupLandingPath, canonicalPath };
+}
 
 export const buildCatalogBreadcrumbJsonLd = (siteUrl: string, state: CatalogSeoState) => {
   const { group, producer, subcategory, tab } = state;
@@ -324,7 +366,7 @@ export const buildCatalogBreadcrumbJsonLd = (siteUrl: string, state: CatalogSeoS
         "@type": "ListItem",
         position: 3,
         name: group,
-        item: `${siteUrl}${buildGroupLandingPath(group)}`,
+        item: `${siteUrl}${state.groupLandingPath || buildGroupLandingPath(group)}`,
       },
       {
         "@type": "ListItem",

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { NextResponse } from 'next/server.js';
+import { blogPageImage, blogPostCover, blogPostPath, blogSocialImage } from '../app/lib/blog-seo.ts';
+import { findBlogTopics, linkBlogTopics } from '../app/lib/blog-topic-links.ts';
 import { buildBlogSitemapEntries } from '../app/lib/blog-sitemap.ts';
 
 const template = '2026-11-30T00:00:00.000Z';
@@ -51,3 +54,64 @@ assert.equal(databaseReads, 1);
 fail = true;
 await assert.rejects(api.getPublishedBlogPostBySlug('valid-article'), /database unavailable/, 'A transient failure must not turn a real article into a cached 404');
 console.log('PASS blog SEO: real cover URLs, accurate dates, malformed-slug 404 gate and preserved transient errors');
+
+const origin = 'https://partson.shop';
+assert.equal(entries[0].images[0].loc, entries[1].images[0].loc);
+assert.equal(buildBlogSitemapEntries([], template)[0].images, undefined);
+const revisedBlog = buildBlogSitemapEntries(posts, '2026-12-22T00:00:00.000Z');
+assert.equal(revisedBlog[0].lastModified, '2026-12-22T00:00:00.000Z');
+assert.equal(revisedBlog[1].lastModified, entries[1].lastModified, 'A listing revision preserves article dates');
+assert.equal(blogPostPath('тема #1'), '/blog/' + encodeURIComponent('тема #1'));
+for (const [index, post] of posts.entries()) {
+  const primary = blogPageImage(origin, post);
+  const cover = blogPostCover(post);
+  const social = blogSocialImage(post);
+  if (!post.imageDataUrl) {
+    assert.equal(primary, undefined);
+    assert.equal(social, null);
+    assert.equal(cover, undefined);
+    continue;
+  }
+  assert.equal(primary.url, new URL(entries[index + 1].images[0].loc, origin).href);
+  assert.equal(social.url, cover.variants[0]);
+  assert.equal(cover.variants.length, 3);
+  assert(!JSON.stringify(cover).includes('data:image'));
+}
+assert.equal(blogSocialImage(posts[0]).width, 1200);
+assert.equal(blogSocialImage(posts[1]).width, undefined);
+assert.equal(blogPostCover(posts[2]).src, entries[3].images[0].loc);
+const fluids = 'Моторні оливи, антифриз та гальмівна рідина';
+assert.deepEqual(findBlogTopics(fluids).map(t => t.href), ['/groups/olyvy-ridyny-ta-avtokhimiya']);
+assert.equal(linkBlogTopics(fluids, new Set()).filter(t => typeof t !== 'string').length, 1);
+
+const route = {};
+let unavailable = false, storageStatus = 404;
+const imageMocks = {
+  'next/server': { NextResponse }, sharp: {},
+  'app/lib/blog': { getPublishedBlogPostBySlug: async slug => {
+    if (unavailable) throw new Error('offline');
+    return posts.find(p => p.slug === slug) || null;
+  } },
+  'app/lib/home-blog-cover': { getHomeBlogCover: async () => { throw new Error('offline'); } },
+  'app/lib/blog-media': await import('../app/lib/blog-media.ts'),
+};
+vm.runInNewContext(ts.transpileModule(readFileSync('app/api/blog/og-image/[slug]/route.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, {
+  exports: route, URL, Buffer, AbortSignal, require(name) { assert(name in imageMocks); return imageMocks[name]; },
+  fetch: async () => new Response(null, { status: storageStatus }),
+});
+const get = (slug, query = '') => route.GET(new Request(origin + '/api/blog/og-image/' + slug + query), { params: Promise.resolve({ slug }) });
+assert.equal((await get('missing')).status, 404);
+assert.equal((await get('legacy', '?v=1')).status, 200);
+assert.equal((await get('no-cover')).status, 404);
+assert.equal((await get('older-edited', '?ar=4x3')).status, 404);
+storageStatus = 503;
+assert.equal((await get('older-edited', '?ar=4x3')).status, 503);
+unavailable = true;
+for (const query of ['?v=123', '?preview=1']) {
+  const response = await get('legacy', query);
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+}
+console.log('PASS blog cover, article previews, catalog links and temporary image failures');

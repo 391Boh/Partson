@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  resolveCatalogSeoState, applyProducerPageAvailability,
+  resolveCatalogSeoState, applyProducerPageAvailability, applyGroupPageAvailability,
   buildCatalogBreadcrumbJsonLd, buildCatalogCollectionJsonLd,
 } from '../app/lib/catalog-page-seo.ts';
 import { buildPageMetadata } from '../app/lib/seo-metadata.ts';
@@ -73,3 +73,25 @@ const json = safeJsonLd(buildCatalogCollectionJsonLd(site, hostile));
 assert(!json.includes('</script>'));
 assert.equal(JSON.parse(json).name, hostile.title);
 console.log('Catalog SEO passed: attribution, canonical routes, noindex filters, promo copy, breadcrumbs and listing identities.');
+
+const oilTree = [{
+  label: 'Деталі для ТО', slug: 'detali-dlya-to',
+  subgroups: [{ label: 'Фільтри', slug: 'filtry', children: [{ label: 'Масляний фільтр', slug: 'maslyanyy-filtr' }] }],
+}];
+const groupState = (params, tree = oilTree) => applyGroupPageAvailability(resolveCatalogSeoState(params), tree);
+const leafPath = '/groups/detali-dlya-to/maslyanyy-filtr';
+assert.equal(groupState({ group: 'Масляний фільтр' }).canonicalPath, leafPath);
+const sub = groupState({ group: 'Фільтри', subcategory: 'Масляний фільтр' });
+assert.equal(sub.canonicalPath, leafPath);
+assert.equal(buildCatalogBreadcrumbJsonLd(site, sub).itemListElement[2].item, site + '/groups/detali-dlya-to/filtry');
+assert.equal(groupState({ group: 'Деталі для ТО', utm_source: 'ad' }).canonicalPath, '/groups/detali-dlya-to');
+for (const state of [
+  groupState({ group: 'Невідома' }), groupState({ group: 'Фільтри' }, []),
+  groupState({ group: 'Фільтри' }, [...oilTree, { ...oilTree[0], slug: 'another' }]),
+  groupState({ group: 'Фільтри', subcategory: 'Масляний фільтр', priceFrom: '100' }),
+  resolveCatalogSeoState({ tab: 'auto', brand: 'ZZ_TEST_UNKNOWN' }), promo,
+]) {
+  assert.equal(state.canonicalPath, state.pagePath, 'Do not canonicalize a distinct or unknown filter to an unrelated page');
+  assert.equal(state.indexable, false);
+}
+assert.equal(resolveCatalogSeoState({ tab: 'auto', brand: 'AUDI' }).canonicalPath, '/auto/audi');

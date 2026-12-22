@@ -84,7 +84,7 @@ const POPULAR_CODES: Array<{
     code: 'P0300',
     title: 'Пропуски запалювання в кількох циліндрах',
     causes: 'Свічки, котушки або дроти запалювання, форсунки, підсмоктування повітря, низька компресія.',
-    parts: { label: 'Система запалювання', href: '/groups/detali-dvyhuna/systema-zapalennya' },
+    parts: { label: 'Система запалювання', href: '/groups/elektryka-ta-elektronika/systema-zapalennya' },
   },
   {
     code: 'P0171',
@@ -96,7 +96,7 @@ const POPULAR_CODES: Array<{
     code: 'P0420',
     title: 'Ефективність каталізатора нижче норми (банк 1)',
     causes: 'Зношений каталізатор, несправний задній кисневий датчик, підсмоктування у випускній системі.',
-    parts: { label: 'Датчики та електроніка', href: '/groups/datchyky-ta-elektronika' },
+    parts: { label: 'Датчики та електроніка', href: '/groups/elektryka-ta-elektronika/datchyky' },
   },
   {
     code: 'P0101',
@@ -329,7 +329,7 @@ export default function DiagnosticsSection() {
             Шукаєте деталь самостійно? Перегляньте{' '}
             <Link href="/katalog" className="underline decoration-sky-300/70 underline-offset-4 hover:decoration-sky-500">каталог автозапчастин</Link>{' '}
             або{' '}
-            <Link href="/groups/datchyky-ta-elektronika" className="underline decoration-sky-300/70 underline-offset-4 hover:decoration-sky-500">датчики та електроніку</Link>.
+            <Link href="/groups/elektryka-ta-elektronika/datchyky" className="underline decoration-sky-300/70 underline-offset-4 hover:decoration-sky-500">датчики та електроніку</Link>.
           </p>
         </Prose>
       </Block>
