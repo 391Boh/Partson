@@ -3,25 +3,13 @@
 import Image from "next/image";
 import {
   memo,
-  useCallback,
-  useEffect,
   useDeferredValue,
   useMemo,
-  useRef,
   useState,
 } from "react";
-import { ArrowRight, Factory, PackageSearch, Search, X } from "lucide-react";
+import { ArrowRight, Package } from "lucide-react";
 
-import {
-  directoryBadgeClass,
-  directoryDescriptionClass,
-  directoryHeaderClass,
-  directoryMetricAccentClass,
-  directoryMetricClass,
-  directoryPanelClass,
-  directorySearchInputClass,
-  directoryTitleClass,
-} from "app/components/catalog-directory-styles";
+import DirectorySearch from "app/components/DirectorySearch";
 import SmartLink from "app/components/SmartLink";
 import { uniqueDirectoryItems } from "app/lib/directory-items";
 import DirectoryGrid from "app/components/DirectoryGrid";
@@ -36,20 +24,12 @@ type ManufacturerItem = {
   description: string | null;
   logoPath: string | null;
   productCount: number;
-  groupsCount: number;
-  categoriesCount: number;
 };
 
 interface ManufacturersDirectoryProps {
   items: ManufacturerItem[];
   hasIndexedCounts: boolean;
-  totalItems?: number;
 }
-
-type ManufacturerCountsApiPayload = {
-  clientProducers?: ManufacturerItem[];
-  hasIndexedCounts?: boolean;
-};
 
 type ManufacturerCardProps = {
   item: ManufacturerItem;
@@ -61,11 +41,13 @@ const collapseWhitespace = (value: string) => value.replace(/\s+/g, " ").trim();
 
 const normalize = (value: string) => collapseWhitespace(value).toLowerCase();
 
+const displayLabel = (name: string) => /^no[ _-]*brand$/iu.test(name) ? "Без бренду" : name;
+
 const compareLabels = (a: string, b: string) => a.localeCompare(b, "uk", { sensitivity: "base" });
 
 // Digits and symbols share one "0–9" bucket so the letter row stays short.
 const firstLetterOf = (label: string) => {
-  const first = collapseWhitespace(label).charAt(0).toLocaleUpperCase("uk");
+  const first = collapseWhitespace(displayLabel(label)).charAt(0).toLocaleUpperCase("uk");
   return /\p{L}/u.test(first) ? first : "0–9";
 };
 
@@ -78,6 +60,7 @@ const ManufacturerCard = memo(function ManufacturerCard({
   priorityLogo = false,
 }: ManufacturerCardProps) {
   const manufacturerHref = buildManufacturerPath(item.slug);
+  const label = displayLabel(item.label);
   const countFallback = showCounts ? "0" : "—";
 
   return (
@@ -105,13 +88,12 @@ const ManufacturerCard = memo(function ManufacturerCard({
             unoptimized={item.logoPath.endsWith(".svg")}
           />
         ) : (
-          <span className="dcard__initials">{item.label}</span>
+          <span className="dcard__initials" aria-hidden>{label === "Без бренду" ? <Package size={28} /> : item.initials}</span>
         )}
       </span>
       <span className="dcard__body">
-        <span itemProp="name" title={item.label} className="dcard__title">{item.label}</span>
+        <span itemProp="name" title={label} className="dcard__title">{label}</span>
         <span className="dcard__meta">
-          <PackageSearch size={12} strokeWidth={2.2} aria-hidden="true" />
           <b>{formatDirectoryCount(item.productCount, countFallback)}</b>{" "}
           {pluralize(item.productCount, "товар", "товари", "товарів")}
         </span>
@@ -126,82 +108,31 @@ const ManufacturerCard = memo(function ManufacturerCard({
 export default function ManufacturersDirectory({
   items,
   hasIndexedCounts,
-  totalItems = items.length,
 }: ManufacturersDirectoryProps) {
   const [query, setQuery] = useState("");
   const [letter, setLetter] = useState<string | null>(null);
-  const [sort, setSort] = useState<"alpha" | "popular">("alpha");
-  const [directoryData, setDirectoryData] = useState({
-    items,
-    hasIndexedCounts,
-  });
-  const fullDirectoryPromiseRef = useRef<Promise<ManufacturerCountsApiPayload | null> | null>(
-    null
-  );
-  const autoLoadAttemptedRef = useRef(false);
+  const [sort, setSort] = useState<"alpha" | "popular">("popular");
   const deferredQuery = useDeferredValue(query);
   const normalizedQuery = normalize(deferredQuery);
-  const directoryItems = useMemo(() => uniqueDirectoryItems(directoryData.items, item => item.slug), [directoryData.items]);
-
-  const loadFullDirectory = useCallback(async () => {
-    if (directoryData.items.length >= totalItems) {
-      return;
-    }
-
-    if (!fullDirectoryPromiseRef.current) {
-      fullDirectoryPromiseRef.current = fetch("/api/manufacturer-counts", {
-        headers: { Accept: "application/json" },
-      })
-        .then((response) => (response.ok ? response.json() : null))
-        .catch(() => null);
-    }
-
-    try {
-      const payload = await fullDirectoryPromiseRef.current;
-      if (!payload || !Array.isArray(payload.clientProducers)) return;
-      if (payload.clientProducers.length === 0) return;
-
-      setDirectoryData({
-        items: payload.clientProducers,
-        hasIndexedCounts:
-          payload.hasIndexedCounts === true ||
-          payload.clientProducers.some((item) => item.productCount > 0),
-      });
-    } finally {
-      fullDirectoryPromiseRef.current = null;
-    }
-  }, [directoryData.items.length, totalItems]);
-
-  // The server only ships the first 32 manufacturers for a fast first paint
-  // (see manufacturers/page.tsx). Always fetch the rest right away — the
-  // directory uses one responsive grid; no destinations are cloned.
-  useEffect(() => {
-    if (autoLoadAttemptedRef.current) return;
-    autoLoadAttemptedRef.current = true;
-    void loadFullDirectory();
-  }, [loadFullDirectory]);
+  const directoryItems = useMemo(() => uniqueDirectoryItems(items, item => item.slug), [items]);
 
   const letters = useMemo(
     () => [...new Set(directoryItems.map((item) => firstLetterOf(item.label)))].sort(compareLabels),
     [directoryItems]
   );
-  // A letter that no longer exists (the full list replaced the first 32)
-  // simply stops filtering instead of showing an empty grid.
   const activeLetter = letter && letters.includes(letter) ? letter : null;
 
   const filteredItems = useMemo(() => {
     const matches = directoryItems.filter((item) => {
       if (activeLetter && firstLetterOf(item.label) !== activeLetter) return false;
       if (!normalizedQuery) return true;
-      return normalize(`${item.label} ${item.description ?? ""}`).includes(normalizedQuery);
+      return normalize(`${displayLabel(item.label)} ${item.label} ${item.description ?? ""}`).includes(normalizedQuery);
     });
     return sort === "popular"
-      ? [...matches].sort((a, b) => b.productCount - a.productCount || compareLabels(a.label, b.label))
-      : matches;
+      ? [...matches].sort((a, b) => b.productCount - a.productCount || compareLabels(displayLabel(a.label), displayLabel(b.label)))
+      : [...matches].sort((a, b) => compareLabels(displayLabel(a.label), displayLabel(b.label)));
   }, [activeLetter, directoryItems, normalizedQuery, sort]);
-  const advertisedTotalItems = Math.max(totalItems, directoryItems.length);
-  const isFiltered = Boolean(normalizedQuery || activeLetter);
-
+  const resultCount = filteredItems.length;
   const pagination = useDirectoryPagination(
     filteredItems,
     `${normalizedQuery}|${activeLetter ?? ""}|${sort}`,
@@ -213,86 +144,24 @@ export default function ManufacturersDirectory({
       className="relative pb-2 pt-0.5 sm:pb-3"
     >
       <div className="page-shell-inline">
-        <div
-          id="manufacturers-directory"
-          className={directoryPanelClass}
-        >
-          <div className={directoryHeaderClass}>
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-              <div className="flex max-w-3xl items-start gap-3.5">
-                <span className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border border-sky-200/80 bg-[linear-gradient(145deg,#ffffff,#f0f9ff_58%,#ecfeff)] text-sky-700 shadow-[0_10px_22px_rgba(14,165,233,0.12)] sm:inline-flex">
-                  <Factory size={22} strokeWidth={2} />
-                </span>
-                <div className="min-w-0">
-                  <div className={directoryBadgeClass}>
-                    <Factory size={14} strokeWidth={2.1} />
-                    Каталог брендів
-                  </div>
-                  <h2 className={directoryTitleClass}>
-                    Оберіть виробника
-                  </h2>
-                  <p className={directoryDescriptionClass}>
-                    Шукайте за назвою бренду — на його сторінці запчастини розкладені за групами.
-                  </p>
-                </div>
-              </div>
-
-              <div className="w-full max-w-md">
-                <label className="directory-search-field relative block">
-                  <span className="directory-search-label">Виробники запчастин</span>
-                  <span className="directory-search-control relative block">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-600" />
-                  <input
-                    type="text"
-                    value={query}
-                    onFocus={() => void loadFullDirectory()}
-                    onChange={(event) => {
-                      setQuery(event.target.value);
-                      void loadFullDirectory();
-                    }}
-                    placeholder="Пошук виробника"
-                    aria-label="Пошук виробника"
-                    className={directorySearchInputClass}
-                  />
-                  {query ? (
-                    <button
-                      type="button"
-                      onClick={() => setQuery("")}
-                      className="absolute right-1 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
-                      aria-label="Очистити пошук"
-                    >
-                      <X size={14} />
-                    </button>
-                  ) : null}
-                </span>
-                </label>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <span className={directoryMetricClass}>
-                    Знайдено: {(isFiltered ? filteredItems.length : advertisedTotalItems).toLocaleString("uk-UA")} {pluralize(
-                      isFiltered ? filteredItems.length : advertisedTotalItems,
-                      "виробник",
-                      "виробники",
-                      "виробників"
-                    )}
-                  </span>
-                  {directoryData.hasIndexedCounts ? (
-                    <span className={directoryMetricAccentClass}>
-                      Лічильники оновлено
-                    </span>
-                  ) : (
-                    <span className="inline-flex rounded-md border border-amber-200/70 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 shadow-[0_8px_18px_rgba(245,158,11,0.06)]">
-                      Лічильники товарів оновлюються
-                    </span>
-                  )}
-                </div>
-              </div>
+        <div id="manufacturers-directory" className="hub-list">
+          <div className="hub-tools">
+            <div className="hub-heading">
+              <h2>Бренди</h2>
+              <span role="status">{resultCount} {pluralize(resultCount, "виробник", "виробники", "виробників")}</span>
             </div>
+            <DirectorySearch
+              label="Пошук виробника"
+              placeholder="Назва бренду, наприклад Bosch"
+              value={query}
+              onChange={setQuery}
+            />
           </div>
 
           {directoryItems.length > 12 ? (
             <div className="mfr-dir-tools">
               <div className="mfr-dir-sort" role="group" aria-label="Сортування виробників">
-                {([["alpha", "А–Я"], ["popular", "Більше товарів"]] as const).map(([value, text]) => (
+                {([["popular", "Більше товарів"], ["alpha", "За назвою"]] as const).map(([value, text]) => (
                   <button
                     key={value}
                     type="button"
@@ -321,7 +190,7 @@ export default function ManufacturersDirectory({
             </div>
           ) : null}
 
-          <div className="px-4 py-4 sm:px-5 sm:py-5">
+          <div className="hub-results">
             {filteredItems.length > 0 ? (
               <div itemScope itemType="https://schema.org/ItemList">
                 <meta itemProp="numberOfItems" content={String(filteredItems.length)} />
@@ -334,7 +203,7 @@ export default function ManufacturersDirectory({
                       <meta itemProp="position" content={String(pagination.offset + index + 1)} />
                       <ManufacturerCard
                         item={item}
-                        showCounts={directoryData.hasIndexedCounts}
+                        showCounts={hasIndexedCounts}
                         priorityLogo={index < 3}
                       />
                     </div>

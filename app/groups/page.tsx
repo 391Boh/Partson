@@ -1,3 +1,4 @@
+import { directorySeoImage, primaryPageImage } from "app/lib/directory-seo-image";
 import type { Metadata } from "next";
 import { FolderTree, Layers3, PackageSearch } from "lucide-react";
 
@@ -77,7 +78,7 @@ export async function generateMetadata(): Promise<Metadata> {
   );
 
   return buildPageMetadata({
-    title: totalGroups > 0 ? `Категорії автозапчастин: ${totalGroups} систем авто у Львові` : "Категорії автозапчастин",
+    title: "Категорії автозапчастин — пошук за групою деталей",
     description,
     canonicalPath: "/groups",
     keywords: [
@@ -98,10 +99,7 @@ export async function generateMetadata(): Promise<Metadata> {
       "автозапчастини львів",
     ],
     openGraphTitle: "Категорії автозапчастин, групи та підгрупи | PartsON",
-    image: {
-      url: "/opengraph-partson-v4.jpg",
-      alt: "PartsON - категорії автозапчастин",
-    },
+    image: directorySeoImage("groups"),
   });
 }
 
@@ -111,7 +109,6 @@ export default async function GroupsPage() {
     clientGroups,
     totalGroups,
     totalSubgroups,
-    totalThirdLevelItems,
     totalProductCount,
     hasProductCounts,
   } = await getFullGroupsDirectoryData();
@@ -121,6 +118,7 @@ export default async function GroupsPage() {
   const groupsStructuredData: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
+    primaryImageOfPage: primaryPageImage(siteUrl, directorySeoImage("groups")),
     "@id": `${siteUrl}/groups#collection-page`,
     name: "Категорії автозапчастин, групи та підгрупи PartsON",
     description: groupsDescription,
@@ -136,11 +134,6 @@ export default async function GroupsPage() {
       { "@type": "Thing", name: "категорії автозапчастин" },
       { "@type": "Thing", name: "підбір запчастин" },
     ],
-    potentialAction: {
-      "@type": "SearchAction",
-      target: `${siteUrl}/groups?search={group_name}`,
-      "query-input": "required name=group_name",
-    },
   };
 
   if (hasResolvedGroups) {
@@ -178,9 +171,8 @@ export default async function GroupsPage() {
   };
 
   return (
-    <div className={catalogPageBackgroundClass}>
+    <div className={[catalogPageBackgroundClass, "hub-page"].join(" ")}>
       <div className="relative">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_60%_74%_at_12%_0%,rgba(20,184,166,0.11),transparent_68%),radial-gradient(ellipse_58%_72%_at_88%_0%,rgba(14,165,233,0.12),transparent_68%)]" />
 
         <div className={`${catalogShellClass} catalog-hub-stage relative flex flex-col py-3 sm:py-4 lg:py-5`}>
           <CatalogHubHero
@@ -188,14 +180,7 @@ export default async function GroupsPage() {
             badge="Сітка каталогу"
             icon={Layers3}
             title="Категорії автозапчастин"
-            description={`${totalGroups.toLocaleString("uk-UA")} ${pluralizeUk(totalGroups, "система", "системи", "систем")} автомобіля, ${totalSubgroups.toLocaleString("uk-UA")} ${pluralizeGroups(totalSubgroups)}${totalThirdLevelItems > 0 ? ` і ${totalThirdLevelItems.toLocaleString("uk-UA")} ${pluralizeSubgroups(totalThirdLevelItems)}` : ""} запчастин. Почніть із системи — гальм, підвіски чи двигуна — і звужуйте вибір до потрібної деталі: у кожному розділі видно виробників, ціни й наявність.`}
-            highlights={[
-              "Навігація по групах, підгрупах і кінцевих категоріях",
-              "Підбір за вузлом автомобіля, назвою, артикулом або VIN",
-              hasProductCounts
-                ? "Швидкий перехід у каталог із готовою структурою підбору"
-                : "Оберіть систему автомобіля й потрібну деталь",
-            ]}
+            description="Шукайте за назвою деталі або оберіть групу, щоб порівняти ціни й наявність товарів."
           />
 
         </div>
@@ -219,7 +204,6 @@ export default async function GroupsPage() {
       )}
 
       <CatalogSeoTextSection
-        numbered
         badge="Категорії за вузлом авто"
         title="Як знайти автозапчастину за групою, категорією або вузлом авто"
         lead="Структура груп допомагає перейти від системи автомобіля до конкретного типу деталі та відкрити релевантні товари з готовим фільтром."

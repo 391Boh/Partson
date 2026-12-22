@@ -1,3 +1,5 @@
+import { getCatalogPhotos } from "app/lib/catalog-seo-image";
+import { primaryPageImage } from "app/lib/directory-seo-image";
 import { catalogDescriptionEndings } from "app/lib/catalog-seo-advice";
 import DirectoryCollection from "app/components/DirectoryCollection";
 import CatalogSectionNav from "app/components/CatalogSectionNav";
@@ -810,6 +812,11 @@ export async function generateMetadata({ params }: GroupItemPageProps): Promise<
   }
 
   const title = buildGroupItemTitle(item);
+  const image = (await getCatalogPhotos()).group({
+    categoryLabel: item.groupLabel,
+    parentLabel: item.parentSubgroupLabel || item.groupLabel,
+    itemLabel: item.label,
+  });
 
   return buildPageMetadata({
     title,
@@ -827,9 +834,7 @@ export async function generateMetadata({ params }: GroupItemPageProps): Promise<
       `виробники ${item.label}`,
     ],
     openGraphTitle: `${title} | PartsON`,
-    // The segment's opengraph-image/twitter-image card (1200×630) supplies
-    // og/twitter images; explicit ones here would override it.
-    image: null,
+    image,
     // Use the parent category icon when this group has no product preview.
     // A node with no public products stays navigable (noindex, follow) like an
     // empty model page; unknown counts keep it indexable (fail open).
@@ -916,7 +921,11 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
     itemLabel: item.label,
   });
   const primaryImagePath = productPreview?.url || categoryIconPath;
-  const primaryImageUrl = `${siteUrl}${primaryImagePath}`;
+  const seoImage = primaryPageImage(siteUrl, (await getCatalogPhotos()).group({
+    categoryLabel: item.groupLabel,
+    parentLabel: item.parentSubgroupLabel || item.groupLabel,
+    itemLabel: item.label,
+  }));
   const visibleLabel = buildVisibleGroupName(item.label);
   const visibleGroupLabel = buildVisibleGroupName(item.groupLabel);
   const visibleParentLabel = item.parentSubgroupLabel ? buildVisibleGroupName(item.parentSubgroupLabel) : "";
@@ -955,27 +964,13 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
     name: buildGroupItemTitle(item),
     url: canonicalPageUrl,
     description: buildGroupItemDescription(item),
-    image: {
-      "@type": "ImageObject",
-      url: primaryImageUrl,
-      contentUrl: primaryImageUrl,
-      width: productPreview?.width ?? 512,
-      height: productPreview?.height ?? 512,
-      caption: primaryImageAlt,
-    },
+    image: seoImage,
     inLanguage: "uk-UA",
     about: [
       { "@type": "Thing", name: item.groupLabel },
       { "@type": "Thing", name: item.label },
     ],
-    primaryImageOfPage: {
-      "@type": "ImageObject",
-      url: primaryImageUrl,
-      contentUrl: primaryImageUrl,
-      width: productPreview?.width ?? 512,
-      height: productPreview?.height ?? 512,
-      caption: primaryImageAlt,
-    },
+    primaryImageOfPage: seoImage,
     isPartOf: {
       "@type": "WebSite",
       name: "PartsON",
@@ -1052,7 +1047,7 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
   }
 
   return (
-    <div className="catalog-directory-page directory-detail-page directory-detail-shell cat-hued py-5 sm:py-7" style={categoryHueStyle(item.groupLabel)}>
+    <div className="catalog-directory-page hub-detail directory-detail-page directory-detail-shell cat-hued py-5 sm:py-7" style={categoryHueStyle(item.groupLabel)}>
       <div key={`${item.groupSlug}/${item.itemSlug}`} className="space-y-4 sm:space-y-5">
         <section className="directory-detail-hero relative overflow-hidden rounded-[30px] border border-white/90 bg-[radial-gradient(circle_at_4%_0%,rgba(20,184,166,0.14),transparent_35%),radial-gradient(circle_at_96%_4%,rgba(14,165,233,0.13),transparent_38%),linear-gradient(138deg,rgba(255,255,255,0.99)_0%,rgba(247,251,254,0.97)_56%,rgba(241,249,247,0.94)_100%)] p-4 shadow-[0_30px_72px_rgba(15,23,42,0.10),0_8px_26px_rgba(13,148,136,0.06)] ring-1 ring-slate-200/60 sm:p-5 lg:p-6">
           <DirectoryHeroBackdrop tone="groups" />
@@ -1210,14 +1205,11 @@ export default async function GroupItemPage({ params }: GroupItemPageProps) {
         <div className={directoryHeaderClass}>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <p className="directory-kicker text-[11px] uppercase text-teal-800">
-                Розподіл за виробниками
-              </p>
               <h2 className="directory-heading mt-1 text-xl text-slate-900 sm:text-2xl">
-                Виробники у категорії {visibleLabel}
+                Виробники в категорії «{visibleLabel}»
               </h2>
               <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
-                На сторінці зібрані бренди, які реально зустрічаються в цій категорії. Це дає змогу перейти або на сторінку виробника, або одразу у вже відфільтрований каталог потрібного бренду.
+                Відкрийте сторінку бренду або перегляньте його товари в цій категорії.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">

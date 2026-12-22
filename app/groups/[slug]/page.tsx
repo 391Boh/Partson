@@ -1,3 +1,5 @@
+import { getCatalogPhotos } from "app/lib/catalog-seo-image";
+import { primaryPageImage } from "app/lib/directory-seo-image";
 import { catalogDescriptionEndings } from "app/lib/catalog-seo-advice";
 import DirectoryCollection from "app/components/DirectoryCollection";
 import CatalogSectionNav from "app/components/CatalogSectionNav";
@@ -301,28 +303,7 @@ const buildGroupDescription = (
   );
 };
 
-const buildGroupHeroDescription = (
-  label: string,
-  productCount: number,
-  _subgroupsCount: number,
-  hasSubgroups: boolean
-) => {
-  const visibleLabel = buildVisibleGroupName(label);
 
-  if (isAccessoriesCatalogGroup(label)) {
-    return "Товари для салону, догляду за авто, ремонту й гаража. Оберіть категорію, порівняйте виробників, характеристики та комплектацію.";
-  }
-
-  if (hasSubgroups) {
-    return `Оберіть групу запчастин у категорії «${visibleLabel}». Далі можна переглянути товари, порівняти виробників, ціну та наявність.`;
-  }
-
-  if (productCount > 0) {
-    return `Відкрийте товари розділу «${visibleLabel}», щоб порівняти характеристики та обрати потрібну запчастину.`;
-  }
-
-  return `Сторінка групи ${visibleLabel} веде у відповідний розділ каталогу PartsON і допомагає швидко знайти потрібні автозапчастини у Львові з доставкою по Україні.`;
-};
 
 const buildGroupHeroDetails = (
   label: string,
@@ -424,6 +405,7 @@ export async function generateMetadata({ params }: GroupPageProps): Promise<Meta
     group.subgroups
   );
   const canonicalPath = buildGroupPagePath(group.slug);
+  const image = (await getCatalogPhotos()).group({ categoryLabel: group.label });
 
   return buildPageMetadata({
     title: buildGroupSeoTitle(group.label),
@@ -441,9 +423,7 @@ export async function generateMetadata({ params }: GroupPageProps): Promise<Meta
       "групи автозапчастин",
     ],
     openGraphTitle: `${buildVisibleGroupName(group.label)} — каталог ${isAccessoriesCatalogGroup(group.label) ? "товарів" : "автозапчастин"} | PartsON`,
-    // The segment's opengraph-image/twitter-image card (1200×630) supplies
-    // og/twitter images; explicit ones here would override it.
-    image: null,
+    image,
     // A group may legitimately have no generated product preview; its
     // category icon still represents it. A group with no public products
     // stays navigable (noindex, follow) like an empty model page; unknown
@@ -485,11 +465,8 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
   }));
   const canonicalPageUrl = `${siteUrl}${pagePath}`;
   const categoryIconPath = getCategoryIconPath(group.label);
-  const productPreview = getGroupProductPreview({ categoryLabel: group.label });
-  const primaryImagePath = productPreview?.url || categoryIconPath;
-  const primaryImageUrl = `${siteUrl}${primaryImagePath}`;
-  const primaryImageAlt =
-    productPreview?.alt || `Категорія автозапчастин «${buildVisibleGroupName(group.label)}»`;
+  const seoImage = primaryPageImage(siteUrl, (await getCatalogPhotos()).group({ categoryLabel: group.label }));
+  const primaryImageAlt = `Категорія автозапчастин «${buildVisibleGroupName(group.label)}»`;
   const visibleGroupLabel = buildVisibleGroupName(group.label);
   const hasSubgroups = group.subgroups.length > 0;
   const description = buildGroupDescription(
@@ -498,12 +475,6 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
     group.subgroups
   );
   const pageTitle = buildGroupTitle(group.label);
-  const pageDescription = buildGroupHeroDescription(
-    group.label,
-    group.productCount,
-    group.subgroupsCount,
-    hasSubgroups
-  );
   const seoCopy = getGroupSeoCopy(group.label, group.productCount, {
     producers: group.topProducers.map((producer) => producer.label),
     topGroups: [...group.subgroups]
@@ -519,22 +490,8 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
     name: pageTitle,
     url: canonicalPageUrl,
     description,
-    image: {
-      "@type": "ImageObject",
-      url: primaryImageUrl,
-      contentUrl: primaryImageUrl,
-      width: productPreview?.width ?? 512,
-      height: productPreview?.height ?? 512,
-      caption: primaryImageAlt,
-    },
-    primaryImageOfPage: {
-      "@type": "ImageObject",
-      url: primaryImageUrl,
-      contentUrl: primaryImageUrl,
-      width: productPreview?.width ?? 512,
-      height: productPreview?.height ?? 512,
-      caption: primaryImageAlt,
-    },
+    image: seoImage,
+    primaryImageOfPage: seoImage,
     inLanguage: "uk-UA",
     about: {
       "@type": "Thing",
@@ -582,7 +539,7 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
   };
 
   return (
-    <div className="catalog-directory-page directory-detail-page directory-detail-shell cat-hued py-5 sm:py-7" style={categoryHueStyle(group.label)}>
+    <div className="catalog-directory-page hub-detail directory-detail-page directory-detail-shell cat-hued py-5 sm:py-7" style={categoryHueStyle(group.label)}>
       <div key={group.slug} className="space-y-4 sm:space-y-5">
         <section className="directory-detail-hero relative overflow-hidden rounded-[30px] border border-white/90 bg-[radial-gradient(circle_at_4%_0%,rgba(20,184,166,0.14),transparent_35%),radial-gradient(circle_at_96%_4%,rgba(14,165,233,0.13),transparent_38%),linear-gradient(138deg,rgba(255,255,255,0.99)_0%,rgba(247,251,254,0.97)_56%,rgba(241,249,247,0.94)_100%)] p-4 shadow-[0_30px_72px_rgba(15,23,42,0.10),0_8px_26px_rgba(13,148,136,0.06)] ring-1 ring-slate-200/60 sm:p-5 lg:p-6">
           <DirectoryHeroBackdrop tone="groups" />
@@ -625,18 +582,14 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
               </div>
 
               <div className="min-w-0">
-
-
                 <h1 className="directory-heading-hero mt-3 text-[2rem] leading-[1.1] text-slate-950 sm:text-[2.45rem]">
                   <HeroTitleText title={pageTitle} />
                 </h1>
                 <p className="mt-3 max-w-4xl text-sm leading-6 text-slate-600 sm:text-[15px]">
-                  {pageDescription}{" "}
-                  У категорії —{" "}
                   <strong>
                     {group.countsKnown
                       ? <>{formatCount(group.productCount)} {pluralizeUk(group.productCount, "товар", "товари", "товарів")}</>
-                      : "товари в каталозі"}
+                      : "Товари в каталозі"}
                   </strong>
                   {group.subgroupsCount > 0 ? (
                     <>
@@ -646,7 +599,7 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
                       </strong>
                     </>
                   ) : null}
-                  .
+                  . Порівняйте ціни й наявність.
                 </p>
                 {/* The pre-order check ("артикул, сторона, застосування") is
                     covered once, in the guide at the foot of the page. */}
@@ -672,7 +625,6 @@ export default async function GroupDetailPage({ params }: GroupPageProps) {
         <section className="directory-panel directory-section-list mt-6" aria-labelledby="group-sections-title">
           <header className="directory-panel-header">
             <h2 id="group-sections-title" className="directory-heading text-2xl text-slate-900">{isAccessoriesCatalogGroup(group.label) ? "Категорії автотоварів" : "Групи запчастин"}</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">Оберіть групу, а за потреби уточніть підгрупу.</p>
           </header>
           {/* One card per group, subgroups listed inside it. Columns instead of
               a grid: a group with many subgroups grows on its own and never

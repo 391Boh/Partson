@@ -77,3 +77,14 @@ export async function getAutoModelPhotosForBrand(brand: string, models: string[]
 export async function getAutoModelPhoto(brand: string, model: string): Promise<AutoModelPhoto | null> {
   return (await loadPhotos()).get(buildAutoModelKey(brand, model)) ?? null;
 }
+
+/** A single manifest lookup for the whole sitemap, with no per-model disk reads. */
+export async function getAutoModelPhotoUrls(keys: Iterable<string>) {
+  const photos = await loadPhotos();
+  const urls = new Map<string, string>();
+  for (const key of keys) {
+    const photo = photos.get(key);
+    if (photo) urls.set(key, photo.srcLarge);
+  }
+  return urls;
+}

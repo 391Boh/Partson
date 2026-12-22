@@ -82,7 +82,8 @@ export const fixCatalogSpelling = (value: string) => {
  * the broken tail (the pages print the years separately).
  */
 export const formatCarModelName = (value: string) =>
-  fixCatalogSpelling((value || "").replace(/\s+,\s.*$/, "").trim() || value || "");
+  fixCatalogSpelling((value || "").replace(/\s+,\s.*$/, "").trim() || value || "")
+    .replace(/\sРеста(?:й(?:л(?:и(?:г|н)?)?)?)?$/iu, " Рестайлінг");
 
 /** A group/category label as shown: spelling, "/" spacing, wording. */
 export const formatCatalogLabel = (value: string) => {

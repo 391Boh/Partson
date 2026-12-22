@@ -9,6 +9,7 @@ import { cache } from "react";
 import { carBrands, type CarBrand } from "app/components/carBrands";
 import { buildAutoModelPath } from "app/lib/catalog-links";
 import { uniqueDirectoryItems } from "app/lib/directory-items";
+import { duplicateModelTargets } from "app/lib/auto-model-redirects";
 import { buildAutoModelKey } from "app/lib/auto-model-keys";
 import { fetchBrandModels, type AutoSeoModelEntry } from "app/lib/auto-seo";
 import {
@@ -696,8 +697,9 @@ export const rankBrandModels = async (brand: string, models: AutoModelListEntry[
 };
 
 export const getRankedBrandModels = cache(async (brand: string) => {
-  const data = await getModelsForBrand(brand);
-  return rankBrandModels(brand, data?.models ?? []);
+  const [data, keys] = await Promise.all([getModelsForBrand(brand), getIndexableAutoModelKeys()]);
+  const models = data?.models.filter(({ name }) => canonicalAutoModel(brand, name, keys) === name);
+  return rankBrandModels(brand, models ?? []);
 });
 
 // The make's model families that fit the most products ("Lanos", "Aveo",
@@ -1024,6 +1026,22 @@ export async function collectIndexableModelKeys(verified: string[], previous: st
   return keys;
 }
 
+const canonicalAutoModel = (brand: string, model: string, indexable?: ReadonlySet<string> | null) => {
+  const target = duplicateModelTargets.get(buildAutoModelKey(brand, model));
+  return target && indexable?.has(buildAutoModelKey(brand, target)) ? target : model;
+};
+
+// Match the original URL even after 1C drops the malformed row.
+export function autoModelRedirect(brand: string, slug: string, keys: ReadonlySet<string> | null) {
+  for (const [key, target] of duplicateModelTargets) {
+    const [make, alias] = key.split("::");
+    if (make === brand && buildPlainSeoSlug(alias) === slug && keys?.has(buildAutoModelKey(make, target))) {
+      return buildAutoModelPath(make, target);
+    }
+  }
+  return null;
+}
+
 type AutoSearchSnapshot = { verified: Set<string>; indexable: Set<string> };
 let lastSnapshot: AutoSearchSnapshot | null = null;
 let lastSource = "";
@@ -1039,6 +1057,13 @@ const readAutoSearchSnapshot = cache(async () => {
     const selected: string[] = Array.isArray(data.indexableKeys)
       ? data.indexableKeys : await collectIndexableModelKeys([...verified]);
     const indexable = new Set(selected.filter(key => verified.has(key)));
+    for (const key of duplicateModelTargets.keys()) {
+      const [brand, model] = key.split("::");
+      if (canonicalAutoModel(brand, model, indexable) !== model) {
+        indexable.delete(key);
+        verified.delete(key);
+      }
+    }
     lastSource = text;
     lastSnapshot = { verified, indexable };
   } catch {

@@ -2,7 +2,8 @@
 
 import Image from "next/image";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { ArrowRight, Search, X } from "lucide-react";
+import DirectorySearch from "app/components/DirectorySearch";
+import { ArrowRight } from "lucide-react";
 
 import { uniqueDirectoryItems } from "app/lib/directory-items";
 import SmartLink from "app/components/SmartLink";
@@ -377,30 +378,18 @@ export default function GroupsDirectoryClient({
                 </div>
               </div>
             ) : (
-              <div className="gdir-head__intro">
-                <h2 className="gdir-head__title">Оберіть систему автомобіля</h2>
-                <p className="gdir-head__lead">Відкрийте систему — побачите всі її групи з фото товарів.</p>
-                {/* Totals are in the hero right above; not repeated here. */}
+              <div className="hub-heading">
+                <h2>Категорії</h2>
+                <span role="status">{countNode(visibleCategories.length, "категорія", "категорії", "категорій")}</span>
               </div>
             )}
 
-            <label className="gdir-search">
-              <Search size={18} className="gdir-search__icon" aria-hidden="true" />
-              <input
-                type="search"
-                value={searchTerm}
-                onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder={activeCategory ? "Пошук у цій категорії" : "Знайти категорію, групу або деталь"}
-                aria-label={activeCategory ? `Пошук груп у категорії ${activeLabel}` : "Пошук по категоріях і групах"}
-                className="gdir-search__input"
-                data-search="true"
-              />
-              {searchTerm ? (
-                <button type="button" onClick={() => setSearchTerm("")} aria-label="Очистити пошук" className="gdir-search__clear">
-                  <X size={16} />
-                </button>
-              ) : null}
-            </label>
+            <DirectorySearch
+              label={activeCategory ? 'Пошук у категорії «' + activeLabel + '»' : "Пошук за категоріями й групами"}
+              placeholder={activeCategory ? "Пошук у цій категорії" : "Категорія, група або деталь"}
+              value={searchTerm}
+              onChange={setSearchTerm}
+            />
           </div>
 
           <div className="gdir-body">
@@ -412,7 +401,6 @@ export default function GroupsDirectoryClient({
                   <meta itemProp="numberOfItems" content={String(visibleCategories.length)} />
                   {visibleCategories.map((group, index) => {
                     const label = visibleGroupName(group.label);
-                    const top = [...group.subgroups].sort((a, b) => b.productCount - a.productCount).slice(0, 3);
                     return (
                       <li key={group.slug} className="gdir-cat" style={hueStyle(group.label)} itemProp="itemListElement" itemScope itemType="https://schema.org/ListItem">
                         <meta itemProp="position" content={String(index + 1)} />
@@ -440,13 +428,6 @@ export default function GroupsDirectoryClient({
                             </span>
                           </span>
                           <span className="gdir-cat__foot">
-                            {top.length > 0 ? (
-                              <span className="gdir-cat__chips" aria-hidden="true">
-                                {top.map((subgroup) => (
-                                  <span key={subgroup.slug}>{visibleGroupName(subgroup.label)}</span>
-                                ))}
-                              </span>
-                            ) : null}
                             <span className="gdir-cat__go" aria-hidden="true">
                               <ArrowRight size={18} strokeWidth={2.4} />
                             </span>

@@ -1,3 +1,4 @@
+import { modelSeoImage, primaryPageImage } from "app/lib/directory-seo-image";
 import { getCarModelMarketAlias } from "app/lib/car-model-aliases";
 import DirectoryCollection from "app/components/DirectoryCollection";
 import { formatCarModelName } from "app/lib/catalog-label-format";
@@ -6,7 +7,7 @@ import DirectoryHeroBackdrop from "app/components/DirectoryHeroBackdrop";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { ChevronDown, ChevronRight, Layers3, PackageSearch, ShieldCheck } from "lucide-react";
 
 import CatalogSeoTextSection from "app/components/CatalogSeoTextSection";
@@ -33,6 +34,7 @@ import {
   buildAutoModelKey,
   findCarModelInBrand,
   assertModelBreakdownAvailable,
+  autoModelRedirect,
   getIndexableAutoModelKeys,
   getModelGroupBreakdown,
   getVerifiedAutoModelKeys,
@@ -158,8 +160,7 @@ const displayModel = (model: string) => formatCarModelName(model);
 // so the count and then "ціни" give way before the model and years do.
 const MODEL_TITLE_MAX_LENGTH = 65 - " | PartsON".length;
 // People search generations in digits ("focus 2", "golf 4", "т5" aside):
-// "Focus II" also reads as "Focus 2" in the title and snippet. "I" alone is
-// left out — nobody searches "Mulsanne 1".
+// Keep these alternatives in keywords without repeating the model in snippets.
 const ROMAN_GENERATIONS: Record<string, number> = { II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 };
 const arabicModelAlias = (display: string) => {
   const match = display.match(/^(.+?)\s+(II|III|IV|V|VI|VII|VIII|IX|X)(?=\s|$)/u);
@@ -170,23 +171,17 @@ const arabicModelAlias = (display: string) => {
 // Market generation name ("A7", "Camry 70", "J11") — how people search.
 const marketModelAlias = (brand: string, model: string) => getCarModelMarketAlias(brand, displayModel(model));
 
-// Every alias people search by: market name first, then "Octavia 3". A
-// market name that is itself "<model> <number>" ("Camry 70") replaces the
-// Roman-numeral one ("Camry 8"), which nobody searches.
-const modelAliases = (brand: string, model: string) => {
-  const market = marketModelAlias(brand, model);
-  const arabic = arabicModelAlias(displayModel(model));
-  const sameModel = market && arabic && market.split(" ")[0] === arabic.split(" ")[0];
-  return [market, sameModel ? "" : arabic].filter(Boolean);
+// Only add a distinct chassis code. Repeating the model as "Octavia III
+// (Octavia 3)" would displace the production years or price information.
+const generationCode = (brand: string, model: string) => {
+  const alias = marketModelAlias(brand, model);
+  return alias && !alias.includes(" ") && !displayModel(model).split(/\s+/u).includes(alias) ? alias : "";
 };
 
 const buildModelTitle = (brand: string, model: string, facts: ModelSeoFacts) => {
   const years = formatModelYears(facts.years);
-  const aliases = modelAliases(brand, model);
-  // Both aliases, then only the first (market name wins), then none.
-  const aliasVariants = [aliases.join(", "), aliases[0] ?? "", ""].filter(
-    (value, index, all) => all.indexOf(value) === index,
-  );
+  const code = generationCode(brand, model);
+  const aliasVariants = code ? [code, ""] : [""];
   const build = (alias: string) =>
     `Запчастини ${brand} ${displayModel(model)}${alias ? ` (${alias})` : ""}${years ? ` ${years}` : ""}`;
   const name = build("");
@@ -201,14 +196,14 @@ const buildModelTitle = (brand: string, model: string, facts: ModelSeoFacts) => 
 
 const buildModelGroupsDescription = (brand: string, model: string, facts: ModelSeoFacts) => {
   const years = formatModelYears(facts.years);
-  const note = [...modelAliases(brand, model), years].filter(Boolean).join(", ");
+  const note = [generationCode(brand, model), years].filter(Boolean).join(", ");
   const car = `${formatCarBrandWithCyrillic(brand)} ${displayModel(model)}${note ? ` (${note})` : ""}`;
   if (facts.products === 0) {
     return `Запчастини для ${car}: підбір деталей за моделлю та VIN, оригінали й аналоги з цінами в каталозі PartsON. Доставка по Україні, самовивіз у Львові.`;
   }
   // Two systems keep the delivery note inside the 160-character snippet.
   const systems = formatSystems(facts.systems, 2);
-  return `Запчастини для ${car}: ${formatCount(facts.products)} ${pluralize(facts.products, "товар", "товари", "товарів")} у ${formatCount(facts.groups)} ${pluralize(facts.groups, "групі", "групах", "групах")}${systems ? ` — ${systems}` : ""}. Ціни, фото, оригінали й аналоги. Доставка по Україні, Львів.`;
+  return `Запчастини для ${car}: ${formatCount(facts.products)} ${pluralize(facts.products, "товар", "товари", "товарів")} у ${formatCount(facts.groups)} ${pluralize(facts.groups, "групі", "групах", "групах")}${systems ? ` — ${systems}` : ""}. Ціни, фото, оригінали й аналоги. Доставка по Україні та самовивіз у Львові.`;
 };
 
 async function resolveBrandAndModel(params: Promise<AutoModelPageParams>) {
@@ -216,10 +211,13 @@ async function resolveBrandAndModel(params: Promise<AutoModelPageParams>) {
   const brandEntry = findCarBrandBySlug(brandSlug);
   if (!brandEntry) return null;
 
+  const indexable = await getIndexableAutoModelKeys();
+  const redirect = autoModelRedirect(brandEntry.name, modelSlug, indexable);
+  if (redirect) permanentRedirect(redirect);
   const model = await findCarModelInBrand(brandEntry.name, modelSlug);
   if (!model) return null;
 
-  return { brand: brandEntry.name, brandEntry, model };
+  return { brand: brandEntry.name, brandEntry, model, indexable };
 }
 
 export async function generateMetadata({ params }: AutoModelPageProps): Promise<Metadata> {
@@ -232,14 +230,14 @@ export async function generateMetadata({ params }: AutoModelPageProps): Promise<
     };
   }
 
-  const { brand, model } = resolved;
+  const { brand, model, indexable: indexableKeys } = resolved;
   // getModelGroupBreakdown is React cache()-wrapped, so calling it here and
   // again in the page body for the same (brand, model) is deduped within the
   // same request — no extra 1C round-trip, just a richer, accurate description.
-  const [breakdown, indexableKeys, years] = await Promise.all([
+  const [breakdown, years, modelPhoto] = await Promise.all([
     getModelGroupBreakdown(brand, model),
-    getIndexableAutoModelKeys(),
     getCarModelYears(brand, model),
+    getAutoModelPhoto(brand, model),
   ]);
   assertModelBreakdownAvailable(breakdown, brand, model);
   const { groups } = breakdown;
@@ -281,9 +279,7 @@ export async function generateMetadata({ params }: AutoModelPageProps): Promise<
       "підбір автозапчастин за моделлю",
     ],
     openGraphTitle: `${title} | PartsON`,
-    // The segment's opengraph-image/twitter-image card (1200×630) supplies
-    // og/twitter images; explicit ones here would override it.
-    image: null,
+    image: modelSeoImage(brand, model, modelPhoto),
   });
 }
 
@@ -704,16 +700,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
     url: `${siteUrl}${modelPath}`,
     inLanguage: "uk-UA",
     isPartOf: { "@type": "WebSite", name: "PartsON", url: siteUrl },
-    // The segment's 1200×630 card with the make's logo — the picture this
-    // page should get in results (the logo itself is an SVG, which Google
-    // rarely uses as a thumbnail).
-    primaryImageOfPage: {
-      "@type": "ImageObject",
-      url: `${siteUrl}${modelPath}/opengraph-image/card`,
-      width: 1200,
-      height: 630,
-      caption: `Запчастини ${brand} ${displayModel(model)}`,
-    },
+    primaryImageOfPage: primaryPageImage(siteUrl, modelSeoImage(brand, model, modelPhoto)),
     // The group cards open filtered /katalog?search= URLs, which robots.txt
     // keeps out of the index: the list Google reads names the product pages
     // shown here instead (verified fitment first), which it can crawl.

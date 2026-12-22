@@ -33,6 +33,8 @@ const LATIN_FOR_CYRILLIC: Record<string, string> = {
 const latinWord = (word: string, hForG = false) => Array.from(word.toLocaleLowerCase("uk-UA"))
   .map(letter => (hForG && letter === "г" ? "h" : LATIN_FOR_CYRILLIC[letter] ?? letter)).join("");
 const nameMentionsMaker = (name: string, maker: string) => {
+  const first = maker.split(/\s+/u)[0];
+  if (/^[A-Z]{3}$/iu.test(first) && contains(name, first)) return true;
   const brandWords = maker.toLocaleLowerCase("uk-UA").split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 4);
   if (!brandWords.length) return false;
   const words = name.toLocaleLowerCase("uk-UA").split(/[^\p{L}\p{N}'’]+/u).filter(Boolean);
@@ -40,17 +42,23 @@ const nameMentionsMaker = (name: string, maker: string) => {
   return spelled.has(brandWords[0]) || (brandWords.length === 1 && spelled.has(brandWords[0].replace(/[^\p{L}\p{N}]/gu, "")));
 };
 const identityParts = (producer?: string, article?: string) => {
-  const maker = clean(producer).replace(/^(?:no[ _-]*brand|partson)$/iu, "");
+  const maker = clean(producer).replace(/^(?:no[ _-]*brand|partson|без бренду|-)$/iu, "");
   const code = clean(article);
   return [maker && code && articleCarriesMaker(code, maker) ? "" : maker, code];
 };
+// Only trim the label. Never cut a word or a dimension in half.
 const short = (value: string, length: number) => {
   if (value.length <= length) return value;
-  const slice = value.slice(0, length);
-  const boundary = slice.lastIndexOf(" ");
-  // Supplier abbreviations (ручн., гальм.) are not sentence endings.
-  const end = boundary >= length * 0.65 ? boundary : length - 1;
-  return `${slice.slice(0, end).replace(/[\s,;:]+$/u, "")}…`;
+  const boundary = value.lastIndexOf(" ", length);
+  if (boundary <= 0) return value;
+  return value.slice(0, boundary).replace(/[\s,;:/+–—-]+$/u, "")
+    .replace(/\s+(?:і|та|з|із|зі|в|у|на|для|до|по|від)$/iu, "");
+};
+
+const missingIdentity = (label: string, producer?: string, article?: string) => {
+  const [maker, code] = identityParts(producer, article);
+  return [maker && !nameMentionsMaker(label, maker) ? maker : "", code]
+    .filter(value => value && !contains(label, value));
 };
 
 type ProductIdentity = { productName?: string; producer?: string; article?: string; category?: string; group?: string; subGroup?: string };
@@ -114,7 +122,11 @@ export function buildProductSeoHeading(input: ProductHeadingInput) {
 }
 
 export function buildProductSeoTitle(input: ProductHeadingInput) {
-  const { part, code, maker, vehicle } = headingParts(input);
+  const { part: label, code, maker, vehicle } = headingParts(input);
+  // Open-ended supplier dates like "08.82-" are not complete title text.
+  const part = label.replace(/\s+(?:(?:0[1-9]|1[012])[./])?(?:\d{2}|(?:19|20)\d{2})-$/u, "")
+    .replace(/(\b[A-Z]\d)-$/u, "$1")
+    .replace(/[\s/]+$/u, "") || label;
   const article = code && !contains(part, code) ? code : "";
   const withHead = (makerShown: string) => {
     const identity = [article, makerShown].filter(Boolean).join(" ");
@@ -130,7 +142,7 @@ export function buildProductSeoTitle(input: ProductHeadingInput) {
     for (const head of from) {
       for (const tail of tails) {
         if (!tail) continue;
-        const title = head + " " + tail;
+        const title = head + " " + tail.replace(/\s+\d{2}-$/u, "").replace(/[\s/]+$/u, "");
         if (title.length <= SEO_TITLE_MAX_LENGTH) return title;
       }
     }
@@ -141,7 +153,7 @@ export function buildProductSeoTitle(input: ProductHeadingInput) {
     }
   }
   // Still too long (a long supplier name): cut at a whole word, no "…".
-  return fitSeoTitle(withHead(""), SEO_TITLE_MAX_LENGTH);
+  return fitSeoTitle(withHead(""), SEO_TITLE_MAX_LENGTH).replace(/[\s/]+$/u, "");
 }
 
 // The part itself, as people name it: the leading Ukrainian words of the 1C
@@ -289,9 +301,8 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
   // boilerplate for the accessory catalog.
   if (getCatalogSelectionGuide(options.subGroup, options.group) || isAccessoriesCatalogGroup(options.category || "")) {
     const label = name || clean(options.subGroup || options.group) || "Автотовар";
-    const identity = identityParts(options.producer, options.article)
-      .filter(value => value && !contains(label, value)).join(" — ");
-    const identitySuffix = identity ? ` ${identity.replace(/ — /g, " ")}` : "";
+    const identity = missingIdentity(label, options.producer, options.article).join(" ");
+    const identitySuffix = identity ? ` ${identity}` : "";
     const budget = DESCRIPTION_MAX_LENGTH - buyLead("").length - identitySuffix.length;
     return trimSeoDescription(buyLead(`${short(label, Math.max(20, budget))}${identitySuffix}`));
   }
@@ -352,6 +363,6 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
 
 export function buildProductImageAlt(options: ProductIdentity) {
   const name = fixCatalogSpelling(clean(buildVisibleProductName(options.productName || "Автозапчастина")));
-  const identity = [clean(options.producer), clean(options.article)].filter(value => value && !contains(name, value));
+  const identity = missingIdentity(name, options.producer, options.article);
   return [name, ...identity].join(" — ");
 }

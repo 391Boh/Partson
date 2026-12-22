@@ -42,8 +42,9 @@ try {
   for (const { slug, label } of producers) {
     const props = { params: Promise.resolve({ slug }) };
     const meta = await page.generateMetadata(props);
-    assert.ok(meta.title.absolute.startsWith(label + " каталог"));
-    assert.ok(meta.title.absolute.length <= 65 && meta.description.length <= 160);
+    assert.ok(meta.title.absolute.startsWith(label + " — "));
+    assert.ok(meta.title.absolute.includes("фільтри"));
+    assert.ok(meta.title.absolute.length <= 60 && meta.description.length <= 160);
     assert.match(meta.description, /25 товарів/);
     if (label === "KYB") assert.match(meta.description, /Каяба/);
     const nodes = [...walk(await page.default(props))];

@@ -173,3 +173,23 @@ assert.doesNotMatch(complete, /NO BRAND/);
   assert.equal((fit.match(/Alpina B10/g) || []).length, 1, fit);
   console.log('Title fitting passed: 60 characters at a clause or word, no "…", no repeated maker or model.');
 }
+
+// The article and genuine series name survive even when supplier data repeats a brand.
+{
+  const { buildProductImageAlt } = load("app/lib/product-seo-copy.ts");
+  const { normalizeProductDisplayName } = load("app/lib/product-display-name.ts");
+  const { formatCarModelName } = load("app/lib/catalog-label-format.ts");
+  assert.equal(normalizeProductDisplayName("Трос ручн. гальма Caddy"), "Трос ручного гальма Caddy");
+  assert.equal(formatCarModelName("A4 allroad IV B8 Рестайли"), "A4 allroad IV B8 Рестайлінг");
+  for (const [brand, producer] of [["Alloid", "ALLOID BUILDING TOOLS"], ["TJG", "TJG AUTO TOOLS"]]) {
+    const productName = "Затискач для кузовних робіт " + brand;
+    const input = { productName, producer, article: "D4-101", category: "Інше", group: "Ручний інструмент" };
+    for (const text of [buildProductMetaDescription(input), buildProductImageAlt(input)]) {
+      assert.equal(text.match(new RegExp(brand, "ig"))?.length, 1, text);
+      assert.ok(text.includes("D4-101"), text);
+    }
+  }
+  assert.equal(buildProductImageAlt({ productName: "Ароматизатор POM POM", producer: "NO BRAND", article: "A-1" }),
+    "Ароматизатор POM POM — A-1");
+  assert.doesNotMatch(buildProductSeoTitle({ name: "Трос спідометра Passat 08.82-", article: "AD55" }), /08\.82-/);
+}

@@ -67,7 +67,8 @@ import {
   buildProductImageBatchKey,
   buildProductImagePath,
 } from "app/lib/product-image-path";
-import { buildProductPhotoPath } from "app/lib/product-image-variant-path";
+import { primaryPageImage } from "app/lib/directory-seo-image";
+import { getCatalogPhotos } from "app/lib/catalog-seo-image";
 import { buildProductPath, buildVisibleProductName } from "app/lib/product-url";
 import { isPublicCatalogProduct, withoutCostPrice } from "app/lib/public-catalog-product";
 import { getProducerSeoCopy, isIndexableManufacturerPage } from "app/lib/seo-copy";
@@ -348,13 +349,20 @@ const rankManufacturerSeoGroups = (groups: ManufacturerSeoGroup[]) =>
     ).values()
   );
 
+const manufacturerPageImage = async (producer: ManufacturerPageData) =>
+  (await getCatalogPhotos()).manufacturer(producer.label) ??
+  resolveProducerSocialImage(producer.label, producer.logoPath);
+
+const manufacturerName = (label: string) =>
+  /^no[ _-]*brand$/iu.test(label.trim()) ? "Товари без бренду" : normalizeValue(label);
+
 // Brand searches are usually brand + part ("abe колодки", "febi важіль"), so
 // the <title> names the brand's biggest groups when they fit. Some producer
 // labels run long (e.g. "INTERNATIONAL RADIATORS", 23 chars) —
 // buildFirstFittingSeoTitle steps down to shorter tails rather than risk a
 // Google-truncated title once the layout's " | PartsON" template is added.
 const buildManufacturerTitle = (label: string, groups: ManufacturerSeoGroup[] = []) => {
-  const name = normalizeValue(label);
+  const name = manufacturerName(label);
   const [first, second] = rankManufacturerSeoGroups(groups);
   const tails = [
     ...(first && second ? [" — " + first + ", " + second] : []),
@@ -362,7 +370,7 @@ const buildManufacturerTitle = (label: string, groups: ManufacturerSeoGroup[] = 
     " — запчастини, ціни у Львові",
     " — запчастини",
   ];
-  return buildFirstFittingSeoTitle(name + " каталог", tails, 65);
+  return buildFirstFittingSeoTitle(name, tails);
 };
 
 const buildManufacturerDescription = (
@@ -371,7 +379,7 @@ const buildManufacturerDescription = (
   groups: ManufacturerSeoGroup[],
   groupsCount: number
 ) => {
-  const normalizedLabel = /^kyb$/i.test(label.trim()) ? "KYB (Каяба)" : normalizeValue(label);
+  const normalizedLabel = /^kyb$/i.test(label.trim()) ? "KYB (Каяба)" : manufacturerName(label);
   const productCountLabel =
     productCount > 0
       ? formatCountedWord(productCount, "товар", "товари", "товарів")
@@ -392,7 +400,7 @@ const buildManufacturerDescription = (
   return pickFittingSeoDescription(
     [3, 2, 1, 0].flatMap((namedCount) =>
       endings.map(
-        (tail) => `У каталозі ${normalizedLabel} — ${productCountLabel}${buildGroupsClause(namedCount)}${tail}`
+        (tail) => `${normalizedLabel} в каталозі PartsON: ${productCountLabel}${buildGroupsClause(namedCount)}${tail}`
       )
     )
   );
@@ -1303,22 +1311,7 @@ export async function generateMetadata({
     )
   );
 
-  // Brand logos are mostly SVG, which Google and social previews don't take
-  // as a page image; a real photo of one of the brand's products gives the
-  // result a thumbnail instead of the generic site card.
-  const productPhoto = resolveProducerSocialImage(producer.label, producer.logoPath)
-    ? null
-    : (await getManufacturerTopProductsFromSnapshot(producer.label).catch(
-        () => [] as CatalogProduct[]
-      )).find((product) => product.hasPhoto === true && product.code);
-  const producerImage =
-    resolveProducerSocialImage(producer.label, producer.logoPath) ??
-    (productPhoto
-      ? {
-          url: buildProductPhotoPath(productPhoto),
-          alt: `${buildVisibleProductName(productPhoto.name)} — ${producer.label}`,
-        }
-      : null);
+  const producerImage = await manufacturerPageImage(producer);
 
   return buildPageMetadata({
     title,
@@ -1492,7 +1485,7 @@ export default async function ManufacturerDetailPage({
   // phrased that way. "виробника" was also redundant: the whole page is
   // already about this one producer, so the H1 doesn't need to spell that
   // out again on top of the brand name it already leads with.
-  const h1Title = `${producer.label} — каталог автозапчастин`;
+  const h1Title = `${manufacturerName(producer.label)} — каталог автозапчастин`;
   const manufacturerJsonLdGroups = producer.topCategories?.length
     ? producer.topCategories.flatMap((category) =>
         category.groups.map((group) => ({ group, categoryLabel: category.label }))
@@ -1502,6 +1495,7 @@ export default async function ManufacturerDetailPage({
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
+    primaryImageOfPage: primaryPageImage(siteUrl, await manufacturerPageImage(producer)),
     "@id": `${canonicalPageUrl}#collection-page`,
     name: pageTitle,
     url: canonicalPageUrl,
@@ -1668,7 +1662,7 @@ export default async function ManufacturerDetailPage({
   };
 
   return (
-    <div className={`${catalogPageBackgroundClass} directory-detail-page min-h-screen py-5 sm:py-7`}>
+    <div className={`${catalogPageBackgroundClass} hub-detail directory-detail-page min-h-screen py-5 sm:py-7`}>
       <div className="directory-detail-shell">
       <div key={producer.slug} className="space-y-4 sm:space-y-5">
         <section className="manufacturer-hero-section directory-detail-hero relative overflow-hidden rounded-[30px] border border-white/90 bg-[radial-gradient(circle_at_5%_0%,rgba(14,165,233,0.13),transparent_36%),radial-gradient(circle_at_95%_4%,rgba(20,184,166,0.12),transparent_38%),linear-gradient(138deg,rgba(255,255,255,0.99)_0%,rgba(247,251,254,0.97)_56%,rgba(242,249,248,0.94)_100%)] p-4 shadow-[0_30px_72px_rgba(15,23,42,0.10),0_8px_26px_rgba(14,165,233,0.055)] ring-1 ring-slate-200/60 sm:p-5 lg:p-6">
@@ -1718,26 +1712,13 @@ export default async function ManufacturerDetailPage({
               </div>
 
               <div className="min-w-0">
-                {/* One identity badge instead of three — the other two
-                    ("Каталог бренду {label} з переходом до груп і
-                    категорій", "Групи, підгрупи і товари") only restated
-                    the H1 right below them and the stat tiles to the
-                    right. */}
-                <span className={directoryBadgeClass}>Сторінка виробника</span>
-
                 <h1 className="directory-heading-hero mt-3 text-[2rem] leading-[1.1] text-slate-950 sm:text-[2.45rem]">
                   <HeroTitleText title={h1Title} />
                 </h1>
                 <p className="mt-3 max-w-4xl text-sm leading-6 text-slate-600 sm:text-[15px]">
-                  У каталозі PartsON —{" "}
-                  <strong>
-                    {formatCountedWord(totalProductCount, "товар", "товари", "товарів")} {producer.label}
-                  </strong>
-                  . Знайдіть деталь за назвою чи артикулом
-                  {producer.groupsCount > 1
-                    ? ` або оберіть одну з ${formatCount(producer.groupsCount)} груп нижче`
-                    : " або оберіть групу нижче"}
-                  . Перед замовленням звірте артикул і застосування до вашого авто.
+                  <strong>{formatCountedWord(totalProductCount, "товар", "товари", "товарів")}</strong>
+                  {producer.groupsCount > 0 && <> у {formatCountedWord(producer.groupsCount, "групі", "групах", "групах")}</>}.
+                  {" "}Шукайте за назвою або артикулом.
                 </p>
 
                 {/* A plain GET form into the catalog with this brand already
@@ -1799,9 +1780,6 @@ export default async function ManufacturerDetailPage({
         <section id="manufacturer-groups" className={`${directoryPanelClass} scroll-mt-24`}>
           <div className={directoryHeaderClass}>
             <div>
-              <p className={directoryBadgeClass}>
-                Структура каталогу бренду
-              </p>
               <h2 className={directoryTitleClass}>
                 {producer.topCategories?.length
                   ? hasAnySubgroups
@@ -1811,11 +1789,7 @@ export default async function ManufacturerDetailPage({
                     ? `Групи та підгрупи ${producer.label}`
                     : `Групи товарів ${producer.label}`}
               </h2>
-              <p className={directoryDescriptionClass}>
-                {producer.topCategories?.length
-                  ? "Відкрийте всю категорію або одразу потрібну групу — каталог покаже лише товари цього виробника."
-                  : "Кожна група веде до розділу каталогу лише з товарами цього виробника."}
-              </p>
+
             </div>
           </div>
 

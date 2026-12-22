@@ -51,7 +51,7 @@ export default function DirectoryPagination({ page, pageCount, total, pageSize, 
   const pages = [...new Set([1, windowStart, windowStart + 1, windowStart + 2, pageCount])].filter(n => n >= 1 && n <= pageCount).sort((a, b) => a - b);
   const scrollToList = () => {
     // Return to the search and list heading rather than the top of the page.
-    const panel = footer.current?.closest<HTMLElement>(".directory-panel") || footer.current?.closest<HTMLElement>(".directory-collection");
+    const panel = footer.current?.closest<HTMLElement>(".directory-panel, .hub-list") || footer.current?.closest<HTMLElement>(".directory-collection");
     if (!panel) return;
     const header = document.querySelector("header");
     const inset = document.querySelector(".dir-bar")?.getBoundingClientRect().bottom ?? header?.getBoundingClientRect().height ?? 64;

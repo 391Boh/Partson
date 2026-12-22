@@ -78,7 +78,7 @@ const TYPO_REPLACEMENTS: Array<[RegExp, string]> = [
 
 const WORD_REPLACEMENTS: Array<[RegExp, string]> = [
   ...TYPO_REPLACEMENTS,
-  [/(?<![\p{L}\p{N}])ручн\.\s*гальм\.?(?![\p{L}])/giu, "ручного гальма"],
+  [/(?<![\p{L}\p{N}])ручн\.\s*гальм(?:а|\.)?(?![\p{L}])/giu, "ручного гальма"],
   [/(?<![\p{L}\p{N}])ручн\.(?![\p{L}])/giu, "ручного гальма"],
   [/(?<![\p{L}\p{N}])гальм\.(?![\p{L}])/giu, "гальма"],
   [/(?<![\p{L}\p{N}])с\/блок/giu, "сайлентблок"],

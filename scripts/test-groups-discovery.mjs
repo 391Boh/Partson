@@ -38,6 +38,8 @@ const sitemap = compile("app/lib/sitemap-sections.ts", {
   "server-only": {}, "react": { cache: fn => fn }, "next/cache": { unstable_cache: fn => fn },
   "app/components/brandsData": { brands: [] }, "app/components/carBrands": { carBrands: [] },
   "app/inform/section-config": {}, "app/lib/auto-seo": {}, "app/lib/auto-directory-data": {},
+  "app/lib/auto-model-images/read": {}, "app/lib/directory-seo-image": { directorySeoImage: () => ({ url: "/groups.webp" }) },
+  "app/lib/catalog-seo-image": { getCatalogPhotos: async () => ({ group: () => ({ url: "/category.svg" }) }) },
   "app/lib/brand-logo": {}, "app/lib/catalog-links": { buildGroupItemPath }, "app/lib/catalog-seo": {},
   "app/lib/category-icons": { getCategoryIconPath: () => "/category.svg" },
   "app/lib/groups-directory-data": directory, "app/lib/manufacturers-directory-data": {},

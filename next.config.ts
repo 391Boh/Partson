@@ -1,5 +1,26 @@
+import { readFile } from "node:fs/promises";
+import { duplicateModelTargets } from "./app/lib/auto-model-redirects";
+import { buildPlainSeoSlug } from "./app/lib/seo-slug";
 import { networkInterfaces } from "node:os";
 import type { NextConfig } from "next";
+
+// Send HTTP 308 before streaming the page shell. A missing build snapshot
+// leaves the same eligibility check to the request-time page handler.
+async function autoRedirects() {
+  const file = process.env.AUTO_MODEL_SITEMAP_SNAPSHOT_PATH || ".cache/auto-model-sitemap.json";
+  const snapshot = await readFile(file, "utf8").then(text => JSON.parse(text)).catch(() => null);
+  if (!Array.isArray(snapshot?.indexableKeys) || !Array.isArray(snapshot.verifiedKeys)) return [];
+  const destinations = new Set<string>(snapshot.indexableKeys);
+  const verified = new Set<string>(snapshot.verifiedKeys);
+  if (snapshot.verifiedCount != null && snapshot.verifiedCount !== verified.size) return [];
+  return Array.from(duplicateModelTargets).flatMap(([key, target]) => {
+    const [make, alias] = key.split("::");
+    const canonical = make + "::" + target;
+    if (!destinations.has(canonical) || !verified.has(canonical)) return [];
+    const base = "/auto/" + buildPlainSeoSlug(make) + "/";
+    return [{ source: base + buildPlainSeoSlug(alias), destination: base + buildPlainSeoSlug(target), permanent: true }];
+  });
+}
 
 // Static IPs go stale the moment the dev machine joins a different Wi-Fi/
 // hotspot — every past network's address was hardcoded here and each new
@@ -160,6 +181,7 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      ...(await autoRedirects()),
       {
         source: "/inform",
         destination: "/inform/delivery",

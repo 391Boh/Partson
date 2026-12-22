@@ -1,5 +1,6 @@
+import { directorySeoImage, primaryPageImage } from "app/lib/directory-seo-image";
 import type { Metadata } from "next";
-import { Factory, PackageSearch, Search, Tags } from "lucide-react";
+import { ChevronDown, Factory, PackageSearch, Search, Tags } from "lucide-react";
 
 import CatalogHubHero from "app/components/CatalogHubHero";
 import CatalogSeoTextSection from "app/components/CatalogSeoTextSection";
@@ -55,12 +56,12 @@ export async function generateMetadata(): Promise<Metadata> {
     await getFullManufacturersDirectoryData();
 
   return buildPageMetadata({
-    title: clientProducers.length > 0 ? `Бренди автозапчастин: ${clientProducers.length} ${pluralizeUk(clientProducers.length, "виробник", "виробники", "виробників")} у Львові` : "Бренди автозапчастин",
+    title: "Виробники автозапчастин — каталог брендів",
     description: buildManufacturersPageDescription(
       clientProducers.length,
       indexedBrands,
       indexedProducts,
-      [...clientProducers].sort((a, b) => b.productCount - a.productCount).map((producer) => producer.label)
+      [...clientProducers].sort((a, b) => b.productCount - a.productCount).map((producer) => producer.label).filter(label => !/^no[ _-]*brand$/iu.test(label))
     ),
     canonicalPath: "/manufacturers",
     keywords: [
@@ -79,22 +80,21 @@ export async function generateMetadata(): Promise<Metadata> {
       "оригінальні запчастини та аналоги",
     ],
     openGraphTitle: "Бренди автозапчастин | PartsON",
-    image: {
-      url: "/opengraph-partson-v4.jpg",
-      alt: "PartsON - бренди і виробники автозапчастин",
-    },
+    image: directorySeoImage("manufacturers"),
   });
 }
 
 export default async function ManufacturersPage() {
   const siteUrl = getSiteUrl();
-  const { clientProducers, indexedProducts, hasIndexedCounts } =
+  const { clientProducers, hasIndexedCounts } =
     await getFullManufacturersDirectoryData();
-  const totalBrandsLabel = clientProducers.length.toLocaleString("uk-UA");
-  const indexedProductsLabel = indexedProducts.toLocaleString("uk-UA");
+  const alphabetical = clientProducers
+    .map(({ label, slug }) => ({ slug, label: /^no[ _-]*brand$/iu.test(label) ? "Без бренду" : label }))
+    .sort((a, b) => a.label.localeCompare(b.label, "uk"));
   const manufacturersStructuredData = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
+    primaryImageOfPage: primaryPageImage(siteUrl, directorySeoImage("manufacturers")),
     "@id": `${siteUrl}/manufacturers#collection-page`,
     name: "Бренди автозапчастин PartsON",
     description: pageDescription,
@@ -110,11 +110,6 @@ export default async function ManufacturersPage() {
       { "@type": "Thing", name: "бренди автозапчастин" },
       { "@type": "Thing", name: "каталог запчастин за виробником" },
     ],
-    potentialAction: {
-      "@type": "SearchAction",
-      target: `${siteUrl}/manufacturers?search={manufacturer_name}`,
-      "query-input": "required name=manufacturer_name",
-    },
     mainEntity: {
       "@type": "ItemList",
       name: "Список виробників автозапчастин PartsON",
@@ -152,9 +147,8 @@ export default async function ManufacturersPage() {
   };
 
   return (
-    <div className={catalogPageBackgroundClass}>
+    <div className={[catalogPageBackgroundClass, "hub-page"].join(" ")}>
       <div className="relative">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_60%_74%_at_12%_0%,rgba(20,184,166,0.11),transparent_68%),radial-gradient(ellipse_58%_72%_at_88%_0%,rgba(14,165,233,0.12),transparent_68%)]" />
 
         <div className={`${catalogShellClass} catalog-hub-stage relative flex flex-col py-3 sm:py-4 lg:py-5`}>
           <CatalogHubHero
@@ -162,20 +156,33 @@ export default async function ManufacturersPage() {
             badge="Бренди та виробники"
             icon={Factory}
             title="Виробники автозапчастин"
-            description={`${hasIndexedCounts && indexedProducts > 0 ? `${totalBrandsLabel} ${pluralizeUk(clientProducers.length, "виробник", "виробники", "виробників")} і ${indexedProductsLabel} ${pluralizeUk(indexedProducts, "позиція", "позиції", "позицій")} у каталозі. ` : `${totalBrandsLabel} ${pluralizeUk(clientProducers.length, "виробник", "виробники", "виробників")} у каталозі. `}Відкрийте бренд, щоб побачити його запчастини за групами, ціни й наявність. Сумісність визначає артикул деталі, а не логотип — звіряйте номер перед замовленням.`}
+            description="Знайдіть бренд за назвою або першою літерою. На сторінці виробника можна перевірити ціни та наявність."
           />
 
         </div>
       </div>
 
       <ManufacturersDirectory
-        items={clientProducers.slice(0, 32)}
-        totalItems={clientProducers.length}
+        items={clientProducers.map(({ label, slug, initials, description, logoPath, productCount }) => ({
+          label, slug, initials, description, logoPath, productCount,
+        }))}
         hasIndexedCounts={hasIndexedCounts}
       />
 
+      {alphabetical.length > 12 && (
+        <div className="page-shell-inline">
+          <details className="hub-index">
+            <summary>Усі виробники за абеткою <ChevronDown size={18} aria-hidden /></summary>
+            <ul>
+              {alphabetical.map(({ slug, label }) => (
+                <li key={slug}><a href={buildManufacturerPath(slug)}>{label}</a></li>
+              ))}
+            </ul>
+          </details>
+        </div>
+      )}
+
       <CatalogSeoTextSection
-        numbered
         badge="Пошук за виробником"
         title="Як вибрати виробника автозапчастин і знайти потрібний товар"
         lead="Сторінка виробника об’єднує його товари, групи та категорії в одному місці, тому знайти потрібну запчастину можна без повторного налаштування каталогу."

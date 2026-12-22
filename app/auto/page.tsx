@@ -1,3 +1,4 @@
+import { directorySeoImage, primaryPageImage } from "app/lib/directory-seo-image";
 import type { Metadata } from "next";
 import { CarFront, ShieldCheck, Truck } from "lucide-react";
 
@@ -8,19 +9,18 @@ import { catalogPageBackgroundClass } from "app/components/catalog-directory-sty
 import { carBrands } from "app/components/carBrands";
 import { buildAutoBrandPath } from "app/lib/catalog-links";
 import { appendSeoContact, buildPageMetadata } from "app/lib/seo-metadata";
-import { pluralizeCarBrands } from "app/lib/pluralize-uk";
 import { getSiteUrl } from "app/lib/site-url";
 import { safeJsonLd } from "app/lib/safe-json-ld";
 
 export const revalidate = 21600;
 
-const title = "Підбір автозапчастин за маркою і моделлю авто";
-// The on-page heading drops the trailing "авто" the SEO title keeps;
+const title = "Автозапчастини за маркою та моделлю авто";
+// The heading includes the selection action;
 // CatalogDirectoryLoading shows the same words so nothing swaps on arrival.
 const heroTitleAccent = "за маркою і моделлю";
 const heroTitle = `Підбір автозапчастин ${heroTitleAccent}`;
 const description = appendSeoContact(
-  "Оберіть марку, модель і модифікацію автомобіля, щоб перейти до відповідних груп запчастин. Перевірте сумісність деталі за VIN перед замовленням."
+  "Підбір запчастин за маркою, моделлю та роком випуску авто. Знайдіть потрібне покоління, порівняйте ціни та перевірте сумісність за VIN."
 );
 
 export const metadata: Metadata = buildPageMetadata({
@@ -42,10 +42,7 @@ export const metadata: Metadata = buildPageMetadata({
     "автозапчастини львів",
   ],
   openGraphTitle: `${title} | PartsON`,
-  image: {
-    url: "/opengraph-partson-v4.jpg",
-    alt: "Підбір автозапчастин по авто | PartsON",
-  },
+  image: directorySeoImage("auto"),
 });
 
 export default function AutoPage() {
@@ -53,6 +50,7 @@ export default function AutoPage() {
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
+    primaryImageOfPage: primaryPageImage(siteUrl, directorySeoImage("auto")),
     "@id": `${siteUrl}/auto#collection-page`,
     name: title,
     description,
@@ -107,7 +105,7 @@ export default function AutoPage() {
   };
 
   return (
-    <div className={`${catalogPageBackgroundClass} overflow-hidden pb-6 sm:pb-8 lg:pb-10`}>
+    <div className={`${catalogPageBackgroundClass} hub-page overflow-hidden pb-6 sm:pb-8 lg:pb-10`}>
       <script
         id="auto-page-jsonld"
         type="application/ld+json"
@@ -120,7 +118,6 @@ export default function AutoPage() {
       />
 
       <div className="relative">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_60%_74%_at_12%_0%,rgba(20,184,166,0.11),transparent_68%),radial-gradient(ellipse_58%_72%_at_88%_0%,rgba(14,165,233,0.12),transparent_68%)]" />
 
         <div className="page-shell-inline catalog-hub-stage relative flex flex-col py-3 sm:py-4 lg:py-5">
         <CatalogHubHero
@@ -129,12 +126,7 @@ export default function AutoPage() {
           icon={CarFront}
           title={heroTitle}
           titleAccent={heroTitleAccent}
-          description={`${carBrands.length.toLocaleString("uk-UA")} ${pluralizeCarBrands(carBrands.length)} у каталозі. Оберіть марку, потім модель — і побачите групи запчастин, підібрані саме для неї. Остаточну сумісність звіряйте за роком випуску, двигуном або VIN.`}
-          highlights={[
-            `${carBrands.length.toLocaleString("uk-UA")} ${pluralizeCarBrands(carBrands.length)}`,
-            "Швидкий перехід у каталог",
-            "Зручно з телефона і десктопа",
-          ]}
+          description="Оберіть марку й покоління авто, щоб знайти запчастини. Сумісність можна уточнити за VIN."
         />
 
         </div>
@@ -143,7 +135,6 @@ export default function AutoPage() {
       <AutoBrandsDirectoryClient items={carBrands} />
 
       <CatalogSeoTextSection
-        numbered
         badge="Точний підбір автозапчастин"
         title="Як підібрати автозапчастини за маркою, моделлю та VIN"
         lead="Вибір автомобіля звужує пошук. Щоб замовити саме вашу деталь, додатково звірте покоління, двигун і каталожний номер."
