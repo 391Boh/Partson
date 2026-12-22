@@ -1,8 +1,11 @@
 import { readVehicleSelection } from "app/lib/vehicle-fitment";
+import { hasArticleSlash } from "app/lib/catalog-search";
 import { NextResponse } from "next/server";
 
 import {
   fetchCatalogProductsByQuery,
+  isFullCatalogSnapshotFresh,
+  listCatalogFromSnapshot,
   type CatalogProduct,
   type CatalogSearchFilter,
 } from "app/lib/catalog-server";
@@ -142,6 +145,20 @@ const fetchSearchCount = async (
     priceTo,
     onlyInStock: inStock,
   };
+
+  // Count precisely the same products as the listing. A fuzzy 1C lookup
+  // can include other suffixes or miss articles containing spaces.
+  if (searchQuery && hasArticleSlash(searchQuery) && (!selectedCars.length || queryOptions.vehicle)) {
+    const listing = await listCatalogFromSnapshot({
+      searchQuery, searchFilter, selectedCategories, expandHierarchy,
+      group: group ?? "", subcategory: subcategory ?? "", producer: producer ?? "",
+      vehicle: queryOptions.vehicle, pricedOnly, withPhoto: queryOptions.withPhotoOnly,
+      inStock, priceFrom, priceTo, sortOrder: "none", nameSort: "none", offset: 0, limit: 1,
+    }).catch(() => null);
+    if (listing && (listing.totalCount > 0 || isFullCatalogSnapshotFresh())) {
+      return { totalCount: listing.totalCount, exact: true };
+    }
+  }
 
   // 1C reports the exact total for the filter with any page (summed per
   // branch for a category with subgroups), so one tiny request usually

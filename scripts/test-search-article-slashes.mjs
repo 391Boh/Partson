@@ -21,6 +21,8 @@ const products = [
   product("0104", "OP570\\99", "Фільтр OP570\\99"),
   product("0105", "SIZE.570", "Фільтр", "OTHER"),
   product("0106", "ITEM-570", "Фільтр", "OTHER"),
+  product("0200", "op570/1", "Фільтр", "OTHER", 5),
+  product("0201", "OP 570 / 1", "Фільтр", "OTHER", 20),
 ];
 const calls = [];
 const api = loadCatalogSearch(async (endpoint, { body }) => {
@@ -63,7 +65,13 @@ for (const [field, query] of Object.entries({ code: "123456", article: "OP570", 
 }
 assert(api.matchesSearchField(variant, "OP570/1", "article"));
 assert(api.matchesSearchField({ ...variant, article: "OP570\\1" }, "OP570\\1", "article"));
-assert(api.matchesSearchField(variant, "OP570", "article", "OP570/999"), "A shortened query retains the original slash choice");
+for (const query of ["OP570/10", "OP570/01", "OP57/01", "OP-570/1", "OP570//1", "OP570\\1", "OP570/1X", "OP570/"]) {
+  assert(!api.matchesSearchField(variant, query, "article"), query);
+}
+assert(!api.isSearchArticleAllowed({}, "OP570/1"));
+assert(!api.matchesSearchField(variant, "OP570", "article", "OP570/999"));
+assert(!api.matchesCrossNumbers(["op5701"], "OP570/1"));
+assert(api.matchesSearchField({ ...variant, article: "LV1-H8/H11/H16" }, "lv1-H8 / H11/H16", "article"));
 assert(api.isSearchArticleAllowed(variant, "   "), "Browsing keeps all articles");
 assert(api.isSearchArticleAllowed({ article: "09.9772-11" }, "09977211"), "Other separators stay searchable");
 assert(api.isSearchArticleAllowed({}, "фільтр"), "Products without an article stay searchable");
@@ -78,23 +86,51 @@ for (const [searchFilter, query] of Object.entries({ all: "фільтр", name: 
 }
 assert.deepEqual(codes(await collect("OP570", { sortOrder: "asc" })), ["0102", "0103", "0100"]);
 assert.deepEqual(codes(await collect("OP570", { sortOrder: "desc" })), ["0100", "0103", "0102"]);
-assert((await collect("OP570/1")).some((p) => p.article === "OP570/1"), "An explicit slash finds the variant");
-assert((await collect("OP570\\99")).some((p) => p.article === "OP570\\99"));
-// A fallback may shorten away the slash; page two still uses the original input.
-const relaxed = await collect("OP570/999");
-assert(relaxed.length > 70 && relaxed.some((p) => p.article === "OP570/1"));
+const exactCodes = ["0000", "0200", "0201"];
+assert.deepEqual(codes(await collect("OP570/1")), exactCodes);
+const beforeSpaced = calls.length;
+assert.deepEqual(codes(await collect("oP 570 / 1", { searchFilter: "article" })), exactCodes);
+assert.deepEqual([...new Set(calls.slice(beforeSpaced).map(c => c.body.НомерПоКаталогу))].sort(), ["op 570 / 1", "op570/1"]);
+assert.deepEqual(codes(await collect("OP570/1", { sortOrder: "asc" })), ["0200", "0000", "0201"]);
+assert.deepEqual(codes(await collect("OP570\\99")), ["0104"]);
+for (const miss of ["OP570/999", "OP570/", "OP570/01", "OP570/1X", "OP570XYZ"]) {
+  const result = await search(miss);
+  assert.equal(result.items.length, 0, miss);
+  assert.equal(result.totalCount, 0);
+  assert(!result.hasMore && !result.correctedQuery);
+}
 await assert.rejects(search("OP570", { directOffset: 2 }), /DIRECT_PAGINATION_UNSUPPORTED/);
 
 const legacy = await collect("фільтр", { selectedCars: ["Golf"], forceAllgoodsSource: false });
 withoutSlashes(legacy);
-assert.equal(legacy.length, 6, "Legacy filtering happens before page slicing");
+assert.equal(legacy.length, 5, "Legacy filtering happens before page slicing");
 assert.equal((await search("", { limit: 100 })).items.length, products.length, "Empty-query browsing remains complete");
 const vehicle = { brand: "VOLKSWAGEN", model: "Golf IV", year: 2000 };
 assert.equal((await search("", { vehicle, limit: 100 })).items.length, products.length, "Vehicle browsing without a text query keeps slash articles");
 withoutSlashes((await search("Golf", { vehicle, limit: 100 })).items);
+assert.deepEqual(codes(await collect("OP570/1", { vehicle })), exactCodes);
+assert.equal((await search("OP570/1", { vehicle: { ...vehicle, year: 2022 } })).items.length, 0);
+assert.equal((await search("Двигун", { vehicle })).items.length, 0);
+const leafCalls = [];
+const leafApi = loadCatalogSearch(async (_, { body }) => {
+  leafCalls.push(body);
+  return { status: 200, text: JSON.stringify({ success: true, items: [], has_more: false, total_count: 0 }) };
+});
+const leaf = await leafApi.fetchCatalogProductsByQuery({
+  group: "Фільтри", subcategory: "Паливні", forceAllgoodsSource: true, includePriceEnrichment: false,
+});
+assert.equal(leaf.items.length, 0);
+assert(leafCalls.length && leafCalls.every(body => body.Подгруппа === "Паливні"), "Empty subcategories must not expand to the parent group");
 
 // Warm search powers both the catalog and ranked quick suggestions.
-await api.fetchPromoCatalogProducts();
+const listing = (searchQuery, extra = {}) => api.listCatalogFromSnapshot({
+  searchQuery, searchFilter: "all", group: "", subcategory: "", producer: "",
+  selectedCategories: [], expandHierarchy: false, vehicle: null,
+  sortOrder: "none", nameSort: "none", pricedOnly: false, withPhoto: false,
+  inStock: false, priceFrom: null, priceTo: null, offset: 0, limit: 100, ...extra,
+});
+const firstPromo = await listing("OP570/999", { promoOnly: true });
+assert.equal(firstPromo.totalCount, 0, "Promo searches keep the filters on the first request too");
 // The optional cross-number register is loaded once by the first indexed
 // article search. Warm that dependency before asserting request-free reuse.
 await api.searchCatalogIndex("OP570", { filter: "all", limit: 2, rank: true });
@@ -119,25 +155,20 @@ for (const rank of [false, true]) {
 }
 const facets = await api.searchCatalogIndex("фільтр", { filter: "all", limit: 16, rank: true });
 withoutSlashes(facets.items);
-assert.equal(facets.totalCount, 6, "Five literal matches plus the eligible analog");
+assert.equal(facets.totalCount, 5, "No unrelated analogs for a text query");
 assert.equal(facets.facets.categories[0].count, 5, "Facet counts exclude slash variants");
 const spelling = await api.searchCatalogIndex("філтр", { filter: "name", limit: 16, rank: true });
 assert(spelling.items.length > 0);
 withoutSlashes(spelling.items);
-const warmRelaxed = await api.searchCatalogIndex("OP570/999", { filter: "article", limit: 2, rank: true });
-assert(warmRelaxed.correctedQuery);
-const warmNext = await api.searchCatalogIndex(warmRelaxed.correctedQuery, {
-  filter: "article", limit: 2, rank: true, offset: 2, articleQuery: "OP570/999",
-});
-assert(warmNext.items.some((p) => /[/\\]/.test(p.article)), "Ranked continuation retains the slash choice");
+for (const query of ["OP570/999", "OP570"]) {
+  const miss = await api.searchCatalogIndex(query, {
+    filter: "article", limit: 2, rank: true, articleQuery: "OP570/999",
+  });
+  assert.equal(miss.totalCount, 0);
+  assert(!miss.correctedQuery && !miss.hasMore);
+}
 assert.equal(calls.length, warmCalls, "Warm suggestions and recoveries need no extra 1C requests");
 
-const listing = (searchQuery, extra = {}) => api.listCatalogFromSnapshot({
-  searchQuery, searchFilter: "all", group: "", subcategory: "", producer: "",
-  selectedCategories: [], expandHierarchy: false, vehicle: null,
-  sortOrder: "none", nameSort: "none", pricedOnly: false, withPhoto: false,
-  inStock: false, priceFrom: null, priceTo: null, offset: 0, limit: 100, ...extra,
-});
 for (const extra of [{}, { sortOrder: "asc" }, { producer: "FILTRON" }, { group: "Фільтри", subcategory: "Оливні" }]) {
   const result = await listing("OP570", extra);
   assert(result);
@@ -145,7 +176,9 @@ for (const extra of [{}, { sortOrder: "asc" }, { producer: "FILTRON" }, { group:
   assert.equal(result.totalCount, result.items.length);
 }
 assert.deepEqual(codes((await listing("OP570")).items), ["0100", "0102", "0103", "0101"]);
-assert((await listing("OP570/1")).items.some((p) => p.article === "OP570/1"));
+assert.deepEqual(codes((await listing("OP570/1")).items), exactCodes);
+assert.deepEqual(codes((await listing("OP570/1", { producer: "FILTRON" })).items), ["0000"]);
+assert.equal((await listing("OP570/999", { sortOrder: "asc" })).totalCount, 0);
 assert.equal((await listing("")).totalCount, products.length);
 
 // Exercise the actual API's suggestion cursor and cold promo fallback too.
@@ -185,13 +218,36 @@ const post = async (body) => {
   return response.json();
 };
 withoutSlashes((await post({ searchQuery: "OP570", purpose: "suggestions", limit: 16 })).items);
-const rankedBody = { searchQuery: "OP570/999", searchFilter: "article", purpose: "suggestions", limit: 2 };
+const rankedBody = { searchQuery: "OP570/1", searchFilter: "article", purpose: "suggestions", limit: 2 };
 const firstRanked = await post(rankedBody);
-assert(firstRanked.correctedQuery && firstRanked.nextCursor);
+assert.equal(firstRanked.totalCount, 3);
+assert(!firstRanked.correctedQuery && firstRanked.nextCursor);
 const nextRanked = await post({ ...rankedBody, cursor: firstRanked.nextCursor });
 assert.equal(nextRanked.totalCount, firstRanked.totalCount);
-assert(nextRanked.items.some((p) => /[/\\]/.test(p.article)));
+assert.deepEqual(codes([...firstRanked.items, ...nextRanked.items]).sort(), exactCodes);
+assert(!nextRanked.hasMore);
+const miss = await post({ ...rankedBody, searchQuery: "OP570/999" });
+assert.equal(miss.totalCount, 0);
+assert(!miss.nextCursor && !miss.correctedQuery);
+assert.equal((await post({ searchQuery: "OP570/999", sortOrder: "asc" })).totalCount, 0);
+const countRoute = {};
+vm.runInNewContext(ts.transpileModule(readFileSync("app/api/catalog-search-count/route.ts", "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, {
+  exports: countRoute, URL, URLSearchParams,
+  require: name => modules[name],
+});
+const countCalls = calls.length;
+for (const [query, producer, expected] of [["OP570/1", "", 3], ["OP 570 / 1", "FILTRON", 1], ["OP570/999", "", 0]]) {
+  const params = new URLSearchParams({ search: query, producer });
+  const response = await countRoute.GET(new Request(`http://localhost/api/catalog-search-count?${params}`));
+  assert.deepEqual(await response.json(), { totalCount: expected, exact: true });
+}
+assert.equal(calls.length, countCalls, "Counting exact articles reuses the listing snapshot");
 coldPromo = true;
+assert.deepEqual(codes((await post({ promoOnly: true, searchQuery: "OP570/1" })).items), ["123456"]);
+assert.equal((await post({ promoOnly: true, searchQuery: "OP570/999" })).totalCount, 0);
+assert.equal((await post({ promoOnly: true, searchQuery: "Двигун" })).totalCount, 0);
 const promo = await post({ promoOnly: true, searchQuery: "OP570", limit: 100 });
 withoutSlashes(promo.items);
 assert.equal(promo.totalCount, 1);

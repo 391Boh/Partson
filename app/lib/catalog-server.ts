@@ -8,7 +8,7 @@ import { isPublicCatalogProduct } from "./public-catalog-product";
 import { getProductTreeDataset } from "app/lib/product-tree";
 import { buildAnalogIndex, compactAnalogKey, findAnalogsOfMatches, type AnalogIndex } from "app/lib/catalog-analog-index";
 import { parseAnalogCodesFromName } from "app/lib/product-url";
-import { articleRelaxations, buildSearchVocabulary, compareProductNames, correctSearchSpelling, decodeSearchCursor, encodeSearchCursor, compactSearchCode, isSearchArticleAllowed, layoutAlternatives, matchesCrossNumbers, matchesSearchField, rankSearchMatches, searchAlternatives, stemVariants, searchProductFields, WEAK_LITERAL_HITS, type SearchField, type SearchSortOrder } from "app/lib/catalog-search";
+import { canExpandSearchAnalogs, hasArticleSlash, searchFieldsForQuery, buildSearchVocabulary, compareProductNames, correctSearchSpelling, decodeSearchCursor, encodeSearchCursor, compactSearchCode, isSearchArticleAllowed, layoutAlternatives, matchesCrossNumbers, matchesSearchField, rankSearchMatches, searchAlternatives, stemVariants, searchProductFields, WEAK_LITERAL_HITS, type SearchField, type SearchSortOrder } from "app/lib/catalog-search";
 
 export interface CatalogProduct {
   gtin?: string;
@@ -2142,7 +2142,7 @@ const fetchCatalogProductsByQueryInner = async (options: {
   const forceAllgoodsSource = options.forceAllgoodsSource === true;
   const expandHierarchy = options.expandHierarchy === true;
   const compactSearchQuery = searchQuery.replace(/\s+/g, "");
-  // Real article/code values never contain spaces, so a stray one (e.g.
+  // A space inside a part number (e.g.
   // "AD 330248" typed or pasted with a space) must not disqualify this from
   // being recognized as an identifier search — only the digit/separator shape
   // of the compact form matters. A genuine multi-word name query like "трос
@@ -2312,15 +2312,20 @@ const fetchCatalogProductsByQueryInner = async (options: {
 
   let primaryKeys: string[] | null = null;
   let fallbackKeys: string[] | null = null;
-  // Article/code fields never contain spaces in 1C, so those lookups must use
-  // the compact (space-stripped) query — sending "AD 330248" against a code
-  // field that holds "AD330248" simply never matches. Name-field lookups keep
-  // the spaced query since multi-word product names are legitimate there.
+  // Most lookups use the compact spelling of the identifier. Keep the
+  // punctuation intact so 1C can distinguish variants.
   let primaryQuery = searchQuery;
   let fallbackQuery = searchQuery;
 
   if (searchQuery) {
-    if (searchFilter === "name" || searchFilter === "article") {
+    if (searchFilter === "article" || (searchFilter === "all" && hasArticleSlash(articleQuery))) {
+      primaryKeys = [...ARTICLE_FIELDS];
+      primaryQuery = compactSearchQuery;
+      if (hasArticleSlash(articleQuery) && searchQuery !== compactSearchQuery) {
+        fallbackKeys = primaryKeys;
+        fallbackQuery = searchQuery;
+      }
+    } else if (searchFilter === "name") {
       primaryKeys = [...NAME_FIELDS];
     } else if (searchFilter === "code") {
       primaryKeys = [...CODE_FIELDS];
@@ -2467,15 +2472,12 @@ const fetchCatalogProductsByQueryInner = async (options: {
           code: ALLGOODS_CODE_FIELD, producer: ALLGOODS_PRODUCER_FIELD,
           description: ALLGOODS_DESC_FIELDS[0],
         };
-        const fields: SearchField[] = searchFilter === "all"
-          ? ["name", "article", "code", "producer", "description"]
-          : [searchFilter as SearchField];
+        const fields = searchFieldsForQuery(searchFilter, articleQuery);
         const runSearchPage = (after: string) => searchProductFields<CatalogProduct>({
           query: searchQuery, articleQuery, fields, limit, cursor: after, sort: searchSort,
           matches: options.vehicle ? item => matchesVehicleFitment(item.description, options.vehicle!) : undefined,
-          fetchPage: (field, sourceCursor, batchLimit) => {
-            const body = { ...allgoodsBaseBody, [fieldKeys[field]]:
-              field === "article" || field === "code" ? compactSearchQuery : searchQuery };
+          fetchPage: (field, sourceCursor, batchLimit, lookup) => {
+            const body = { ...allgoodsBaseBody, [fieldKeys[field]]: lookup };
             // 1C can't page a price-sorted search (no next_cursor, cursor
             // ignored); searchProductFields sorts the unsorted matches itself.
             delete body[ALLGOODS_SORT_PRICE_FIELD];
@@ -2636,8 +2638,10 @@ const fetchCatalogProductsByQueryInner = async (options: {
       );
     }
     const batchItems = parseItemsFromText(response.text);
+    const fields = searchFieldsForQuery(searchFilter, articleQuery);
     const matchedItems = batchItems.filter((item) =>
-      isSearchArticleAllowed(item, articleQuery) && matchesPriceOptions(item)
+      (!searchQuery || fields.some(field => matchesSearchField(item, searchQuery, field, articleQuery))) &&
+      matchesPriceOptions(item)
     );
     const pageItems = matchedItems.slice(windowStart, windowStart + limit);
     const items = shouldEnrichInlinePrices
@@ -2683,11 +2687,13 @@ export const fetchCatalogProductsByQuery: typeof fetchCatalogProductsByQueryInne
   const vehicle = readVehicleSelection(options.vehicle);
   if (vehicle) {
     if (options.directOffset !== undefined) throw new Error("DIRECT_PAGINATION_UNSUPPORTED");
-    const query = vehicleModelQuery(vehicle);
+    const typed = options.searchQuery?.trim() || "";
+    const query = typed || vehicleModelQuery(vehicle);
     if (!query) return { items: [], hasMore: false, nextCursor: "", totalCount: 0 };
     const continuation = decodeSearchCursor(options.cursor || "");
     const result = await fetchCatalogProductsByQueryInner({
-      ...options, vehicle, selectedCars: [], searchQuery: query, searchFilter: "description",
+      ...options, vehicle, selectedCars: [], searchQuery: query,
+      searchFilter: typed ? options.searchFilter : "description",
       articleQuery: options.articleQuery ?? options.searchQuery ?? "",
       cursor: continuation?.cursor ?? options.cursor,
       forceAllgoodsSource: true, includeDescription: true, preferLegacySource: false,
@@ -2706,7 +2712,7 @@ export const fetchCatalogProductsByQuery: typeof fetchCatalogProductsByQueryInne
   const articleQuery = options.articleQuery ?? originalQuery;
   const continuation = decodeSearchCursor(options.cursor || "");
   const resolvedOptions = continuation
-    ? { ...options, articleQuery, searchQuery: continuation.query, cursor: continuation.cursor }
+    ? { ...options, articleQuery, searchQuery: hasArticleSlash(articleQuery) ? articleQuery : continuation.query, cursor: continuation.cursor }
     : { ...options, articleQuery };
   const result = await fetchCatalogProductsByQueryInner(resolvedOptions);
   const wrapSearchResult = (value: CatalogQueryPageResult, query: string): CatalogQueryPageResult => ({
@@ -2715,6 +2721,7 @@ export const fetchCatalogProductsByQuery: typeof fetchCatalogProductsByQueryInne
     ...(query !== originalQuery ? { correctedQuery: query } : {}),
   });
   if (originalQuery) {
+    if (hasArticleSlash(articleQuery)) return wrapSearchResult(result, originalQuery);
     if (continuation) return wrapSearchResult(result, continuation.query);
     const firstPage = !options.cursor && (!options.page || options.page === 1);
     // A couple of accidental hits ("ask" inside "MASTER" while typing "філ" in
@@ -2730,15 +2737,13 @@ export const fetchCatalogProductsByQuery: typeof fetchCatalogProductsByQueryInne
       }
     }
     if (!result.items.length && firstPage) {
-      // Layout/transliteration first, then a misspelt word and a shorter
-      // article (see searchCatalogIndex), the spelling from the warm snapshot.
+      // Recover misspelled words, but never drop a part-number suffix.
       const vocabulary = getSearchVocabulary();
       const spelling = vocabulary ? correctSearchSpelling(originalQuery, vocabulary) : null;
       const alternatives = [
         ...stemVariants(originalQuery).slice(0, 1),
         ...searchAlternatives(originalQuery),
         ...(spelling ? [spelling] : []),
-        ...articleRelaxations(originalQuery).slice(0, 2),
       ];
       // Start alternatives together, but return the preferred correction as
       // soon as it succeeds instead of waiting for unrelated slower variants.
@@ -2767,31 +2772,8 @@ export const fetchCatalogProductsByQuery: typeof fetchCatalogProductsByQueryInne
     return wrapSearchResult(result, originalQuery);
   }
 
-  // A subcategory leaf from the navigation tree can have zero products in
-  // stock even though the (group, subcategory) pair is tagged correctly.
-  // Soften that dead end by widening to the whole parent group instead of
-  // showing an empty catalog page.
-  const group = (options.group || "").trim();
-  const subcategory = (options.subcategory || "").trim();
-  const isFirstPage = !options.page || options.page <= 1;
-  if (
-    result.items.length === 0 &&
-    group &&
-    subcategory &&
-    isFirstPage &&
-    options.expandHierarchy !== true &&
-    !(options.producer || "").trim() &&
-    (options.selectedCars?.length ?? 0) === 0 &&
-    (options.selectedCategories?.length ?? 0) === 0
-  ) {
-    const widened = await fetchCatalogProductsByQueryInner({
-      ...options,
-      subcategory: null,
-      expandHierarchy: false,
-    });
-    if (widened.items.length > 0) return widened;
-  }
-
+  // An empty leaf is a valid result. Dropping the subcategory would show
+  // other parts while the active filter still names the selected leaf.
   return result;
 };
 
@@ -4147,13 +4129,13 @@ export const searchCatalogIndex = async (
   if (!snapshotResult) return null;
   const { snapshot, stale } = snapshotResult;
 
-  const fields: SearchField[] =
-    options.filter === "all" ? ["name", "article", "code", "producer", "description"] : [options.filter];
+  const fields = searchFieldsForQuery(options.filter, articleQuery);
+  const strictArticle = hasArticleSlash(articleQuery);
 
   // Analog and OE numbers from the 1C register count as the product's own
   // numbers for an article (or "all") search.
   const registerNumbers =
-    options.filter === "all" || options.filter === "article" ? getRegisterNumbersByCode(snapshot) : null;
+    !strictArticle && (options.filter === "all" || options.filter === "article") ? getRegisterNumbersByCode(snapshot) : null;
   const matchAgainst = (searchQuery: string) => {
     const matches = snapshot.products.filter((product) =>
       fields.some((field) => matchesSearchField(product, searchQuery, field, articleQuery)) ||
@@ -4173,9 +4155,11 @@ export const searchCatalogIndex = async (
   const afterCode = options.afterCode || "";
   const respond = (matches: CatalogProduct[], usedQuery: string, correctedQuery?: string) => {
     // The analogs of what was found follow the matches themselves.
-    const analogs = findAnalogsOfMatches(matches, getSnapshotAnalogIndex(snapshot), usedQuery)
-      .filter((product) => isSearchArticleAllowed(product, articleQuery))
-      .sort(compareCodes);
+    const analogs = canExpandSearchAnalogs(options.filter, articleQuery)
+      ? findAnalogsOfMatches(matches, getSnapshotAnalogIndex(snapshot), usedQuery)
+          .filter((product) => isSearchArticleAllowed(product, articleQuery))
+          .sort(compareCodes)
+      : [];
     const ordered = [...(options.rank ? rankSearchMatches(matches, usedQuery) : matches), ...analogs];
     // Analogs break the plain code order, so continue right after the last
     // shown code when it is still in the list.
@@ -4195,6 +4179,10 @@ export const searchCatalogIndex = async (
     };
   };
 
+  if (strictArticle) {
+    const exact = matchAgainst(articleQuery);
+    return stale && !exact.length ? null : respond(exact, articleQuery);
+  }
   const literal = matchAgainst(trimmedQuery);
   // Few literal hits: add what the word stems find ("свічки" → "Свіча",
   // "ремен" → "Ремінь"), literal matches kept first in ranked order.
@@ -4221,14 +4209,12 @@ export const searchCatalogIndex = async (
   }
 
   // No hits on the literal query: the wrong layout / transliteration, then a
-  // misspelt word ("калодки" → "колодки"), then a shorter article ("W 712/95"
-  // → "W 712") — all against the in-memory snapshot, no extra 1C requests.
+  // misspelt word ("калодки" → "колодки"). Never truncate a part number.
   const vocabulary = getSearchVocabulary();
   const spelling = vocabulary ? correctSearchSpelling(trimmedQuery, vocabulary) : null;
   const recoveries = [
     ...searchAlternatives(trimmedQuery),
     ...(spelling ? [spelling] : []),
-    ...articleRelaxations(trimmedQuery),
   ];
   for (const alternative of recoveries) {
     const altMatches = matchAgainst(alternative);
@@ -4305,7 +4291,9 @@ export const listCatalogFromSnapshot = async (
   nextOffset: number;
   producerFacets?: Array<{ label: string; count: number }>;
 } | null> => {
-  if (!fullCatalogState.cache) {
+  // Promo requests must wait for this scan anyway, since the promo list
+  // uses the same snapshot. Apply every active filter even on the first load.
+  if (!fullCatalogState.cache && !query.promoOnly) {
     void getFullCatalogSnapshot().catch(() => undefined);
     return null;
   }
@@ -4325,18 +4313,14 @@ export const listCatalogFromSnapshot = async (
     else if (query.selectedCategories.length > 0) branches = [{ group: "", subcategory: query.selectedCategories[0] }];
   }
 
-  const searchFields: SearchField[] = !query.searchQuery
-    ? []
-    : query.searchFilter === "all"
-      ? ["name", "article", "code", "producer", "description"]
-      : [query.searchFilter];
+  const searchFields = query.searchQuery ? searchFieldsForQuery(query.searchFilter, query.searchQuery) : [];
   const producer = normalizeFacetValue(query.producer);
   const matchesSearch = (product: CatalogProduct) =>
     searchFields.some((field) => matchesSearchField(product, query.searchQuery, field));
   // Analogs of the products the search finds pass the search condition too
   // (the other filters still apply) and are listed after them.
   const analogCodes = new Set(
-    searchFields.length > 0
+    canExpandSearchAnalogs(query.searchFilter, query.searchQuery)
       ? findAnalogsOfMatches(
           snapshot.products.filter(matchesSearch),
           getSnapshotAnalogIndex(snapshot),

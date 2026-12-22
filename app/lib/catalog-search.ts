@@ -33,11 +33,25 @@ export type SearchItem = {
 };
 export type SearchField = "name" | "article" | "code" | "producer" | "description";
 
-// A slash denotes a distinct article variant. Only show these products when
-// the original query explicitly includes one; browsing without a query is unrestricted.
+export const hasArticleSlash = (value: string) => /[/\\]/.test(value);
+
+// Ignore typography only. The position and number of slashes, suffixes,
+// leading zeros and other punctuation all belong to the article.
+const articleKey = (value: string) => value.replace(/\s+/g, "").toLowerCase();
 export function isSearchArticleAllowed(item: { article?: string }, query: string): boolean {
-  return !query.trim() || /[/\\]/.test(query) || !/[/\\]/.test(item.article || "");
+  if (!query.trim()) return true;
+  const article = item.article || "";
+  if (!hasArticleSlash(query)) return !hasArticleSlash(article);
+  return hasArticleSlash(article) && articleKey(article) === articleKey(query);
 }
+
+export function searchFieldsForQuery(filter: SearchField | "all", original: string): SearchField[] {
+  if (filter !== "all") return [filter];
+  return hasArticleSlash(original) ? ["article"] : ["name", "article", "code", "producer", "description"];
+}
+
+export const canExpandSearchAnalogs = (filter: SearchField | "all", query: string) =>
+  (filter === "all" || filter === "article") && /\d/.test(query) && !hasArticleSlash(query);
 
 // A part number someone types: digits, no Cyrillic, 3+ characters ("W712/95",
 // "GDB 1330", "0986494").
@@ -84,7 +98,7 @@ const listsCode = (runs: string[], key: string) => runs.some((run) => matchesCod
 // or by its first 4+ characters finds the product ("WK853" → WK 853/3 X).
 export const compactSearchCode = (value: string) => compact(value);
 export const matchesCrossNumbers = (numbers: readonly string[] | undefined, query: string) => {
-  if (!numbers || numbers.length === 0) return false;
+  if (!numbers || numbers.length === 0 || hasArticleSlash(query)) return false;
   const key = compact(query);
   if (key.length < 4 || !/\d/.test(key) || /[а-яіїєґ]/i.test(key)) return false;
   return numbers.some((number) => matchesCodePrefix(number, key));
@@ -137,6 +151,7 @@ const parseQuery = (query: string): ParsedQuery => {
 
 export function matchesSearchField(item: SearchItem, query: string, field: SearchField, articleQuery = query): boolean {
   if (!isSearchArticleAllowed(item, articleQuery)) return false;
+  if (field === "article" && hasArticleSlash(articleQuery)) return true;
   const parsed = parseQuery(query);
   const key = parsed.key;
   if (!key) return false;
@@ -228,13 +243,13 @@ const MAX_SORTED_SCAN_BATCHES = 12;
 
 export async function searchProductFields<T extends SearchItem>(options: {
   query: string;
-  /** Original input, retained when the matching query is corrected or shortened. */
+  /** Original input, retained when the matching query is corrected. */
   articleQuery?: string;
   fields: SearchField[];
   limit: number;
   cursor: string;
   sort: SearchSortOrder;
-  fetchPage: (field: SearchField, cursor: string, limit: number) => Promise<SearchPage<T>>;
+  fetchPage: (field: SearchField, cursor: string, limit: number, lookup: string) => Promise<SearchPage<T>>;
   matches?: (item: T) => boolean;
 }): Promise<SearchPage<T>> {
   const sort = options.sort;
@@ -243,7 +258,16 @@ export async function searchProductFields<T extends SearchItem>(options: {
   // searches therefore scan the unsorted, cursor-paged matches in full
   // (fetchPage must not request price sorting) and sort/page them here.
   const scanAll = sort !== "none";
-  const pages = await Promise.all(options.fields.map(async (field) => {
+  // Some 1C articles contain internal spaces. Search both full spellings
+  // as independent cursor streams and deduplicate by product code below.
+  const compactQuery = options.query.replace(/\s+/g, "");
+  const lookups = options.fields.flatMap(field => {
+    const lookup = field === "article" || field === "code" ? compactQuery : options.query;
+    return field === "article" && hasArticleSlash(options.query) && lookup !== options.query
+      ? [{ field, lookup }, { field, lookup: options.query }]
+      : [{ field, lookup }];
+  });
+  const pages = await Promise.all(lookups.map(async ({ field, lookup }) => {
     const matches: T[] = [];
     let cursor = scanAll ? "" : options.cursor;
     let more = true;
@@ -254,7 +278,7 @@ export async function searchProductFields<T extends SearchItem>(options: {
     // sorting, until the source ends). Filtering just one batch would hide
     // later matching products.
     while (more && (scanAll ? batches < MAX_SORTED_SCAN_BATCHES : matches.length <= options.limit)) {
-      const page = await options.fetchPage(field, cursor, batchSize);
+      const page = await options.fetchPage(field, cursor, batchSize, lookup);
       batches += 1;
       matches.push(...page.items.filter((item) => matchesSearchField(item, options.query, field, options.articleQuery) && (!options.matches || options.matches(item))));
       more = page.hasMore;
@@ -434,27 +458,6 @@ export function correctSearchSpelling(query: string, vocabulary: Map<string, num
     return best.word;
   });
   return changed ? corrected.join(" ") : null;
-}
-
-/** For an article-like query that found nothing, progressively shorter
- *  readings: "W 712/95" → "W 712", so the nearest articles still show. */
-export function articleRelaxations(query: string): string[] {
-  const raw = normalizeSearchQuery(query);
-  if (!/\d/.test(raw)) return [];
-  const parts = raw
-    .replace(/[./\\_-]+/g, " ")
-    .replace(/(\d)(\p{L})/gu, "$1 $2")
-    .replace(/(\p{L})(\d)/gu, "$1 $2")
-    .split(" ")
-    .filter(Boolean);
-  const results: string[] = [];
-  for (let end = parts.length - 1; end >= 1; end--) {
-    const candidate = parts.slice(0, end).join(" ");
-    // Still an article: letters alone ("GDB") would list a whole brand.
-    if (compact(candidate).length < 3 || !/\d/.test(candidate)) break;
-    results.push(candidate);
-  }
-  return results;
 }
 
 /** Readings of a query with each longer word cut to its stem, for Ukrainian

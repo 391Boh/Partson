@@ -34,11 +34,6 @@ assert.equal(s.correctSearchSpelling("колодки", vocabulary), null, "Known
 assert.equal(s.correctSearchSpelling("W712", vocabulary), null, "Articles are not respelt");
 assert.equal(s.correctSearchSpelling("zzzzzz", vocabulary), null);
 
-// Shorter articles for a miss.
-assert.deepEqual(s.articleRelaxations("W 712/95"), ["W 712"]);
-assert.deepEqual(s.articleRelaxations("GDB1335X"), ["GDB 1335"]);
-assert.deepEqual(s.articleRelaxations("колодки"), [], "Only article-like queries");
-
 // Stem readings.
 assert.deepEqual(s.stemVariants("свічки"), ["свіч"]);
 assert.ok(s.stemVariants("ремен грм").includes("ремі грм"));
@@ -51,7 +46,8 @@ const field = (product, query) => ["name", "article", "code", "description"].som
 assert(!field(listed, "712"), "a number inside another code is not a match");
 assert(!field(listed, "W 712"), "letters and digits from different codes are not a match");
 assert(field(listed, "LMI26712") && field(listed, "lmi 26712"), "a listed code, spaced or not");
-assert(field(filter, "W 712/75") && field(filter, "W712") && field(filter, "OP570/1"), "codes with a slash");
+assert(field(filter, "W712"), "plain references remain searchable");
+assert(!field(filter, "W 712/75") && !field(filter, "OP570/1"), "a slash requires the actual article");
 assert(field(filter, "фільтр OP570"), "a word plus a code");
 assert(!field(filter, "фільтр OP5709"), "every code token must be listed");
 assert(s.matchesSearchField(item("00-00002551", "x"), "2551", "code"), "the end of the 1C code");
@@ -79,4 +75,4 @@ assert.deepEqual(s.rankSearchMatches([
   item("EXACT", "Деталь", { article: "30970" }),
 ], "30970").map((product) => product.code), ["EXACT", "NUMBER", "PREFIX", "NAME"]);
 
-console.log("Search relevance passed: ranking (exact article, name start, stock/price, stems), catalog spelling, shorter articles, stem readings.");
+console.log("Search relevance passed: ranking (exact article, name start, stock/price, stems), catalog spelling, strict slash articles, stem readings.");

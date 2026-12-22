@@ -347,7 +347,7 @@ const fetchPromoCatalogPayload = async (
 
 const getCatalogSeoSnapshotPayloadCached = unstable_cache(
   fetchCatalogSeoSnapshotPayload,
-  ["catalog-seo-snapshot-v6-unified-search"],
+  ["catalog-seo-snapshot-v7-strict-articles"],
   {
     revalidate: 60 * 15,
     tags: ["catalog-seo-snapshot"],

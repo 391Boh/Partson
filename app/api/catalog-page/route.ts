@@ -14,7 +14,7 @@ import {
 } from "app/lib/catalog-server";
 import type { CatalogProduct } from "app/lib/catalog-server";
 import { recordSearchMiss } from "app/lib/search-miss-log";
-import { decodeSearchCursor, encodeSearchCursor, isSearchArticleAllowed, normalizeSearchQuery, type SearchField } from "app/lib/catalog-search";
+import { decodeSearchCursor, encodeSearchCursor, hasArticleSlash, matchesSearchField, normalizeSearchQuery, searchFieldsForQuery, type SearchField } from "app/lib/catalog-search";
 import { buildCatalogCategoryPath, buildManufacturerPathFromLabel } from "app/lib/catalog-links";
 
 // Snapshot listings page by position in the filtered snapshot.
@@ -96,20 +96,17 @@ const readNameSortOrder = (body: Record<string, unknown>): "none" | "asc" | "des
         ? "desc"
         : "none";
 
+const readSearchFilter = (value: unknown): SearchField | "all" =>
+  value === "article" || value === "name" || value === "code" || value === "producer" || value === "description"
+    ? value
+    : "all";
+
 const buildRouteCacheKey = (body: Record<string, unknown>) => {
-  const rawFilter =
-    body.searchFilter === "article" ||
-    body.searchFilter === "name" ||
-    body.searchFilter === "code" ||
-    body.searchFilter === "producer" ||
-    body.searchFilter === "description"
-      ? body.searchFilter
-      : "all";
-  const effectiveFilter = rawFilter;
+  const effectiveFilter = readSearchFilter(body.searchFilter);
   const rawSearch = toTrimmedString(body.searchQuery);
   const effectiveSearch = normalizeSearchQuery(rawSearch);
   return JSON.stringify({
-    source: "catalog-page:v44-numeric-article-prefixes",
+    source: "catalog-page:v45-strict-articles",
     vehicle: readVehicleSelection(body.vehicle),
     // Suggestions are ranked by relevance; the catalog's own first page keeps
     // code order (its next page continues after the last code).
@@ -302,16 +299,11 @@ export async function POST(request: Request) {
         body.directPage === true
           ? Math.floor(toNonNegativeNumber(body.offset) ?? 0)
           : (toPositiveInt(body.page, 1) - 1) * toPositiveInt(body.limit, 10);
+      const promoQuery = normalizeSearchQuery(toTrimmedString(body.searchQuery));
+      const promoFilter = readSearchFilter(body.searchFilter);
       const promoListing = await listCatalogFromSnapshot({
-        searchQuery: normalizeSearchQuery(toTrimmedString(body.searchQuery)),
-        searchFilter:
-          body.searchFilter === "article" ||
-          body.searchFilter === "name" ||
-          body.searchFilter === "code" ||
-          body.searchFilter === "producer" ||
-          body.searchFilter === "description"
-            ? body.searchFilter
-            : "all",
+        searchQuery: promoQuery,
+        searchFilter: promoFilter,
         group: toTrimmedString(body.group),
         subcategory: toTrimmedString(body.subcategory),
         producer: toTrimmedString(body.producer),
@@ -348,8 +340,9 @@ export async function POST(request: Request) {
       // No snapshot yet (cold start): the precomputed promo list as before.
       const { products: promoProducts, stale } = await fetchPromoCatalogProducts();
       const vehicle = readVehicleSelection(body.vehicle);
+      const fields = searchFieldsForQuery(promoFilter, promoQuery);
       const products = promoProducts.filter(item =>
-        isSearchArticleAllowed(item, toTrimmedString(body.searchQuery)) &&
+        (!promoQuery || fields.some(field => matchesSearchField(item, promoQuery, field))) &&
         (!vehicle || matchesVehicleFitment(item.description, vehicle)) &&
         (body.withPhoto !== true || item.hasPhoto === true)
       );
@@ -424,15 +417,7 @@ export async function POST(request: Request) {
     const staleCacheHit = getStaleRouteCacheValue(routeCacheKey);
 
     const rawSearchQuery = toTrimmedString(body.searchQuery);
-    const searchFilterValue =
-      body.searchFilter === "article" ||
-      body.searchFilter === "name" ||
-      body.searchFilter === "code" ||
-      body.searchFilter === "producer" ||
-      body.searchFilter === "description"
-        ? body.searchFilter
-        : "all";
-    const effectiveSearchFilter = searchFilterValue;
+    const effectiveSearchFilter = readSearchFilter(body.searchFilter);
     const normalizedSearchQuery = normalizeSearchQuery(rawSearchQuery);
     const normalizedGroup = toTrimmedString(body.group);
     const normalizedSubcategory = toTrimmedString(body.subcategory);
@@ -665,10 +650,10 @@ export async function POST(request: Request) {
         offset: snapshotCursorOffset ?? directOffset ?? (queryBase.page - 1) * queryBase.limit,
         limit: queryBase.limit,
       });
-      // An empty search result may be a product created since the last scan:
-      // let 1C confirm it.
-      snapshotSearchMissed = Boolean(normalizedSearchQuery) && (listing === null || listing.totalCount === 0);
-      if (listing && !(normalizedSearchQuery && listing.totalCount === 0)) {
+      // Trust an exact miss on the same fresh snapshot as the suggestions
+      // and count. Otherwise let 1C check for products added since the scan.
+      snapshotSearchMissed = Boolean(normalizedSearchQuery) && (!listing || listing.totalCount === 0);
+      if (listing && (!snapshotSearchMissed || (hasArticleSlash(normalizedSearchQuery) && isFullCatalogSnapshotFresh()))) {
         const payload: CatalogPageApiPayload = {
           items: listing.items,
           prices: buildInlinePrices(listing.items),
@@ -708,6 +693,9 @@ export async function POST(request: Request) {
         cacheTtlMs: 60_000,
       }).catch(() => null);
       const items = found &&
+        searchFieldsForQuery(effectiveSearchFilter, normalizedSearchQuery).some(field =>
+          matchesSearchField(found, normalizedSearchQuery, field)
+        ) &&
         (!queryBase.pricedOnly || (typeof found.priceEuro === "number" && found.priceEuro > 0)) &&
         (!queryBase.inStock || found.quantity > 0)
         ? [found]
