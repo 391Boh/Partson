@@ -1134,7 +1134,7 @@ export default function LayoutHost({ children }: LayoutHostProps) {
 
       {!isEmbeddedProductView && (
         <div className="site-floating-actions fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-[max(0.75rem,env(safe-area-inset-right))] z-50 flex flex-col items-end gap-2 sm:bottom-6 sm:right-6 sm:gap-4 lg:right-7">
-          <div className="flex items-end gap-2 sm:gap-3">
+          <div className="site-floating-rail flex flex-col items-end gap-2 sm:gap-3">
             <ScrollToTopButton sentinelRef={scrollTopSentinelRef} />
 
             <div className="flex flex-col items-center gap-2 sm:gap-3">

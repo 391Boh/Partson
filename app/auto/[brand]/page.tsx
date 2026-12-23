@@ -1,4 +1,4 @@
-import { brandSeoImage, primaryPageImage } from "app/lib/directory-seo-image";
+import { brandSeoImage, logoSeoImage, primaryPageImage } from "app/lib/directory-seo-image";
 import type { Metadata } from "next";
 import { formatCarModelName, formatCatalogLabel } from "app/lib/catalog-label-format";
 import Link from "next/link";
@@ -55,6 +55,14 @@ interface AutoBrandPageParams {
 interface AutoBrandPageProps {
   params: Promise<AutoBrandPageParams>;
 }
+
+// A make's search result shows its logo; the most popular model's photo
+// stands in only when the logo has no raster card.
+const brandPageImage = (
+  brand: { name: string; logo: string },
+  models: { name: string }[],
+  photos: Parameters<typeof brandSeoImage>[2]
+) => logoSeoImage(brand.logo, `Логотип ${brand.name}`) ?? brandSeoImage(brand.name, models, photos);
 
 const buildBrandModelsDescription = async (brand: string, models: RankedAutoModel[]) => {
   const withProducts = models.filter(model => model.productCount);
@@ -126,7 +134,7 @@ export async function generateMetadata({ params }: AutoBrandPageProps): Promise<
       "підбір автозапчастин за моделлю",
     ],
     openGraphTitle: `${title} | PartsON`,
-    image: brandSeoImage(brand.name, models, photos),
+    image: brandPageImage(brand, models, photos),
   });
 }
 
@@ -178,7 +186,13 @@ export default async function AutoBrandModelsPage({ params }: AutoBrandPageProps
     url: `${siteUrl}${brandPath}`,
     inLanguage: "uk-UA",
     isPartOf: { "@type": "WebSite", name: "PartsON", url: siteUrl },
-    primaryImageOfPage: primaryPageImage(siteUrl, brandSeoImage(brand.name, models, photos)),
+    primaryImageOfPage: primaryPageImage(siteUrl, brandPageImage(brand, models, photos)),
+    about: {
+      "@type": "Brand",
+      name: brand.name,
+      ...(getCarBrandCyrillicName(brand.name) ? { alternateName: getCarBrandCyrillicName(brand.name) } : {}),
+      logo: primaryPageImage(siteUrl, logoSeoImage(brand.logo, `Логотип ${brand.name}`)),
+    },
     mainEntity: {
       "@type": "ItemList",
       name: `Моделі ${brand.name} для підбору автозапчастин`,

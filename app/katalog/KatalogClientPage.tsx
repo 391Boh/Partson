@@ -419,7 +419,9 @@ const Katalog: React.FC<KatalogProps> = ({
     nextParams.delete('carSearch');
     nextParams.delete('vehicle');
     const query = nextParams.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname);
+    // Cleaning the one-shot reset flag can finish after the shopper has
+    // scrolled to a product. Keep their position when that response arrives.
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }, [pathname, resetParam, router, searchParamsKey]);
 
   useLayoutEffect(() => {

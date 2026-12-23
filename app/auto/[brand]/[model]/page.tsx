@@ -1,4 +1,4 @@
-import { modelSeoImage, primaryPageImage } from "app/lib/directory-seo-image";
+import { logoSeoImage, modelSeoImage, primaryPageImage } from "app/lib/directory-seo-image";
 import { getCarModelMarketAlias } from "app/lib/car-model-aliases";
 import DirectoryCollection from "app/components/DirectoryCollection";
 import { formatCarModelName } from "app/lib/catalog-label-format";
@@ -56,6 +56,14 @@ import { buildPlainSeoSlug } from "app/lib/seo-slug";
 import { safeJsonLd } from "app/lib/safe-json-ld";
 import { getSiteUrl } from "app/lib/site-url";
 import { pluralizeUk as pluralize } from "app/lib/pluralize-uk";
+
+// The model's own photo when there is one; otherwise the make's logo card,
+// never the /opengraph-image card, which robots.txt closes to search bots.
+const modelPageImage = (brand: string, model: string, photo: Parameters<typeof modelSeoImage>[2]) => {
+  if (photo) return modelSeoImage(brand, model, photo);
+  const logo = findCarBrandBySlug(buildPlainSeoSlug(brand))?.logo;
+  return logoSeoImage(logo, `${brand} ${displayModel(model)} — логотип ${brand}`);
+};
 
 export const revalidate = 21600;
 export const dynamicParams = true;
@@ -279,7 +287,7 @@ export async function generateMetadata({ params }: AutoModelPageProps): Promise<
       "підбір автозапчастин за моделлю",
     ],
     openGraphTitle: `${title} | PartsON`,
-    image: modelSeoImage(brand, model, modelPhoto),
+    image: modelPageImage(brand, model, modelPhoto),
   });
 }
 
@@ -700,7 +708,7 @@ export default async function AutoModelGroupsPage({ params }: AutoModelPageProps
     url: `${siteUrl}${modelPath}`,
     inLanguage: "uk-UA",
     isPartOf: { "@type": "WebSite", name: "PartsON", url: siteUrl },
-    primaryImageOfPage: primaryPageImage(siteUrl, modelSeoImage(brand, model, modelPhoto)),
+    primaryImageOfPage: primaryPageImage(siteUrl, modelPageImage(brand, model, modelPhoto)),
     // The group cards open filtered /katalog?search= URLs, which robots.txt
     // keeps out of the index: the list Google reads names the product pages
     // shown here instead (verified fitment first), which it can crawl.

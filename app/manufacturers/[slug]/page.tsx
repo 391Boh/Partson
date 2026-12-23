@@ -67,19 +67,16 @@ import {
   buildProductImageBatchKey,
   buildProductImagePath,
 } from "app/lib/product-image-path";
-import { primaryPageImage } from "app/lib/directory-seo-image";
+import { logoSeoImage, primaryPageImage } from "app/lib/directory-seo-image";
 import { getCatalogPhotos } from "app/lib/catalog-seo-image";
 import { buildProductPath, buildVisibleProductName } from "app/lib/product-url";
 import { isPublicCatalogProduct, withoutCostPrice } from "app/lib/public-catalog-product";
 import { getProducerSeoCopy, isIndexableManufacturerPage } from "app/lib/seo-copy";
 import {
   appendSeoContact,
-  buildFirstFittingSeoTitle,
   buildPageMetadata,
-  lowerFirstSeoWord,
-  pickFittingSeoDescription,
 } from "app/lib/seo-metadata";
-import { catalogDescriptionEndings } from "app/lib/catalog-seo-advice";
+import { buildManufacturerSeo, manufacturerDisplayName, type ManufacturerSeoGroup } from "app/lib/manufacturer-seo";
 import { buildSeoSlug } from "app/lib/seo-slug";
 import { getSiteUrl } from "app/lib/site-url";
 import { safeJsonLd } from "app/lib/safe-json-ld";
@@ -333,78 +330,22 @@ const pushGroupSampleCandidate = (
   candidates.push(product);
 };
 
-type ManufacturerSeoGroup = { label: string; productCount: number };
-
-const rankManufacturerSeoGroups = (groups: ManufacturerSeoGroup[]) =>
-  Array.from(
-    new Map(
-      [...groups]
-        .filter((group) => group.productCount > 0)
-        .sort((a, b) => b.productCount - a.productCount)
-        .map((group) => {
-          const visible = lowerFirstSeoWord(formatCatalogLabel(buildVisibleProductName(normalizeValue(group.label))));
-          return [visible.toLocaleLowerCase("uk-UA"), visible] as const;
-        })
-        .filter(([key]) => Boolean(key))
-    ).values()
-  );
+// The brand's logo is what a search result for a manufacturer page should
+// show; a product photo stands in only for a brand with no logo file.
+const manufacturerLogoImage = (producer: ManufacturerPageData) =>
+  /^no[ _-]*brand$/iu.test(producer.label.trim())
+    ? null
+    : logoSeoImage(producer.logoPath, `Логотип ${manufacturerDisplayName(producer.label)}`);
 
 const manufacturerPageImage = async (producer: ManufacturerPageData) =>
+  manufacturerLogoImage(producer) ??
   (await getCatalogPhotos()).manufacturer(producer.label) ??
   resolveProducerSocialImage(producer.label, producer.logoPath);
 
-const manufacturerName = (label: string) =>
-  /^no[ _-]*brand$/iu.test(label.trim()) ? "Товари без бренду" : normalizeValue(label);
-
-// Brand searches are usually brand + part ("abe колодки", "febi важіль"), so
-// the <title> names the brand's biggest groups when they fit. Some producer
-// labels run long (e.g. "INTERNATIONAL RADIATORS", 23 chars) —
-// buildFirstFittingSeoTitle steps down to shorter tails rather than risk a
-// Google-truncated title once the layout's " | PartsON" template is added.
-const buildManufacturerTitle = (label: string, groups: ManufacturerSeoGroup[] = []) => {
-  const name = manufacturerName(label);
-  const [first, second] = rankManufacturerSeoGroups(groups);
-  const tails = [
-    ...(first && second ? [" — " + first + ", " + second] : []),
-    ...(first ? [" — " + first + " у Львові", " — " + first] : []),
-    " — запчастини, ціни у Львові",
-    " — запчастини",
-  ];
-  return buildFirstFittingSeoTitle(name, tails);
-};
-
-const buildManufacturerDescription = (
-  label: string,
-  productCount: number,
-  groups: ManufacturerSeoGroup[],
-  groupsCount: number
-) => {
-  const normalizedLabel = /^kyb$/i.test(label.trim()) ? "KYB (Каяба)" : manufacturerName(label);
-  const productCountLabel =
-    productCount > 0
-      ? formatCountedWord(productCount, "товар", "товари", "товарів")
-      : "товари виробника";
-  const title = buildManufacturerTitle(label, groups).toLowerCase();
-  const allGroups = rankManufacturerSeoGroups(groups);
-  const rankedGroups = allGroups.filter(group => !title.includes(group.toLowerCase()));
-  // groups may be a trimmed list; groupsCount is the brand's full total.
-  const totalGroups = Math.max(0, groupsCount - (allGroups.length - rankedGroups.length));
-  const buildGroupsClause = (namedCount: number) => {
-    const named = rankedGroups.slice(0, namedCount);
-    if (!named.length) return "";
-    const restCount = totalGroups - named.length;
-    return ` — ${named.join(", ")}${restCount > 0 ? ` та ще ${formatCountedWord(restCount, "група", "групи", "груп")}` : ""}`;
-  };
-
-  const endings = catalogDescriptionEndings(allGroups[0] || "");
-  return pickFittingSeoDescription(
-    [3, 2, 1, 0].flatMap((namedCount) =>
-      endings.map(
-        (tail) => `${normalizedLabel} в каталозі PartsON: ${productCountLabel}${buildGroupsClause(namedCount)}${tail}`
-      )
-    )
-  );
-};
+// Title, description, H1 and intro come from the brand's real assortment:
+// see app/lib/manufacturer-seo.ts.
+const manufacturerSeo = (producer: ManufacturerPageData, productCount: number) =>
+  buildManufacturerSeo(producer.label, getManufacturerSeoGroups(producer), productCount);
 
 // topGroups can be empty when only the 3-level (Категорія → Группа) data
 // resolved; the groups inside topCategories carry the same names and counts.
@@ -1095,7 +1036,8 @@ const getManufacturerBySlug = cache(
     const description =
       brandMeta?.description ||
       fallbackBrand?.description ||
-      `Сторінка бренду ${label} з переходом у каталог PartsON, добіркою популярних груп і швидким доступом до товарів виробника.`;
+      // No hand-written text: the assortment-based intro covers it.
+      "";
 
     const facetGroups = producer?.topGroups?.length
       ? producer.topGroups
@@ -1301,15 +1243,9 @@ export async function generateMetadata({
     notFound();
   }
 
-  const title = buildManufacturerTitle(producer.label, getManufacturerSeoGroups(producer));
-  const description = appendSeoContact(
-    buildManufacturerDescription(
-      producer.label,
-      await getManufacturerVisibleTotal(producer),
-      getManufacturerSeoGroups(producer),
-      producer.groupsCount
-    )
-  );
+  const seo = manufacturerSeo(producer, await getManufacturerVisibleTotal(producer));
+  const title = seo.title;
+  const description = appendSeoContact(seo.description);
 
   const producerImage = await manufacturerPageImage(producer);
 
@@ -1325,7 +1261,7 @@ export async function generateMetadata({
     openGraphTitle: `${title} | PartsON`,
     image: producerImage ?? {
       url: "/opengraph-partson-v4.jpg",
-      alt: `${producer.label} — автозапчастини | PartsON`,
+      alt: `${manufacturerDisplayName(producer.label)} у PartsON`,
     },
   });
 }
@@ -1458,13 +1394,9 @@ export default async function ManufacturerDetailPage({
   const totalProductCount = await getManufacturerVisibleTotal(producer);
   const catalogProducerValue = new URLSearchParams(catalogPath.split("?")[1]).get("producer") || producer.label;
   const canonicalPageUrl = `${siteUrl}${pagePath}`;
-  const pageTitle = buildManufacturerTitle(producer.label, getManufacturerSeoGroups(producer));
-  const pageDescription = buildManufacturerDescription(
-    producer.label,
-    totalProductCount,
-    getManufacturerSeoGroups(producer),
-    producer.groupsCount
-  );
+  const seo = manufacturerSeo(producer, totalProductCount);
+  const pageTitle = seo.title;
+  const pageDescription = appendSeoContact(seo.description);
   const seoCopy = getProducerSeoCopy(
     producer.label,
     totalProductCount,
@@ -1479,13 +1411,13 @@ export default async function ManufacturerDetailPage({
     ...seoCopy.paragraphs
   ).slice(0, 5);
   const seoHighlights = buildUniqueTextBlocks(...seoCopy.highlights).slice(0, 4);
-  // Em-dash, matching buildManufacturerTitle above and the site's heading
-  // convention elsewhere — was a plain hyphen with an awkward triple-
-  // genitive ("каталог автозапчастин виробника"), the only H1 on the site
-  // phrased that way. "виробника" was also redundant: the whole page is
-  // already about this one producer, so the H1 doesn't need to spell that
-  // out again on top of the brand name it already leads with.
-  const h1Title = `${manufacturerName(producer.label)} — каталог автозапчастин`;
+  // The H1 says what the brand's page sells, not a generic "каталог".
+  const h1Title = seo.h1;
+  // How the brand reads inside visible phrases: "Популярні товари BOSCH",
+  // "Популярні товари без бренду" (never "товари NO BRAND").
+  const brandRef = /^no[ _-]*brand$/iu.test(producer.label.trim())
+    ? "без бренду"
+    : manufacturerDisplayName(producer.label);
   const manufacturerJsonLdGroups = producer.topCategories?.length
     ? producer.topCategories.flatMap((category) =>
         category.groups.map((group) => ({ group, categoryLabel: category.label }))
@@ -1506,12 +1438,16 @@ export default async function ManufacturerDetailPage({
       name: "PartsON",
       url: siteUrl,
     },
-    about: {
-      "@type": "Brand",
-      name: producer.label,
-      description: producer.description,
-      logo: producer.logoPath ? `${siteUrl}${producer.logoPath}` : undefined,
-    },
+    // "NO BRAND" is a 1C placeholder, not a manufacturer: no Brand entity.
+    about: /^no[ _-]*brand$/iu.test(producer.label.trim())
+      ? undefined
+      : {
+          "@type": "Brand",
+          name: manufacturerDisplayName(producer.label),
+          description: producer.description || seo.intro,
+          logo: primaryPageImage(siteUrl, manufacturerLogoImage(producer)) ??
+            (producer.logoPath ? `${siteUrl}${producer.logoPath}` : undefined),
+        },
     mainEntity: manufacturerJsonLdGroups.length > 0
       ? {
           "@type": "ItemList",
@@ -1553,7 +1489,7 @@ export default async function ManufacturerDetailPage({
       {
         "@type": "ListItem",
         position: 3,
-        name: producer.label,
+        name: manufacturerDisplayName(producer.label),
         item: canonicalPageUrl,
       },
     ],
@@ -1686,7 +1622,7 @@ export default async function ManufacturerDetailPage({
               </li>
               <li className="inline-flex items-center gap-2">
                 <span aria-hidden="true">/</span>
-                <span className="text-slate-700">{producer.label}</span>
+                <span className="text-slate-700">{manufacturerDisplayName(producer.label)}</span>
               </li>
             </ol>
           </nav>
@@ -1697,7 +1633,7 @@ export default async function ManufacturerDetailPage({
                 {producer.logoPath ? (
                   <Image
                     src={darkLogoFor(producer.logoPath) ?? producer.logoPath}
-                    alt={`Логотип виробника автозапчастин ${producer.label}`}
+                    alt={`Логотип виробника автозапчастин ${brandRef}`}
                     width={128}
                     height={128}
                     sizes="(max-width: 640px) 112px, (max-width: 1024px) 128px, 144px"
@@ -1727,7 +1663,7 @@ export default async function ManufacturerDetailPage({
                   <input type="hidden" name="tab" value="producer" />
                   <input type="hidden" name="producer" value={catalogProducerValue} />
                   <label htmlFor="manufacturer-search" className="sr-only">
-                    Пошук серед товарів {producer.label}
+                    Пошук серед товарів {brandRef}
                   </label>
                   <Search className="mfr-hero-search-icon" size={18} strokeWidth={2.3} aria-hidden />
                   <input
@@ -1738,7 +1674,7 @@ export default async function ManufacturerDetailPage({
                     minLength={2}
                     autoComplete="off"
                     enterKeyHint="search"
-                    placeholder={`Назва або артикул ${producer.label}`}
+                    placeholder={`Назва або артикул ${brandRef}`}
                   />
                   <button type="submit">Знайти</button>
                 </form>
@@ -1783,11 +1719,11 @@ export default async function ManufacturerDetailPage({
               <h2 className={directoryTitleClass}>
                 {producer.topCategories?.length
                   ? hasAnySubgroups
-                    ? `Категорії, групи та підгрупи ${producer.label}`
-                    : `Категорії та групи ${producer.label}`
+                    ? `Категорії, групи та підгрупи ${brandRef}`
+                    : `Категорії та групи ${brandRef}`
                   : hasAnySubgroups
-                    ? `Групи та підгрупи ${producer.label}`
-                    : `Групи товарів ${producer.label}`}
+                    ? `Групи та підгрупи ${brandRef}`
+                    : `Групи товарів ${brandRef}`}
               </h2>
 
             </div>
@@ -1823,7 +1759,7 @@ export default async function ManufacturerDetailPage({
                         <CatalogPrefetchLink
                           href={buildCatalogProducerPath(producer.label, category.label, null, { expandHierarchy: true })}
                           className="mfr-category-all"
-                          aria-label={`Усі товари ${producer.label} у категорії «${categoryName}»`}
+                          aria-label={`Усі товари ${brandRef} у категорії «${categoryName}»`}
                         >
                           Усі
                           <ArrowRight size={14} strokeWidth={2.4} aria-hidden />
@@ -1870,7 +1806,7 @@ export default async function ManufacturerDetailPage({
                 <div>
                   <p className={directoryBadgeClass}>Товари бренду</p>
                   <h2 className={directoryTitleClass}>
-                    Популярні товари {producer.label}
+                    Популярні товари {brandRef}
                   </h2>
                   <p className={directoryDescriptionClass}>
                     Ціна, наявність і артикул — додайте в кошик тут або відкрийте сторінку товару.
@@ -1894,7 +1830,7 @@ export default async function ManufacturerDetailPage({
             <details className="group-all-products mfr-index" id="manufacturer-all-products">
               <summary className="mfr-index-summary">
                 <span>
-                  Товари {producer.label}{" "}
+                  Товари {brandRef}{" "}
                   <span className="mfr-index-count">{formatCount(manufacturerProductLinks.length)}</span>
                 </span>
                 <span className="mfr-index-toggle" aria-hidden="true">
@@ -1907,7 +1843,7 @@ export default async function ManufacturerDetailPage({
                 <ManufacturerProductIndexFilter
                   listId="manufacturer-product-index"
                   total={manufacturerProductLinks.length}
-                  label={`Фільтр товарів ${producer.label} за назвою чи артикулом`}
+                  label={`Фільтр товарів ${brandRef} за назвою чи артикулом`}
                 />
               ) : null}
               <ul id="manufacturer-product-index" className="mfr-index-list">
@@ -1938,8 +1874,8 @@ export default async function ManufacturerDetailPage({
         <CatalogSeoTextSection
           contained={false}
           badge="Про виробника"
-          title={seoCopy.title}
-          lead={seoCopy.intro}
+          title={/^no[ _-]*brand$/iu.test(producer.label.trim()) ? "Про товари без бренду" : `Про ${manufacturerDisplayName(producer.label)}`}
+          lead={seo.intro}
           topics={[
             {
               // Fallback text intentionally names no counts — the exact
@@ -1947,7 +1883,7 @@ export default async function ManufacturerDetailPage({
               // up; repeating them here read as the same fact stated a
               // second time instead of new information.
               title: "Асортимент бренду",
-              text: seoHighlights[0] || `Оригінальні запчастини та перевірені аналоги ${producer.label} — обирайте за ціною, характеристиками й наявністю на складі.`,
+              text: seoHighlights[0] || `Товари ${brandRef} з ціною та наявністю в картці кожної позиції.`,
               icon: PackageSearch,
             },
             {

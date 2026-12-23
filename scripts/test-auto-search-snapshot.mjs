@@ -63,11 +63,15 @@ try {
   const sitemap = await getAutoSitemapEntries();
   const url = "/auto-model-images/a1-1200.webp";
   assert.equal(sitemap.find(x => x.path === "/auto/audi/a1").images[0].loc, url);
-  assert.equal(sitemap.find(x => x.path === "/auto/audi/a2").images, undefined);
+  // A model without its own photo carries the make's logo card, never nothing.
+  assert.equal(sitemap.find(x => x.path === "/auto/audi/a2").images[0].loc, "/seo-logos/car-audi-svg.webp");
   const published = await generateMetadata({ params: Promise.resolve({ brand: "audi", model: "a1" }) });
   assert.equal(published.openGraph.images[0].url, url);
   assert.equal(published.twitter.images[0].url, url);
   assert.equal(published.openGraph.images[0].width, 1200);
+  // No photo: the make's logo card, not the robots-closed /opengraph-image card.
+  const unphotographed = await generateMetadata({ params: Promise.resolve({ brand: "audi", model: "a2" }) });
+  assert.equal(unphotographed.openGraph.images[0].url, "/seo-logos/car-audi-svg.webp");
   const start = now();
   let paths;
   for (const minutes of [0, 10, 20]) {

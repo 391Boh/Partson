@@ -28,6 +28,21 @@ export default function robots(): MetadataRoute.Robots {
         userAgent: "*",
         ...publicContentRules,
       },
+      // Search engines don't need the generated share cards: Search Console
+      // listed ~276 of 1 000 "crawled – not indexed" samples (22.12.2026) as
+      // /auto/…/opengraph-image/card and /twitter-image/card. Social
+      // previewers (facebookexternalhit, TelegramBot…) use the wildcard group
+      // and still fetch them. A named group replaces "*" for these bots, so
+      // it repeats the public rules.
+      {
+        userAgent: ["Googlebot", "Bingbot"],
+        allow: publicContentRules.allow,
+        disallow: [
+          ...publicContentRules.disallow,
+          "/*/opengraph-image",
+          "/*/twitter-image",
+        ],
+      },
       // Explicit groups make the site's intent unambiguous to AI search
       // crawlers. Each group repeats the private-route exclusions because a
       // crawler matching a specific group does not inherit the wildcard one.

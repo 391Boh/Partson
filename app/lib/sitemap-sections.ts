@@ -9,7 +9,7 @@ import { getInformationPath, informationPageImage, informationSections } from "a
 import { getIndexableAutoModelKeys } from "app/lib/auto-directory-data";
 import { getAutoModelPhotoUrls } from "app/lib/auto-model-images/read";
 import { arrivalPhotos, homeImage, partnershipImage } from "app/lib/landing-page-images";
-import { directorySeoImage } from "app/lib/directory-seo-image";
+import { directorySeoImage, logoSeoImage } from "app/lib/directory-seo-image";
 import { getCatalogPhotos } from "app/lib/catalog-seo-image";
 import { getBrandLogoMap, resolveProducerLogo } from "app/lib/brand-logo";
 import { buildAutoBrandPath, buildAutoModelPath, buildGroupItemPath, buildManufacturerPath } from "app/lib/catalog-links";
@@ -292,17 +292,22 @@ const buildManufacturersSitemapEntries = async (): Promise<SitemapPathEntry[]> =
       (brand) => brand.name.localeCompare(label, "uk", { sensitivity: "base" }) === 0
     )?.logo ?? null;
   const { manufacturer: photoForProducer } = await getCatalogPhotos();
+  // The same image the page names in og:image and JSON-LD: the logo card,
+  // a product photo only for a brand without a logo file.
   const buildProducerImage = (label: string) => {
+    const logo = /^no[ _-]*brand$/iu.test(label.trim())
+      ? null
+      : resolveProducerLogo(label, logoMap) || getBrandListLogo(label);
+    const card = logoSeoImage(logo, "");
+    if (card) {
+      return {
+        loc: card.url,
+        title: `${label} — логотип виробника`,
+        caption: `Логотип ${label} у каталозі автозапчастин PartsON`,
+      };
+    }
     const photo = photoForProducer(label);
-    if (photo) return { loc: photo.url };
-    const logo = resolveProducerLogo(label, logoMap) || getBrandListLogo(label);
-    return logo
-      ? {
-          loc: logo,
-          title: `${label} — виробник автозапчастин`,
-          caption: `Офіційний логотип бренду ${label} у каталозі автозапчастин PartsON`,
-        }
-      : null;
+    return photo ? { loc: photo.url } : null;
   };
 
   // Keep sitemap generation bounded in build/runtime; brands fallback guarantees coverage.
@@ -406,7 +411,7 @@ const getGroupsSitemapEntriesCached = unstable_cache(
 
 const getManufacturersSitemapEntriesCached = unstable_cache(
   buildManufacturersSitemapEntries,
-  ["manufacturers-sitemap-v8-photos"],
+  ["manufacturers-sitemap-v9-logos"],
   {
     revalidate: SITEMAP_REVALIDATE_SECONDS,
     tags: ["manufacturers-sitemap"],
@@ -440,7 +445,7 @@ const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
       ?.logo ?? null;
 
   for (const brand of carBrands) {
-    const logo = getBrandLogo(brand.name);
+    const logo = logoSeoImage(getBrandLogo(brand.name), "")?.url;
     pushUniqueEntry(
       buildAutoBrandPath(brand.name),
       0.8,
@@ -448,8 +453,8 @@ const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
       logo
         ? {
             loc: logo,
-            title: `${brand.name} — моделі авто`,
-            caption: `Моделі ${brand.name} для підбору автозапчастин у PartsON`,
+            title: `Логотип ${brand.name}`,
+            caption: `Запчастини ${brand.name} за моделлю у PartsON`,
           }
         : null
     );
@@ -461,7 +466,8 @@ const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
   for (const key of indexableKeys) {
     const [brand, model] = key.split("::");
     if (!brand || !model) continue;
-    const loc = photos.get(key);
+    // The model's photo, else its make's logo card (as on the page itself).
+    const loc = photos.get(key) ?? logoSeoImage(getBrandLogo(brand), "")?.url;
     pushUniqueEntry(buildAutoModelPath(brand, model), 0.7, "monthly", loc ? { loc } : null);
   }
 
@@ -470,7 +476,7 @@ const buildAutoSitemapEntries = async (): Promise<SitemapPathEntry[]> => {
 
 const getAutoSitemapEntriesCached = unstable_cache(
   buildAutoSitemapEntries,
-  ["auto-sitemap-v7-model-photos"],
+  ["auto-sitemap-v8-logos"],
   {
     revalidate: SITEMAP_REVALIDATE_SECONDS,
     tags: ["auto-sitemap"],

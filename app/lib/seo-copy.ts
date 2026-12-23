@@ -2431,17 +2431,16 @@ const PRODUCER_COPY_MAP: Record<string, ProducerSeoCopyEntry> = {
     ],
   },
   febi: {
-    intro: "FEBI Bilstein — один із найстаріших і найширших постачальників aftermarket запчастин у Європі. У PartsON представлені деталі підвіски, рульового керування, двигуна і гальмівної системи FEBI для авто всіх марок.",
+    intro: "FEBI (Bilstein Group, Німеччина) — постачальник запчастин для вторинного ринку. У PartsON це переважно деталі підвіски, опори та сайлентблоки.",
     paragraphs: [
-      "FEBI Bilstein (офіційна назва FEBI BILSTEIN GmbH, м. Хаген, Німеччина) заснована у 1844 році. Сьогодні компанія пропонує понад 80 000 найменувань запчастин для легкових і комерційних авто і є частиною Bilstein Group разом із marками SWAG та Blue Print.",
-      "Асортимент FEBI охоплює деталі підвіски (сайлентблоки, опори стабілізаторів, важелі), рульового керування (наконечники, тяги, рульові рейки), двигуна (ланцюги ГРМ, натяжники, прокладки) і трансмісії (комплекти МКПП і АКПП, масло).",
-      "FEBI — надійний вибір для масового aftermarket-сегменту з хорошим балансом ціна/якість. Підбір за маркою, моделлю та артикулом. Більшість позицій мають числові каталожні номери без буквених суфіксів.",
+      "FEBI належить до німецької Bilstein Group (м. Еннепеталь), заснованої 1844 року; у ту ж групу входять марки SWAG і Blue Print.",
+      "У PartsON FEBI — це передусім деталі стабілізатора, сайлентблоки й втулки, опори амортизаторів, подушки двигуна та КПП, а також окремі деталі рульового керування й гальмівної системи.",
+      "Для підбору звірте артикул FEBI з номером деталі у вашому каталозі або надішліть VIN менеджеру: застосування до конкретної модифікації вказане в картці товару.",
     ],
     highlights: [
-      "сайлентблоки, опори і втулки підвіски FEBI;",
-      "наконечники, тяги та ремкомплекти рульового FEBI;",
-      "прокладки, ланцюги ГРМ і комплекти двигуна FEBI;",
-      "деталі трансмісії та ходової FEBI для авто всіх марок;",
+      "деталі стабілізатора, сайлентблоки й втулки FEBI;",
+      "опори амортизаторів і подушки двигуна FEBI;",
+      "пильники й тяги рульового керування FEBI;",
     ],
   },
   lemforder: {
@@ -2487,17 +2486,16 @@ const PRODUCER_COPY_MAP: Record<string, ProducerSeoCopyEntry> = {
     ],
   },
   kyb: {
-    intro: "KYB (Kayaba) — японський виробник амортизаторів №1 у світі за обсягом. У PartsON представлені масляні та газові амортизатори KYB для передньої і задньої підвіски легкових авто.",
+    intro: "KYB (Kayaba, Японія) — виробник амортизаторів і компонентів підвіски. У PartsON це амортизатори, пружини та опори KYB.",
     paragraphs: [
-      "KYB (Kayaba Industry Co., Ltd.) заснована у 1919 році в Японії. Компанія є найбільшим постачальником амортизаторів на конвеєри Toyota, Honda, Mazda, Mitsubishi, Hyundai і Kia. Щороку KYB виробляє понад 100 мільйонів амортизаторів по всьому світу.",
-      "Лінійка KYB включає: Excel-G (масляний амортизатор OEM-рівня), Gas-A-Just (однотрубний газовий для спортивного стилю), Gr-2 (газовий підсилений), MonoMax і Gas Plus для SUV та позашляховиків. Для більшості авто рекомендується Excel-G або Gas-A-Just.",
-      "У каталозі PartsON доступні амортизатори KYB для Japanese, European і Korean марок авто. Підбір за маркою, роком і позицією (передній/задній, лівий/правий). Артикул KYB зазвичай має форму 6-значного числа (344381, 665001 тощо).",
+      "KYB (Kayaba Industry Co., Ltd.) веде історію з 1919 року; компанія постачає амортизатори як на конвеєри автовиробників, так і на вторинний ринок.",
+      "У PartsON KYB — це передусім амортизатори підвіски, а також пружини, опори амортизаторів і кульові опори. Амортизатори підбирають за віссю (передня чи задня) та стороною монтажу.",
+      "Артикул KYB і застосування до моделі вказані в картці товару; якщо сумніваєтеся, надішліть VIN менеджеру — підберемо амортизатор саме для вашої модифікації.",
     ],
     highlights: [
-      "масляні амортизатори KYB Excel-G OEM-рівня;",
-      "газові амортизатори KYB Gas-A-Just і Gas Plus;",
-      "амортизатори KYB для японських, європейських і корейських авто;",
-      "підбір за маркою, роком та позицією;",
+      "амортизатори підвіски KYB для передньої й задньої осі;",
+      "пружини та опори амортизаторів KYB;",
+      "підбір за віссю, стороною монтажу та VIN;",
     ],
   },
   luk: {
@@ -2589,7 +2587,7 @@ const PRODUCER_COPY_MAP: Record<string, ProducerSeoCopyEntry> = {
     paragraphs: [
       "MANN-FILTER (MANN+HUMMEL GmbH, Людвігсбург, Німеччина) — найбільший виробник фільтрів для автомобілів у світі. Компанія виробляє понад 1 мільярд фільтрів на рік і постачає на конвеєри Mercedes-Benz, BMW, Porsche, Volkswagen, Audi, Toyota та Hyundai.",
       "У каталозі PartsON представлені оливні фільтри W, WD і HU серій (з різними конструкціями — накручувані і картриджні), повітряні фільтри C серії, паливні фільтри P і WK серій, салонні фільтри CU (без активованого вугілля) і CUK (із активованим вугіллям). Комплект у Комфорт-Баксі є популярним рішенням для ТО.",
-      "MANN-FILTER є стандартом для ТО Mercedes-Benz і BMW у авторизованих СТО Скандинавії і Центральної Євпропи. Артикули у форматі W xxx xx, C xxx xx або WK xxx/x легко ідентифікувати за таблицею сумісності.",
+      "MANN-FILTER є стандартом для ТО Mercedes-Benz і BMW у авторизованих СТО Скандинавії і Центральної Європи. Артикули у форматі W xxx xx, C xxx xx або WK xxx/x легко ідентифікувати за таблицею сумісності.",
     ],
     highlights: [
       "оливні фільтри MANN-FILTER W і HU серій;",
@@ -2601,7 +2599,7 @@ const PRODUCER_COPY_MAP: Record<string, ProducerSeoCopyEntry> = {
   filtron: {
     intro: "FILTRON — польський виробник фільтрів (Mann+Hummel Group). У PartsON представлені оливні, повітряні, паливні та салонні фільтри FILTRON для авто переважно європейських і корейських марок.",
     paragraphs: [
-      "FILTRON входить до складу MANN+HUMMEL Group і є найбільшим виробником фільтрів у Центральній Євпропі. FILTRON особливо популярний на ринках Польщі, Чехії, Словаччини і України як доступна альтернатива MANN-FILTER при подібній якості фільтрації.",
+      "FILTRON входить до складу MANN+HUMMEL Group і є найбільшим виробником фільтрів у Центральній Європі. FILTRON особливо популярний на ринках Польщі, Чехії, Словаччини і України як доступна альтернатива MANN-FILTER при подібній якості фільтрації.",
       "У каталозі PartsON доступні оливні фільтри OE серії, паливні фільтри PP і PS серій (дизельні з відстійником і підігрівом), повітряні фільтри AP серії та салонні фільтри K (з вугіллям) і без. FILTRON охоплює Volkswagen, Opel, Ford, Peugeot, Citroën, Renault та інші марки.",
       "Перевага FILTRON — широкий асортимент для авто 2000-2020 рр. і доступна ціна. Підбір за маркою, роком і кодом двигуна. Для ТО Renault/Dacia, Peugeot/Citroën FILTRON є дуже популярним вибором.",
     ],
@@ -2615,7 +2613,7 @@ const PRODUCER_COPY_MAP: Record<string, ProducerSeoCopyEntry> = {
   teknorot: {
     intro: "TEKNOROT — турецький виробник деталей рульового керування та підвіски. У PartsON представлені важелі підвіски, кульові опори, наконечники рульових тяг і стійки стабілізатора TEKNOROT для широкого спектру авто.",
     paragraphs: [
-      "TEKNOROT (Техносан Автомотів) — турецька компанія з виробництвом деталей підвіски і рульового керування із 1994 року. Продукція сертифікована за ISO/TS 16949 і поширена на ринках Туреччини, Центральної і Східної Євпропи.",
+      "TEKNOROT (Техносан Автомотів) — турецька компанія з виробництвом деталей підвіски і рульового керування із 1994 року. Продукція сертифікована за ISO/TS 16949 і поширена на ринках Туреччини, Центральної і Східної Європи.",
       "У каталозі PartsON доступні важелі підвіски TEKNOROT в зборі з сайлентблоком і кульовою опорою, окремі кульові опори, наконечники і внутрішні рульові тяги. Широке покриття для Volkswagen Group, Ford, Opel, Renault, Toyota та корейських марок.",
       "TEKNOROT — популярний вибір для масового сегменту завдяки доступній ціні та широкому асортименту. Підбір за маркою, моделлю, роком і стороною.",
     ],
@@ -2671,7 +2669,7 @@ const PRODUCER_COPY_MAP: Record<string, ProducerSeoCopyEntry> = {
   elring: {
     intro: "ElringKlinger — провідний німецький виробник прокладок і ущільнень зі штаб-квартирою в Деттінґені (Баден-Вюртемберг). У PartsON представлені прокладки ГБЦ, комплекти прокладок двигуна, сальники та теплозахисні щити ElringKlinger.",
     paragraphs: [
-      "ElringKlinger AG заснована у 1879 році, є постачальником №1 прокладок ГБЦ для авто в Євпропі. Клієнти OEM: Mercedes-Benz, BMW, VW Group, Porsche, Daimler Trucks і більшість European виробників. Компанія також розробляє компоненти паливних елементів для електромобілів.",
+      "ElringKlinger AG заснована у 1879 році, є постачальником №1 прокладок ГБЦ для авто в Європі. Клієнти OEM: Mercedes-Benz, BMW, VW Group, Porsche, Daimler Trucks і більшість European виробників. Компанія також розробляє компоненти паливних елементів для електромобілів.",
       "У каталозі PartsON доступні прокладки ГБЦ (cylinder head gaskets) для бензинових і дизельних двигунів, повні комплекти прокладок двигуна (top set/full set), ущільнення клапанних кришок, сальники розподільного і колінчастого вала, а також теплозахисні щити системи випуску.",
       "ElringKlinger виробляє прокладки з металічними шарами MLS (Multi-Layer Steel) — найсучаснішою технологією для сучасних авто. Для вибору прокладки ГБЦ важливо вказати марку, код двигуна і кількість циліндрів. Рекомендується замінювати разом із болтами ГБЦ.",
     ],
@@ -2727,7 +2725,7 @@ const PRODUCER_COPY_MAP: Record<string, ProducerSeoCopyEntry> = {
   monroe: {
     intro: "Monroe (Tenneco) — американський виробник амортизаторів і підвіски зі штаб-квартирою в Монро (Мічиган, США). У PartsON представлені газові і масляні амортизатори Monroe Original, OESpectrum і Reflex для легкових авто.",
     paragraphs: [
-      "Monroe заснована у 1916 році. Нині є підрозділом Tenneco Inc. Monroe є одним із найбільших виробників амортизаторів у світі і постачальником на конвеєри GM, Ford, Chrysler та інших. У Євпропі Monroe представлений також лінійками для European марок.",
+      "Monroe заснована у 1916 році. Нині є підрозділом Tenneco Inc. Monroe є одним із найбільших виробників амортизаторів у світі і постачальником на конвеєри GM, Ford, Chrysler та інших. У Європі Monroe представлений також лінійками для European марок.",
       "Продуктова лінійка Monroe: Original (масляний амортизатор — базовий рівень), OESpectrum (газовий низького тиску — рекомендований для заміни штатних стійок), Reflex (газовий підвищеного тиску для покращеного контролю), Gas-Magnum (для позашляховиків і пікапів), Monro-Matic Plus (США).",
       "Monroe OESpectrum є найпопулярнішим вибором для масового aftermarket — газовий азотний наповнювач забезпечує кращу роботу порівняно зі стандартним масляним. Підбір за маркою, роком і позицією (передній/задній, лівий/правий).",
     ],
@@ -2767,17 +2765,16 @@ const PRODUCER_COPY_MAP: Record<string, ProducerSeoCopyEntry> = {
     ],
   },
   ina: {
-    intro: "INA (Schaeffler Group) — провідний виробник підшипників кочення і компонентів газорозподілу. У PartsON представлені ланцюги і паски ГРМ, натяжні ролики, підшипники розподільного вала і ступиці INA.",
+    intro: "INA (Schaeffler, Німеччина) — виробник компонентів приводу ГРМ і допоміжних агрегатів. У PartsON це ролики, комплекти ГРМ, помпи та шківи INA.",
     paragraphs: [
-      "INA (Industrie-Werk Schaeffler) заснована у 1946 році братами Ґеорґом і Вільгельмом Шефлерами в Герцогенаурасі. Сьогодні INA — торгова марка Schaeffler AG разом із FAG і LuK. INA є постачальником підшипників і систем ГРМ на конвеєри VW, BMW, Audi, Mercedes, PSA і GM.",
-      "Асортимент INA охоплює: ланцюги і комплекти ГРМ (timing chain kits), натяжні і направляючі ролики ременя і ланцюга ГРМ, підшипники розподільного вала, стрижневі і голчасті підшипники, а також вузли ступиці з підшипниками і гальмівними барабанами.",
-      "INA Timing Chain Kit — повні комплекти ланцюгового ГРМ від одного виробника для BMW, VW, Opel і Ford. Важливо замінювати всі компоненти комплекту одночасно. Для підбору необхідний код двигуна (наприклад, N52, EA888, Z22SE).",
+      "INA заснована 1946 року в Герцогенаурасі; сьогодні це марка Schaeffler AG поряд із LuK і FAG.",
+      "У PartsON INA — це натяжні й обвідні ролики ременів, комплекти ГРМ, помпи системи охолодження та шківи. Ролики й ремінь ГРМ зазвичай замінюють разом, комплектом.",
+      "Для підбору потрібні модель, рік і код двигуна; артикул INA та застосування вказані в картці товару, а за VIN підбір зробить менеджер.",
     ],
     highlights: [
-      "ланцюги і комплекти ГРМ INA Timing Chain Kit;",
-      "натяжні і направляючі ролики ременя ГРМ INA;",
-      "підшипники розподільного вала і голчасті підшипники INA;",
-      "INA для VW, BMW, Audi, Mercedes, PSA та GM;",
+      "натяжні й обвідні ролики ременів INA;",
+      "комплекти ГРМ і помпи INA;",
+      "шківи та деталі приводу допоміжних агрегатів INA;",
     ],
   },
   fag: {
@@ -2839,7 +2836,7 @@ const PRODUCER_COPY_MAP: Record<string, ProducerSeoCopyEntry> = {
   "knecht": {
     intro: "Knecht (MAHLE Aftermarket) — австрійська торгова марка фільтрів у складі MAHLE GmbH. У PartsON представлені масляні, повітряні, паливні та салонні фільтри Knecht для легкових і комерційних авто.",
     paragraphs: [
-      "Knecht — австрійська компанія з Деггендорфа, заснована у 1930 році. З 1998 року є частиною MAHLE Group. Knecht відомий у Центральній і Східній Євпропі як якісний аналог MANN-FILTER за конкурентнішою ціною. Обидва бренди виробляються за єдиними специфікаціями MAHLE.",
+      "Knecht — австрійська компанія з Деггендорфа, заснована у 1930 році. З 1998 року є частиною MAHLE Group. Knecht відомий у Центральній і Східній Європі як якісний аналог MANN-FILTER за конкурентнішою ціною. Обидва бренди виробляються за єдиними специфікаціями MAHLE.",
       "У каталозі PartsON доступні: масляні фільтри Knecht OC серії (накручувані) і OX серії (картриджні), повітряні фільтри LX серії, паливні фільтри KL (бензин) і KC (дизель), а також салонні фільтри LA (стандарт) і LAK (з активованим вугіллям).",
       "Knecht фільтри взаємозамінні з MANN-FILTER у рамках одного покоління MAHLE. Підбір за маркою, роком і кодом двигуна. Для ТО Mercedes-Benz і BMW є готові сервісні набори фільтрів Knecht (Service Kit).",
     ],
@@ -3537,6 +3534,30 @@ export const isIndexableManufacturerPage = (label: string, publicProductCount: n
   publicProductCount >= MIN_PRODUCTS_FOR_GENERIC_MANUFACTURER_PAGE ||
   (publicProductCount > 0 && hasProducerSeoCopy(label));
 
+// Hand-written brand notes mix useful facts (origin, founding year, product
+// lines) with rankings and volumes we cannot back up ("№1 у світі", "понад
+// 100 мільйонів"). Such sentences are dropped; the rest of the note stays.
+const UNVERIFIED_CLAIM =
+  /№\s?1|найбільш|найстаріш|найширш|найпопулярніш|найсучасніш|провідн|лідер|винахідник|понад\s+\d|більш(?:е|\s+ніж)\s+(?:у\s+)?\d+\s*%|всіх марок|\b(?:Japanese|European|Korean)\b/iu;
+// Old notes also listed what "PartsON stocks" by hand; the generated intro
+// now says that from the real assortment, so those lists are not repeated.
+const HAND_WRITTEN_ASSORTMENT = /^(?:У каталозі PartsON|У PartsON)\s+(?:доступні|представлені)/u;
+export const withoutUnverifiedClaims = (text: string) =>
+  text
+    .split(/(?<=[.!?])\s+(?=[A-ZА-ЯІЇЄҐ«"(])/u)
+    .reduce<{ kept: string[]; dropped: boolean }>((acc, sentence) => {
+      // "Компанія також …" right after a dropped sentence leans on it.
+      const drop =
+        UNVERIFIED_CLAIM.test(sentence) ||
+        HAND_WRITTEN_ASSORTMENT.test(sentence) ||
+        (acc.dropped && /^\S+\s+також\s/u.test(sentence));
+      if (!drop) acc.kept.push(sentence);
+      acc.dropped = drop;
+      return acc;
+    }, { kept: [], dropped: false })
+    .kept.join(" ")
+    .trim();
+
 export const getProducerSeoCopy = (
   label: string,
   productCount: number,
@@ -3550,22 +3571,24 @@ export const getProducerSeoCopy = (
   // description they are what makes one brand's page differ from another's.
   productNames: string[] = []
 ): ProducerSeoCopy => {
+  const mapKey = label.trim().toLowerCase();
+  // "NO BRAND" is a 1C placeholder; it reads "товари без бренду" in text.
+  if (/^no[ _-]*brand$/iu.test(label.trim())) label = "без бренду";
   const productCountLabel =
     productCount > 0
       ? `${productCount.toLocaleString("uk-UA")} ${pluralizeProducts(productCount)}`
       : "актуальні товари бренду";
 
-  const mapKey = label.trim().toLowerCase();
   const mapEntry = PRODUCER_COPY_MAP[mapKey];
   if (mapEntry) {
     return {
       title: `${label} — запчастини PartsON`,
-      intro: mapEntry.intro,
+      intro: withoutUnverifiedClaims(mapEntry.intro),
       paragraphs: [
-        ...mapEntry.paragraphs,
+        ...mapEntry.paragraphs.map(withoutUnverifiedClaims).filter(Boolean),
         `У PartsON доступні ${productCountLabel} ${label}. Підбір за артикулом, маркою авто або VIN. Самовивіз у Львові та доставка по всій Україні.`,
       ],
-      highlights: mapEntry.highlights,
+      highlights: mapEntry.highlights.filter((item) => !UNVERIFIED_CLAIM.test(item)),
     };
   }
 
@@ -3576,11 +3599,6 @@ export const getProducerSeoCopy = (
   // paragraph carries one genuinely new fact; the groups one now names this
   // producer's own real top groups instead of talking about "groups" as a
   // vague concept.
-  const topGroupsSentence =
-    topGroupLabels.length > 0
-      ? `Основні групи товарів ${label} у каталозі: ${topGroupLabels.slice(0, 4).join(", ")}.`
-      : `Товари ${label} розподілені за групами й категоріями, щоб структуру бренду було видно одразу.`;
-
   const exampleNames = Array.from(
     new Set(productNames.map((name) => buildVisibleProductName(name)).filter((name) => name && name !== "Товар"))
   ).slice(0, 5);
@@ -3593,8 +3611,8 @@ export const getProducerSeoCopy = (
     title: `${label} — каталог бренду PartsON`,
     intro:
       `У цьому розділі зібрано товари ${label}, представлені в PartsON. Оберіть потрібну групу й порівняйте характеристики доступних варіантів.`,
+    // The page intro already names the main groups; no second list here.
     paragraphs: [
-      topGroupsSentence,
       ...(examplesSentence ? [examplesSentence] : []),
       `Для вибору товару ${label} звірте артикул, призначення, розміри та комплектацію. Для деталей і модельних аксесуарів додатково перевірте застосування до вашого авто; за потреби надішліть VIN менеджеру.`,
       `Ціна й наявність наведені в картці товару. Замовлення можна забрати у Львові або оформити доставку по Україні.`,
@@ -3610,7 +3628,9 @@ export const getProducerSeoCopy = (
     highlights:
       topGroupLabels.length > 0
         ? [
-            ...topGroupLabels.slice(0, 3).map((groupLabel) => `${groupLabel} ${label};`),
+            ...topGroupLabels
+              .slice(0, 3)
+              .map((groupLabel) => `${groupLabel.replace(/\s*\([^)]*\)/gu, "").replace(/\s*\/\s*/gu, " / ").trim()} ${label};`),
             "каталог бренду, підбір і доставка по Україні;",
           ]
         : [

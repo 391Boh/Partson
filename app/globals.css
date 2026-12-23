@@ -11403,9 +11403,29 @@ html body .home-static .hero-photo { opacity: .72 !important; transition: none !
 .home-static [data-page-motion-active] { will-change:translate; }
 
 /* Keep the fixed action shell stable as its lazy chat button arrives or
-   the scroll-to-top control becomes visible. Children stay right aligned. */
-.site-floating-actions { width:120px; }
-@media (min-width:640px) { .site-floating-actions { width:132px; } }
+   the scroll-to-top control becomes visible. Children stay right aligned.
+   Scroll-to-top stacks above the chat button: a single 56/60px column runs
+   along the page margin instead of a 132px row that covered the card actions
+   (the «Детальніше» button) of the rightmost catalog column. */
+.site-floating-actions { width:56px; }
+@media (min-width:640px) { .site-floating-actions { width:60px; } }
+/* The fixed shell and its layout wrappers are wider and taller than the
+   visible buttons (fixed width above, gaps, the hidden scroll-to-top slot).
+   Those transparent areas sat over the right catalog column and swallowed
+   clicks on «Детальніше». Only the real controls take pointer input. */
+.site-floating-actions { pointer-events:none; }
+.site-floating-actions > :not(.site-floating-rail) { pointer-events:auto; }
+.site-floating-rail :is(button, a, [role="button"]) { pointer-events:auto; }
+.site-floating-rail button[aria-hidden="true"] { pointer-events:none; }
+/* Between tablet and ~1180px (incl. 1024px laptops at 125% zoom) the page
+   gutter is narrower than the 84–88px the dock takes from the right edge, so
+   the rightmost card's bottom-right action sat under the chat button. Reserve
+   that strip for the dock; wider screens keep the full-width grid. */
+@media (min-width:640px) and (max-width:1180px) {
+  .catalog-results-grid { padding-inline-end:44px; }
+}
+/* Keyboard focus and programmatic scrolling keep card actions clear of the dock. */
+.catalog-card-details-button { scroll-margin-bottom:96px; }
 
 /* Native directory swipe rails: bounded pages, no cloned cards or gesture loop. */
 .directory-swipe { min-width:0; }
