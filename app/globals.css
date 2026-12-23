@@ -81,15 +81,9 @@ html[data-consent-preferences="complete"] .analytics-consent-banner {
   margin-inline: auto;
   padding: 12px;
   border-radius: 14px;
-  background-color: #e1e4e7;
-  background-image:
-    repeating-linear-gradient(0deg, #ffffff17 0px, #ffffff17 1px, #34445406 1px, #34445406 2px, transparent 2px, transparent 4px),
-    linear-gradient(118deg, #d3d9de 0%, #eceef0 23%, #dce1e5 46%, #eef0f2 68%, #d5dce2 100%);
-  border-color: #c4ccd3;
-  box-shadow:
-    inset 0 1px 0 #ffffffb3,
-    0 28px 56px -18px rgba(2, 6, 23, 0.5),
-    0 4px 12px -2px rgba(2, 6, 23, 0.14);
+  background: #f9fcfe;
+  border-color: #c1d5df;
+  box-shadow: 0 10px 36px -12px rgb(15 44 61 / 30%);
   animation: consentBannerRise 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -111,6 +105,11 @@ html[data-consent-preferences="complete"] .analytics-consent-banner {
 .analytics-consent-actions > button { border-radius: 9px; font-size: 12px; }
 .analytics-consent-settings { margin-top: 4px; font-size: 12px; }
 .analytics-consent-details { margin-top: 12px; }
+@media (max-width:639px) {
+  .analytics-consent-intro > span { display:none; }
+  .analytics-consent-actions > button { padding-inline:6px; }
+  .analytics-consent-settings { min-height:44px; margin-block:0 -6px; }
+}
 
 @media (min-width: 1024px) {
   .analytics-consent-banner {
@@ -7462,19 +7461,17 @@ button.admin-overview-period:hover { background: #142839; }
   .site-header-row .nav-action { width:44px; height:44px; min-width:44px; padding:0; }
   .site-header-row .nav-action > span:not(.sr-only) { display:none; }
 }
+/* Keep all six actions on one line, including at 320px. */
 @media (max-width:374px) {
-  :root { --header-height:7rem; }
-  .site-header-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; padding-block:6px; }
-  .site-header-row > div:first-child { gap:4px; }
-  .site-header-row > div:first-child > a img { width:44px; }
-  .site-header-row > div:last-child { grid-column:2; grid-row:1; gap:4px; }
-  .site-header-row .site-header-search { grid-column:1 / -1; grid-row:2; padding:0; }
-  .site-header-search > button.nav-action { width:100%; gap:8px; }
-  .site-header-row .site-header-search > button.nav-action > span { display:inline; font-size:13px; }
+  .site-header-row { padding-inline:8px; }
+  .site-header-row, .site-header-row > div:first-child,
+  .site-header-row > div:first-child nav > ul, .site-header-row > div:last-child { gap:3px; }
+  .site-header-row > div:first-child > a img { width:clamp(42px,calc(100vw - 300px),56px); }
+  .site-header-row .site-header-search { padding:0; }
+  .site-header-row .nav-action {
+    width:clamp(40px,calc((100vw - 80px) / 6),44px); min-width:0; border-radius:11px;
+  }
 }
-/* Phones: logo + six 44px actions with 4px gaps left the row edge to edge, and
-   the open search button's wide glow spilled onto its neighbours. Slightly
-   smaller actions buy even 6px gaps; the glow stays inside the gap. */
 @media (min-width:375px) and (max-width:479px) {
   .site-header-row { gap:6px; }
   .site-header-row > div:first-child,
@@ -15964,6 +15961,37 @@ ul.cat-groups { margin: 0; list-style: none; }
    categories and producers in a side column beside the products. Phones and
    the mobile search dialog keep one column with the chips above. */
 .search-facets-title { display: none; }
+/* Keep both the results and the final action reachable with the keyboard open. */
+.site-product-search input::placeholder { color:#bbcbda; opacity:1; }
+.site-product-search > div:first-child:focus-within { border-color:#7dd3fc; }
+.site-product-search :is(a,button):focus-visible { outline:2px solid #7dd3fc; outline-offset:-3px; }
+.site-product-search > .absolute {
+  max-height:calc(100dvh - var(--header-height,4rem) - 24px);
+  overflow-y:auto; overscroll-behavior:contain;
+}
+[aria-labelledby="header-search-modal-title"] {
+  max-height:calc(var(--search-viewport,100dvh) - var(--header-height,4rem) - 20px - env(safe-area-inset-bottom));
+  overflow-y:auto; overscroll-behavior:contain; scroll-padding-top:58px;
+}
+[aria-labelledby="header-search-modal-title"] .site-product-search > div:first-child {
+  position:sticky; top:0; z-index:2; background-color:#0d2037;
+  box-shadow:0 -16px 0 0 #0d2037, 0 5px 12px -6px rgb(4 16 34 / 65%);
+}
+[aria-labelledby="header-search-modal-title"] .site-product-search > .absolute {
+  position:static; max-height:none; margin-top:10px; box-shadow:none; overflow:clip;
+}
+[aria-labelledby="header-search-modal-title"] .search-suggest-list { max-height:none; overflow:visible; }
+.search-examples { display:flex; gap:4px 8px; flex-wrap:wrap; margin-top:10px; }
+.search-examples button {
+  min-height:44px; padding-inline:10px; border-radius:10px; color:#bae6fd;
+  background:#123249; font-size:13px; font-weight:600;
+}
+.search-examples button:hover { background:#174665; }
+@media (max-width:479px) {
+  .site-product-search button[aria-label="Фільтр пошуку"] { padding-inline:8px; }
+  .site-product-search button[aria-label="Фільтр пошуку"] span { max-width:64px; overflow:hidden; text-overflow:ellipsis; }
+}
+
 @media (min-width: 1024px) {
   .search-suggest-panel {
     left: 50%; right: auto; width: min(760px, calc(100vw - 32px)); translate: -50% 0;
@@ -16505,17 +16533,20 @@ ul.cat-groups { margin: 0; list-style: none; }
 .catalog-filter-shell .catalog-filter-search-shell { background:#fff; border-color:#c1d9e4; box-shadow:none; }
 .catalog-filter-shell :is(.catalog-filter-choice-card,.catalog-filter-brand-card) { box-shadow:none; background:#fff; border-color:#cfdee7; border-radius:12px; }
 @media (max-width:1023px) {
-  .catalog-filter-shell .catalog-filter-card__header { grid-template-columns:minmax(0,1fr) auto; gap:10px; padding-block:10px; }
-  .catalog-filter-shell .catalog-filter-card__header > div:first-child { grid-column:1; grid-row:1; }
-  .catalog-filter-shell .catalog-filter-card__header > div:first-child > span:last-child { display:block; }
-  .catalog-filter-shell .catalog-filter-card__header > div:last-child { grid-column:2; grid-row:1; }
-  .catalog-filter-shell .catalog-filter-mini-bar { grid-column:1 / -1; grid-row:2; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:6px; mask-image:none; -webkit-mask-image:none; }
+  .catalog-filter-shell .catalog-filter-card__header { grid-template-columns:minmax(0,1fr) auto; gap:6px; padding-block:8px; }
+  .catalog-filter-shell .catalog-filter-card__header > div:first-child { display:none; }
+  .catalog-filter-shell .catalog-filter-card__header > div:last-child { grid-column:2; grid-row:1; gap:4px; }
+  .catalog-filter-shell .catalog-filter-mini-bar {
+    grid-column:1; grid-row:1; display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:6px; mask-image:none; -webkit-mask-image:none;
+  }
   .catalog-filter-shell .catalog-filter-mini-bar > div { display:none; }
   .catalog-filter-shell .catalog-filter-mini-bar > button { width:100%; padding:8px 4px; }
 }
 @media (max-width:639px) {
-  .catalog-filter-shell .catalog-filter-card__header > div:first-child { font-size:14px; }
-  .catalog-filter-shell .catalog-filter-mini-bar > button { min-height:52px; gap:4px; }
+  .catalog-filter-shell .catalog-filter-card__header { padding-inline:8px; gap:4px; }
+  .catalog-filter-shell .catalog-filter-mini-bar { grid-template-columns:1fr 1.22fr 1.1fr 1fr; gap:4px; }
+  .catalog-filter-shell .catalog-filter-mini-bar > button { min-width:0; min-height:50px; gap:4px; padding:4px 0; }
   .catalog-filter-shell .catalog-filter-mini-bar .filter-tab-label { font-size:10.5px; line-height:14px; letter-spacing:0; }
   .catalog-filter-shell .catalog-filter-body { padding-top:2px; padding-bottom:12px; }
   .catalog-filter-shell .catalog-filter-search-shell .catalog-filter-search-input { min-height:44px; height:44px; font-size:16px; }
@@ -16673,7 +16704,7 @@ ul.cat-groups { margin: 0; list-style: none; }
 .catalog-filter-header-search-clear:hover { background:#d2e9ef; }
 @media (max-width:1023px) {
   .catalog-filter-shell .catalog-filter-card__header:has(.catalog-filter-header-search) { grid-template-columns:minmax(0,1fr) auto; }
-  .catalog-filter-shell .catalog-filter-header-search { grid-column:1 / -1; grid-row:3; }
+  .catalog-filter-shell .catalog-filter-header-search { grid-column:1 / -1; grid-row:2; }
 }
 @media (max-width:639px) {
   .catalog-filter-header-search-input { font-size:16px; }
@@ -16700,8 +16731,8 @@ ul.cat-groups { margin: 0; list-style: none; }
 }
 .catalog-page { --catalog-filter-initial-height:69px; }
 .catalog-filter-loading { height:var(--catalog-filter-initial-height); background:#f4f9fc; }
-@media (max-width:1023px) { .catalog-page { --catalog-filter-initial-height:119px; } }
-@media (max-width:639px) { .catalog-page { --catalog-filter-initial-height:127px; } }
+@media (max-width:1023px) { .catalog-page { --catalog-filter-initial-height:61px; } }
+@media (max-width:639px) { .catalog-page { --catalog-filter-initial-height:67px; } }
 
 /* Product page admin bar (ProductPageAdminEditPanel): pinned with the section
    navigation, directly above it. Only admins have it, so the sticky offsets
@@ -20220,17 +20251,8 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
   flex-shrink:0; height:80px; min-height:80px; margin-top:auto; padding-top:36px; align-items:center;
 }
 
-/* Код / Артикул / Виробник: a light hairline under the label half only — it
-   starts at the left edge and fades out around the card's middle, leaving the
-   values clean. Drawn as a background so the fixed row heights stay put. */
-.catalog-product-card.catalog-card-readable .catalog-card-meta > div:not(:has(input)) {
-  background-image:linear-gradient(90deg,rgb(160 196 214 / 60%) 60%,rgb(160 196 214 / 0%));
-  background-size:52% 1px; background-position:0 100%; background-repeat:no-repeat;
-}
-
-/* Product name centred in the space beside the photo. */
 .catalog-product-card.catalog-card-readable .catalog-card-title { align-items:stretch; }
-.catalog-product-card.catalog-card-readable .catalog-card-name { width:100%; text-align:center; }
+.catalog-product-card.catalog-card-readable .catalog-card-name { width:100%; text-align:left; }
 
 /* Photo frame: a soft gradient hairline, a little air around the picture and
    a gentle lift, in the card's own blue-teal. Size is unchanged. */
@@ -20525,10 +20547,9 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
 /* More air between the cart and info buttons. */
 .catalog-product-card.catalog-card-readable .catalog-card-actions > .catalog-card-buttons.flex.shrink-0 { gap:0 12px; width:108px; }
 
-/* Long names: balanced centred lines instead of a full line over a stub, and
-   long part numbers may break rather than push past the edge. */
+/* Keep the full four lines available to long names and unbroken codes. */
 .catalog-product-card.catalog-card-readable .catalog-card-name {
-  text-wrap:balance; overflow-wrap:anywhere; line-height:1.3; max-height:5.2em;
+  overflow-wrap:anywhere; line-height:1.3; max-height:5.2em;
 }
 /* Admin with a mouse: the rename pencil only appears on hover, so the name
    gets the full width instead of a permanent right gutter that pushed the
@@ -20538,31 +20559,12 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
   .catalog-product-card.catalog-card-readable .catalog-card-title .catalog-admin-edit-trigger { top:-6px; right:-6px; }
 }
 
-/* A little air above Код, and a hairline on the right that separates the
-   name from the details — the mirror of the label underlines on the left. */
-.catalog-product-card.catalog-card-readable .catalog-card-meta { position:relative; margin-top:16px; }
-.catalog-product-card.catalog-card-readable .catalog-card-meta::before {
-  content:""; position:absolute; top:-8px; right:0; width:52%; height:1px; pointer-events:none;
-  background:linear-gradient(270deg,rgb(160 196 214 / 75%) 55%,rgb(160 196 214 / 0%));
-}
-/* Pay for that air from the empty strip above the price, so the card keeps
-   its height and the actions row stays put. */
 .catalog-product-card.catalog-card-readable .catalog-card-price-row,
 .catalog-product-card.catalog-card-readable.catalog-product-card--admin .catalog-card-price-row {
-  grid-template-rows:24px 44px; height:72px; min-height:72px;
+  grid-template-rows:16px 44px; height:64px; min-height:64px;
 }
 .catalog-product-card.catalog-card-readable.catalog-product-card--admin .catalog-admin-price-editor {
-  height:72px; min-height:72px; padding-top:28px;
-}
-
-/* Name panel: a light translucent wash beside the photo. Horizontal padding
-   only, so a 4-line name still fits the 88px box. */
-.catalog-product-card.catalog-card-readable .catalog-card-title {
-  padding:0 8px; border-radius:12px;
-  background:
-    radial-gradient(120% 90% at 100% 0%,rgb(196 228 238 / 38%),rgb(196 228 238 / 0%) 70%),
-    linear-gradient(135deg,rgb(255 255 255 / 0%) 0%,rgb(226 240 247 / 55%) 100%);
-  box-shadow:inset 0 0 0 1px rgb(190 215 228 / 35%);
+  height:64px; min-height:64px; padding-top:20px;
 }
 
 /* Price chip: the amount gets its own soft panel on the right — a light
@@ -20597,13 +20599,7 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
 }
 .catalog-product-card.catalog-card-readable .catalog-card-price-pill .catalog-card-price-request { font-size:13px; }
 
-/* The divider above the counter runs only across the left half and fades
-   out, like the label underlines above it. */
-.catalog-product-card.catalog-card-readable .catalog-card-actions { position:relative; border-top-color:transparent; }
-.catalog-product-card.catalog-card-readable .catalog-card-actions::before {
-  content:""; position:absolute; top:-1px; left:0; width:52%; height:1px; pointer-events:none;
-  background:linear-gradient(90deg,rgb(160 196 214 / 75%) 55%,rgb(160 196 214 / 0%));
-}
+.catalog-product-card.catalog-card-readable .catalog-card-actions { border-top:1px solid #dbe8ee; }
 
 /* Price chip text: deeper ink and heavier weights for label, amount and unit. */
 .catalog-product-card.catalog-card-readable .catalog-card-price-pill > span:first-child {
@@ -20691,133 +20687,19 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
   .catalog-back-analog--link:hover .catalog-back-analog-number { color:#075569; }
 }
 
-/* Product name in its own ink: a deep navy that turns to petrol teal across
-   the lines, so it reads apart from the slate details below. */
-.catalog-product-card.catalog-card-readable .catalog-card-name {
-  color:#0b3346;
-  background:linear-gradient(135deg,#0b2a3c 0%,#0d4a60 55%,#0a6578 100%);
-  -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
-}
-@media (hover:hover) and (pointer:fine) {
-  .catalog-product-card.catalog-card-readable .catalog-card-name:hover {
-    background:linear-gradient(135deg,#0a5568 0%,#08758e 100%);
-    -webkit-background-clip:text; background-clip:text;
-  }
-}
-@media (forced-colors:active) {
-  .catalog-product-card.catalog-card-readable .catalog-card-name { -webkit-text-fill-color:currentColor; background:none; }
-}
-
-/* Name panel outline: a fine gradient border, teal top-right fading to a
-   pale blue bottom-left, drawn on the border box so the size is unchanged. */
-.catalog-product-card.catalog-card-readable .catalog-card-title {
-  border:1px solid transparent; box-shadow:0 2px 8px -6px rgb(24 72 94 / 25%);
-  background:
-    radial-gradient(120% 90% at 100% 0%,rgb(196 228 238 / 38%),rgb(196 228 238 / 0%) 70%) padding-box,
-    linear-gradient(135deg,rgb(255 255 255 / 70%) 0%,rgb(226 240 247 / 75%) 100%) padding-box,
-    linear-gradient(225deg,rgb(8 117 142 / 45%) 0%,rgb(160 205 222 / 35%) 45%,rgb(214 232 241 / 55%) 100%) border-box;
-}
-
-/* Name panel hover: a soft teal wash and a slightly deeper lift. The wash is
-   an inset shadow, so it can fade in (gradients themselves don't animate). */
-.catalog-product-card.catalog-card-readable .catalog-card-title {
-  transition:box-shadow .22s ease;
-}
-@media (hover:hover) and (pointer:fine) {
-  .catalog-product-card.catalog-card-readable .catalog-card-title:hover {
-    background:
-      radial-gradient(120% 90% at 100% 0%,rgb(160 214 230 / 50%),rgb(160 214 230 / 0%) 70%) padding-box,
-      linear-gradient(135deg,rgb(255 255 255 / 75%) 0%,rgb(214 236 245 / 85%) 100%) padding-box,
-      linear-gradient(225deg,rgb(8 117 142 / 70%) 0%,rgb(120 190 214 / 50%) 45%,rgb(196 224 236 / 70%) 100%) border-box;
-    box-shadow:inset 0 0 0 100px rgb(8 117 142 / 4%),0 6px 14px -8px rgb(8 92 112 / 35%);
-  }
-}
-@media (prefers-reduced-motion:reduce) {
-  .catalog-product-card.catalog-card-readable .catalog-card-title { transition:none; }
-}
-
-/* Hovering the name panel lifts the name a touch. A transform, so the
-   lines and the panel keep their size. */
-.catalog-product-card.catalog-card-readable .catalog-card-name { transition:transform .22s ease; transform-origin:center; }
-@media (hover:hover) and (pointer:fine) {
-  .catalog-product-card.catalog-card-readable .catalog-card-title:hover .catalog-card-name { transform:scale(1.045); }
-}
-@media (prefers-reduced-motion:reduce) {
-  .catalog-product-card.catalog-card-readable .catalog-card-name { transition:none; }
-}
-
-/* Photo + name as one framed panel: a shared gradient outline and wash, the
-   photo on a white tile flush to the left, a fine divider, then the name.
-   Hover lights the whole panel. Height stays 88px. */
-.catalog-product-card.catalog-card-readable .catalog-card-hero {
-  position:relative; gap:0; padding:0; overflow:hidden;
-  border:1px solid transparent; border-radius:14px;
-  background:
-    radial-gradient(120% 100% at 100% 0%,rgb(196 228 238 / 40%),rgb(196 228 238 / 0%) 70%) padding-box,
-    linear-gradient(135deg,rgb(255 255 255 / 75%) 0%,rgb(226 240 247 / 80%) 100%) padding-box,
-    linear-gradient(225deg,rgb(8 117 142 / 45%) 0%,rgb(160 205 222 / 35%) 45%,rgb(214 232 241 / 60%) 100%) border-box;
-  box-shadow:0 3px 10px -7px rgb(24 72 94 / 30%);
-  transition:box-shadow .22s ease;
+/* One readable product heading beside the photo. Only links indicate navigation. */
+.catalog-product-card.catalog-card-readable .catalog-card-hero { gap:12px; }
+.catalog-product-card.catalog-card-readable .catalog-card-hero > .catalog-card-title {
+  flex:1; padding:0; background:none; border:0; box-shadow:none;
 }
 .catalog-product-card.catalog-card-readable .catalog-card-hero > .catalog-card-image {
-  height:100%; margin:0; padding:5px; border:0; border-radius:13px 0 0 13px;
-  background:#fff; box-shadow:none;
-}
-.catalog-product-card.catalog-card-readable .catalog-card-hero > .catalog-card-image::after {
-  content:""; position:absolute; top:12%; right:0; bottom:12%; width:1px; pointer-events:none;
-  background:linear-gradient(180deg,rgb(160 205 222 / 0%),rgb(120 180 202 / 60%) 50%,rgb(160 205 222 / 0%));
-}
-.catalog-product-card.catalog-card-readable .catalog-card-hero > .catalog-card-title,
-.catalog-product-card.catalog-card-readable .catalog-card-hero > .catalog-card-title:hover {
-  flex:1; padding:0 10px; border:0; border-radius:0; background:none; box-shadow:none;
+  padding:4px; background:white; box-shadow:none; border:1px solid #d6e5ec;
 }
 @media (hover:hover) and (pointer:fine) {
-  .catalog-product-card.catalog-card-readable .catalog-card-hero:hover {
-    background:
-      radial-gradient(120% 100% at 100% 0%,rgb(160 214 230 / 55%),rgb(160 214 230 / 0%) 70%) padding-box,
-      linear-gradient(135deg,rgb(255 255 255 / 80%) 0%,rgb(214 236 245 / 90%) 100%) padding-box,
-      linear-gradient(225deg,rgb(8 117 142 / 70%) 0%,rgb(120 190 214 / 50%) 45%,rgb(196 224 236 / 70%) 100%) border-box;
-    box-shadow:0 7px 16px -9px rgb(8 92 112 / 40%);
-  }
-  .catalog-product-card.catalog-card-readable .catalog-card-hero:hover .catalog-card-name { transform:scale(1.045); }
-  .catalog-product-card.catalog-card-readable:hover .catalog-card-hero { border:1px solid transparent; }
+  .catalog-product-card.catalog-card-readable .catalog-card-name:hover,
+  .catalog-product-card.catalog-card-readable .catalog-producer-link:hover { color:#006682; text-decoration:underline; text-underline-offset:3px; }
 }
-@media (prefers-reduced-motion:reduce) {
-  .catalog-product-card.catalog-card-readable .catalog-card-hero { transition:none; }
-}
-/* Guest cards were 2px taller than their frame too; same 6px gap as admin. */
 .catalog-product-card.catalog-card-readable .catalog-card-actions { margin-top:6px; }
-
-/* Photo + name hover, take two: no text scaling. A light sheen sweeps across
-   the panel once, the outline brightens to teal with a soft glow, and the
-   divider beside the photo lights up. */
-@media (hover:hover) and (pointer:fine) {
-  .catalog-product-card.catalog-card-readable .catalog-card-hero:hover .catalog-card-name { transform:none; }
-}
-.catalog-product-card.catalog-card-readable .catalog-card-hero::before {
-  content:""; position:absolute; inset:0; z-index:1; pointer-events:none;
-  background:linear-gradient(105deg,transparent 30%,rgb(255 255 255 / 55%) 48%,rgb(255 255 255 / 0%) 62%);
-  transform:translateX(-110%);
-}
-.catalog-product-card.catalog-card-readable .catalog-card-hero > .catalog-card-image::after { transition:opacity .25s ease, background .25s ease; }
-@media (hover:hover) and (pointer:fine) {
-  .catalog-product-card.catalog-card-readable .catalog-card-hero:hover::before {
-    transform:translateX(110%); transition:transform .75s cubic-bezier(.22,1,.36,1);
-  }
-  .catalog-product-card.catalog-card-readable .catalog-card-hero:hover {
-    background:
-      radial-gradient(120% 100% at 100% 0%,rgb(150 210 228 / 50%),rgb(150 210 228 / 0%) 70%) padding-box,
-      linear-gradient(135deg,rgb(255 255 255 / 85%) 0%,rgb(220 239 246 / 90%) 100%) padding-box,
-      linear-gradient(225deg,#0a8aa6 0%,rgb(66 170 196 / 70%) 45%,rgb(170 214 230 / 80%) 100%) border-box;
-    box-shadow:0 0 0 3px rgb(8 138 166 / 10%),0 8px 18px -10px rgb(8 92 112 / 45%);
-  }
-  .catalog-product-card.catalog-card-readable .catalog-card-hero:hover > .catalog-card-image::after {
-    background:linear-gradient(180deg,rgb(8 138 166 / 0%),rgb(8 138 166 / 70%) 50%,rgb(8 138 166 / 0%));
-  }
-}
-@media (prefers-reduced-motion:reduce) {
-  .catalog-product-card.catalog-card-readable .catalog-card-hero::before { display:none; }
-}
 
 /* Filter bar: stronger button text, clearer steps and easier lists. */
 .catalog-filter-card .catalog-filter-mini-bar > button {
@@ -20936,6 +20818,28 @@ html body .home-static .home-picker-section .home-backdrop :is(.auto-logos-mark,
     flex:0 0 116px; width:116px; min-width:116px; height:44px; min-height:44px;
     padding:0 14px; gap:7px; justify-content:center; border-radius:13px;
   }
+}
+@media (min-width:1024px) {
+  /* Shrink the query summary before wrapping a filter onto a second line. */
+  .catalog-filter-shell .catalog-filter-mini-bar { flex-wrap:nowrap; }
+  .catalog-filter-shell .catalog-filter-mini-bar > div { min-width:0; }
+  .catalog-filter-shell .catalog-filter-mini-bar > div > svg { flex:none; }
+}
+@media (min-width:1024px) and (max-width:1439px) {
+  .catalog-filter-card__header:has(.catalog-filter-header-search) .catalog-filter-mini-bar > div { display:none; }
+}
+@media (min-width:1024px) and (max-width:1151px) {
+  .catalog-filter-shell .catalog-filter-card__header:has(.catalog-filter-header-search) > div:first-child { display:none; }
+  .catalog-filter-shell .catalog-filter-card__header:has(.catalog-filter-header-search) { grid-template-columns:auto minmax(0,1fr) auto; }
+}
+@media (min-width:640px) and (max-width:1023px) {
+  .catalog-filter-shell .catalog-filter-card .catalog-filter-mini-bar > button {
+    width:100%; min-width:0; padding-inline:5px; gap:4px; overflow:hidden;
+  }
+}
+@media (max-width:1023px) {
+  .catalog-filter-shell .catalog-filter-card .catalog-filter-mini-bar > button { box-shadow:none; }
+  .catalog-filter-shell .catalog-filter-mini-bar > button > .truncate { min-width:0; }
 }
 .catalog-filter-shell .filter-list-navigation button { min-width:44px; min-height:44px; width:44px; height:44px; border-radius:13px; }
 
@@ -22168,6 +22072,52 @@ html:has(.catalog-directory-page)::-webkit-scrollbar-thumb:hover { background:li
   .info-cta { margin-top: 16px; padding: 20px 16px; }
 }
 
+/* Empty search and filtered listings share the same recovery actions. */
+.catalog-no-results {
+  display:grid; grid-template-columns:auto minmax(0,1fr); gap:16px; align-items:start;
+  padding:clamp(18px,3vw,32px); color:#075875; background:#fff; border-radius:14px;
+}
+.catalog-no-results h2 { overflow-wrap:anywhere; }
+.catalog-no-results-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; grid-column:1 / -1; }
+.catalog-no-results-actions :is(a,button) {
+  display:inline-flex; justify-content:center; align-items:center; min-height:44px; padding:8px 14px;
+  gap:8px; border-radius:11px; font-size:14px; font-weight:650; cursor:pointer; text-decoration:none;
+}
+.catalog-no-results-actions a { color:#075875; background:#e5f3f8; }
+.catalog-no-results-actions button { background:#07647b; color:white; }
+.catalog-no-results-actions :is(a,button):hover { filter:brightness(.94); }
+.catalog-no-results-actions :is(a,button):focus-visible,
+.catalog-results-toolbar :is(button,select):focus-visible { outline:2px solid #07647b; outline-offset:2px; }
+@media (max-width:599px) {
+  .catalog-no-results { gap:12px; }
+  .catalog-no-results-actions > * { width:100%; }
+}
+@media (min-width:1024px) {
+  .catalog-no-results { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
+  .catalog-no-results-actions { grid-column:3; }
+}
+
+.catalog-retry-search {
+  display:flex; gap:8px; align-items:stretch; margin-top:14px; max-width:420px;
+}
+.catalog-retry-search input {
+  flex:1; width:0; min-width:0; min-height:44px; padding-inline:10px;
+  background:#f8fcfe; border:1px solid #9ebfce; border-radius:10px;
+  font-size:16px; color:#13364b; caret-color:#006682;
+}
+.catalog-retry-search button {
+  min-height:44px; padding-inline:14px; border-radius:10px; color:white; background:#07647b;
+  font-size:14px; font-weight:650; cursor:pointer;
+}
+.catalog-retry-search :is(input,button):focus-visible { outline:2px solid #07647b; outline-offset:2px; }
+.catalog-retry-search button:hover { background:#064f64; }
+.catalog-no-results:has(form) .catalog-no-results-actions button { background:transparent; color:#075875; }
+@media (max-width:599px) {
+  .catalog-no-results:has(form) { display:block; }
+  .catalog-no-results:has(form) > svg { display:none; }
+  .catalog-no-results:has(form) .catalog-no-results-actions { margin-top:14px; gap:4px; }
+}
+
 /* Catalog loading: the placeholders are the card's own skeleton, breathing in
    a diagonal wave. Opacity only, so a full grid of them stays on the compositor. */
 .catalog-grid-placeholder {
@@ -22324,7 +22274,7 @@ html:has(.catalog-directory-page)::-webkit-scrollbar-thumb:hover { background:li
 }
 
 /* Text: ink titles, quieter labels, even-width codes. */
-.catalog-product-card.catalog-card-readable .catalog-card-name { color: var(--cat-ink, #0f2c3d); text-wrap: balance; }
+.catalog-product-card.catalog-card-readable .catalog-card-name { color: var(--cat-ink, #0f2c3d); text-wrap: pretty; }
 .catalog-product-card.catalog-card-readable .catalog-card-meta { margin-top: 14px; }
 .catalog-product-card.catalog-card-readable .catalog-card-meta > div:not(:has(input)) {
   height: 30px; min-height: 30px; border-color: var(--cat-line, #d5e5ed);
@@ -22334,6 +22284,53 @@ html:has(.catalog-directory-page)::-webkit-scrollbar-thumb:hover { background:li
 }
 .catalog-product-card.catalog-card-readable .catalog-card-meta > div > span:last-child {
   color: var(--cat-ink, #0f2c3d); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .01em;
+}
+/* Reserve the second line for long articles, including their slash suffix. */
+.catalog-product-card.catalog-card-readable .catalog-card-meta > .catalog-article-row:not(:has(input)) {
+  height:38px; min-height:38px; border-block:1px solid #dbe8ee;
+}
+.catalog-product-card.catalog-card-readable .catalog-article-copy {
+  min-height:36px; justify-content:flex-end; color:#075875; text-align:right;
+}
+.catalog-product-card.catalog-card-readable .catalog-article-copy > svg { color:#38697d; opacity:1; }
+.catalog-product-card.catalog-card-readable .catalog-article-value {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  overflow:hidden; overflow-wrap:anywhere; line-height:16px; font-size:13px; font-weight:700;
+}
+.catalog-product-card.catalog-card-readable .catalog-producer-link { gap:6px; color:#075875; }
+.catalog-product-card.catalog-card-readable .catalog-producer-link img {
+  flex:none; max-width:40px; height:22px; object-fit:contain;
+}
+.catalog-product-card.catalog-card-readable .catalog-card-meta .catalog-producer-link span { font-size:13px; }
+.catalog-card-face :is(a,button,input) { scroll-margin-top:calc(var(--header-height,4rem) + 88px); }
+/* Keep the rightmost action in reach even when aligned with the chat button. */
+.catalog-product-card .catalog-card-details-button { scroll-margin-bottom:160px; }
+@media (max-width:1439px) {
+  body:has(.catalog-page) .site-floating-actions {
+    right:max(4px,env(safe-area-inset-right)); width:44px;
+  }
+  body:has(.catalog-page) .site-floating-actions button:is([aria-label="Відкрити чат"],[aria-label="Вгору"]) {
+    width:44px; height:44px; border-radius:14px;
+  }
+  body:has(.catalog-page) .site-floating-actions button:is([aria-label="Відкрити чат"],[aria-label="Вгору"]) svg { width:22px; height:22px; }
+}
+/* Two-column tablets still need two 44px quantity controls and the quantity value. */
+@media (min-width:640px) and (max-width:699px) {
+  .catalog-page .catalog-product-card.catalog-card-readable .catalog-card-face-front,
+  .catalog-page .catalog-product-card.catalog-card-readable:not(.catalog-product-card--admin) .catalog-card-face-front {
+    padding-inline:12px;
+  }
+}
+@media (max-width:639px) {
+  .catalog-page .catalog-card-readable :is(.catalog-card-actions,.catalog-card-back-footer) { padding-right:18px; }
+}
+@media (max-width:699px) {
+  .catalog-page .catalog-product-card.catalog-card-readable .catalog-card-actions > .catalog-card-buttons.flex.shrink-0 {
+    width:96px; grid-template-columns:44px 44px; gap:8px;
+  }
+  .catalog-page .catalog-product-card.catalog-card-readable .catalog-card-buttons :is(.catalog-card-cart-slot,.catalog-card-cart-button,.catalog-card-details-button) {
+    width:44px; min-width:44px;
+  }
 }
 .catalog-product-card.catalog-card-readable .catalog-card-actions { margin-top: 12px; }
 .catalog-product-card.catalog-card-readable .catalog-card-image { overflow: hidden; }

@@ -7,7 +7,7 @@ export default function BlogCoverImage(props: ImageProps) {
 
   // Precompressed responsive files avoid a cold image-transform request.
   return (
-    <picture>
+    <picture style={props.fill ? { position: "absolute", inset: 0 } : undefined}>
       <source type="image/webp" srcSet={editorial.srcSet} sizes={props.sizes || "100vw"} />
       <Image {...props} alt={editorial.alt} unoptimized />
     </picture>

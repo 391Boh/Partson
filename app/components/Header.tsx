@@ -38,6 +38,7 @@ type AuthModalComponentProps = {
 };
 
 type SearchBarComponentProps = {
+  mobileDialog?: boolean;
   onSearch: (
     searchQuery: string,
     filterBy: 'all' | 'article' | 'name' | 'code' | 'producer' | 'description'
@@ -203,8 +204,20 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
       setShowSearchModal(false);
     };
 
+    const viewport = window.visualViewport;
+    const resizeDialog = () => {
+      const dialog = searchModalRef.current;
+      if (viewport && dialog) {
+        dialog.style.setProperty('--search-viewport', `${viewport.height}px`);
+      }
+    };
+    resizeDialog();
+    viewport?.addEventListener('resize', resizeDialog);
     document.addEventListener('pointerdown', handlePointerDown);
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
+    return () => {
+      viewport?.removeEventListener('resize', resizeDialog);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
   }, [showSearchModal]);
 
   const resetOverlays = () => {
@@ -344,7 +357,10 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
     // CSS hiding still mounts Search, downloads its chunk and runs its
     // effects. On mobile it is only needed when the search dialog opens.
     const desktopViewport = window.matchMedia('(min-width: 1024px)');
-    const syncDesktopSearch = () => setHasDesktopSearch(desktopViewport.matches);
+    const syncDesktopSearch = () => {
+      setHasDesktopSearch(desktopViewport.matches);
+      if (desktopViewport.matches) setShowSearchModal(false);
+    };
     syncDesktopSearch();
     desktopViewport.addEventListener('change', syncDesktopSearch);
     return () => desktopViewport.removeEventListener('change', syncDesktopSearch);
@@ -794,6 +810,27 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
         renderPortal(
           <div
             ref={searchModalRef}
+            onKeyDown={event => {
+              if (event.key === 'Escape') {
+                event.stopPropagation();
+                setShowSearchModal(false);
+                searchButtonRef.current?.focus({ preventScroll: true });
+                return;
+              }
+              if (event.key !== 'Tab') return;
+              const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+                'button:enabled, input:enabled, a[href], [tabindex="0"]'
+              )).filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0);
+              const first = controls[0];
+              const last = controls.at(-1);
+              if (event.shiftKey && event.target === first) {
+                event.preventDefault();
+                last?.focus();
+              } else if (!event.shiftKey && event.target === last) {
+                event.preventDefault();
+                first?.focus();
+              }
+            }}
             role="dialog"
             aria-modal="true"
             aria-labelledby="header-search-modal-title"
@@ -810,7 +847,10 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
                 </h2>
               </div>
               <button
-                onClick={() => setShowSearchModal(false)}
+                onClick={() => {
+                  setShowSearchModal(false);
+                  searchButtonRef.current?.focus({ preventScroll: true });
+                }}
                 aria-label="Закрити пошук"
                 className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] border border-white/[0.16] sm:h-8 sm:w-8 sm:rounded-[11px] bg-white/[0.09] text-slate-300 transition-all duration-150 hover:-translate-y-px hover:border-rose-300/40 hover:bg-rose-500/[0.14] hover:text-rose-200 active:translate-y-0 active:scale-95"
               >
@@ -819,29 +859,7 @@ const Header: React.FC<HeaderProps> = ({ transparentAtTop = false }) => {
             </div>
 
             {/* search bar */}
-            {renderSearchBar(() => setShowSearchModal(false))}
-
-            {/* hint chips */}
-            <div className="mt-3 flex flex-wrap gap-2 sm:gap-1.5">
-              {["Фільтр масляний", "Гальмівні колодки", "Амортизатор"].map(hint => (
-                <button
-                  key={hint}
-                  type="button"
-                  className="font-ui rounded-full border border-sky-400/[0.22] bg-sky-500/[0.08] min-h-9 px-3 py-1.5 text-[13px] font-semibold text-sky-300 sm:min-h-0 sm:px-2.5 sm:py-1 sm:text-[11px] transition-all duration-150 hover:border-sky-300/40 hover:bg-sky-400/[0.16] hover:text-sky-100 hover:-translate-y-px active:translate-y-0 active:scale-95"
-                  onClick={() => {
-                    const input = searchModalRef.current?.querySelector<HTMLInputElement>('[data-search="true"]');
-                    if (input) {
-                      const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-                      nativeInputValueSetter?.call(input, hint);
-                      input.dispatchEvent(new Event('input', { bubbles: true }));
-                      input.focus();
-                    }
-                  }}
-                >
-                  {hint}
-                </button>
-              ))}
-            </div>
+            <SearchBar mobileDialog onSearch={() => setShowSearchModal(false)} />
           </div>
         )}
 

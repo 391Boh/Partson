@@ -35,6 +35,10 @@ try{
   await page.goto(origin);await page.evaluate(()=>document.fonts.ready);assert.equal(await page.getByRole('tablist').count(),0,'Back stays unmounted before opening');assert.equal(requests,0);
   const card=page.locator('.catalog-product-card');const height=await card.evaluate(e=>e.getBoundingClientRect().height);
   await page.getByRole('button',{name:'Детальніше',exact:true}).click();await page.getByRole('tab',{name:'Застосування',exact:true}).waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Повернути картку');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Детальніше');
+  await page.keyboard.press('Enter');
   await page.getByRole('tab',{name:'Категорія',exact:true}).click();const panel=page.getByRole('tabpanel');assert((await panel.innerText()).includes('Гальмівні колодки'),'Category works while description is still loading');
   const href=await panel.getByRole('link',{name:'Товари цієї категорії'}).getAttribute('href'),params=new URL(href,origin).searchParams;assert.equal(params.get('group'),'Гальмівні колодки');assert.equal(params.get('subcategory'),'Передні колодки');
   await screenshot(card,`${width}-category`);release();await page.getByRole('tab',{name:'Застосування',exact:true}).click();await panel.getByText('AUDI',{exact:true}).waitFor();assert(!(await panel.innerText()).includes('Ширина'),'Specifications do not leak into fitment');await screenshot(card,`${width}-fitment`);

@@ -17,7 +17,7 @@ import { loadEuroRate, readCachedEuroRate } from "app/lib/euro-rate-client";
 import { prefetchCatalogListing } from "app/lib/catalog-page-prefetch";
 import { buildProductPath } from "app/lib/product-url";
 import { findPartnerPromo, usePartnerPromos } from "app/lib/partner-promos-client";
-import { normalizeSearchQuery, suggestionDisplayName } from "app/lib/catalog-search";
+import { hasArticleSlash, normalizeSearchQuery, suggestionDisplayName } from "app/lib/catalog-search";
 import { pluralizeProducts } from "app/lib/pluralize-uk";
 import {
   pushAnalyticsEvent,
@@ -26,6 +26,7 @@ import {
 } from "app/lib/gtm";
 
 interface SearchBarProps {
+  mobileDialog?: boolean;
   onSearch: (
     searchQuery: string,
     filterBy: "all" | "article" | "name" | "code" | "producer" | "description"
@@ -193,7 +194,7 @@ const SuggestionImage: React.FC<{ code: string; article: string; name: string; h
 };
 
 // ── SearchBar ───────────────────────────────────────────────────────────────
-const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
+const SearchBar: React.FC<SearchBarProps> = ({ onSearch, mobileDialog = false }) => {
   const [query,      setQuery]      = useState("");
   const [isComposing, setIsComposing] = useState(false);
   const [filter,     setFilter]     = useState<SearchFilter>("all");
@@ -262,6 +263,10 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
     window.addEventListener("partson:catalog-invalidated", invalidate);
     return () => window.removeEventListener("partson:catalog-invalidated", invalidate);
   }, []);
+
+  useEffect(() => {
+    if (mobileDialog) inputRef.current?.focus({ preventScroll: true });
+  }, [mobileDialog]);
 
   // close on outside click
   useEffect(() => {
@@ -416,7 +421,14 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
   const barActive = dropdown && (hasSugg || history.length > 0);
 
   return (
-    <div ref={wrapperRef} className="relative w-full min-w-0 max-w-full" suppressHydrationWarning>
+    <div ref={wrapperRef} className="site-product-search relative w-full min-w-0 max-w-full" suppressHydrationWarning
+      onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+          setDropdown(false);
+          setFilterOpen(false);
+        }
+      }}
+    >
 
       {/* ── Search bar row ──────────────────────────────────────────────── */}
       {/*
@@ -455,6 +467,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
           aria-controls={dropdown && hasSugg ? listId : undefined}
           aria-activedescendant={dropdown && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
           placeholder="Назва, артикул, код..."
+          enterKeyHint="search"
           autoComplete="off"
           autoCorrect="off"
           autoCapitalize="off"
@@ -464,7 +477,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
           onChange={e => { setQuery(e.target.value); setDropdown(true); }}
           onCompositionStart={() => setIsComposing(true)}
           onCompositionEnd={() => setIsComposing(false)}
-          onFocus={() => setDropdown(true)}
+          onFocus={() => { setDropdown(true); setFilterOpen(false); }}
           onKeyDown={onKey}
           data-search="true"
         />
@@ -485,6 +498,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
         <button
           type="button"
           aria-label="Фільтр пошуку"
+          title={`Поле пошуку — ${activeLabel}`}
           aria-expanded={filterOpen}
           onClick={() => { setFilterOpen(v => !v); setDropdown(false); }}
           className={`flex min-w-11 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-200 self-stretch shrink-0 items-center justify-center gap-1 border-l border-white/12 bg-[image:linear-gradient(180deg,rgba(255,255,255,0.07),rgba(255,255,255,0.015))] px-2.5 text-[11px] font-bold uppercase tracking-[0.06em] shadow-[inset_1px_0_0_rgba(255,255,255,0.025),inset_0_1px_0_rgba(255,255,255,0.07)] transition-[background-color,color,box-shadow] duration-300 ease-out sm:min-w-12 ${
@@ -589,7 +603,9 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
                 <>
                   <p className="mt-1 text-[13px] leading-5 text-slate-200">
                     {filter === "all"
-                      ? "Перевірте артикул, скоротіть назву або надішліть VIN для підбору деталі."
+                      ? hasArticleSlash(query)
+                        ? "Перевірте обидві частини артикулу. Для номера з дробом потрібен повний збіг."
+                        : "Перевірте артикул, скоротіть назву або надішліть VIN для підбору деталі."
                       : `Зараз пошук обмежено полем «${activeLabel}».`}
                   </p>
                   {filter !== "all" && (
@@ -826,6 +842,20 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch }) => {
               <Clock size={13} className="shrink-0 text-sky-500/70" strokeWidth={2} />
               <span className="min-w-0 flex-1 truncate">{item}</span>
               <ChevronRight size={12} className="shrink-0 text-slate-600 transition-colors duration-300 group-hover:text-sky-400" strokeWidth={2} />
+            </button>
+          ))}
+        </div>
+      )}
+      {mobileDialog && !hasSugg && !filterOpen && (
+        <div className="search-examples">
+          {["Фільтр масляний", "Гальмівні колодки", "Амортизатор"].map(hint => (
+            <button key={hint} type="button" onClick={() => {
+              setQuery(hint);
+              setFilter("all");
+              setDropdown(true);
+              inputRef.current?.focus({ preventScroll: true });
+            }}>
+              {hint}
             </button>
           ))}
         </div>

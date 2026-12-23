@@ -244,6 +244,22 @@ const ProductCard: React.FC<Props> = ({
     const [showBackAnalogs, setShowBackAnalogs] = useState(false);
     const prevCartQty = useRef(cartQty);
     const isFrontVisible = !isFlipped;
+    const titleId = React.useId();
+    const detailsRef = useRef<HTMLButtonElement>(null);
+    const returnRef = useRef<HTMLButtonElement>(null);
+    const focusAfterFlip = useRef(false);
+    const flipFromButton = () => {
+        focusAfterFlip.current = true;
+        onFlip(code);
+    };
+    // The old face becomes inert. Move keyboard focus to the visible face
+    // only on an explicit flip, never on a background list refresh.
+    useEffect(() => {
+        if (!focusAfterFlip.current) return;
+        focusAfterFlip.current = false;
+        const target = isFlipped ? returnRef.current : detailsRef.current;
+        target?.focus({ preventScroll: true });
+    }, [isFlipped]);
     const frontVisibilityClass = isFrontVisible
         ? "opacity-100 pointer-events-auto"
         : "opacity-0 pointer-events-none";
@@ -279,6 +295,8 @@ const ProductCard: React.FC<Props> = ({
 // card by a couple hundred ms or more — enough of a head start on 1C's
 // measured 1.9-3.7s description lookup to matter, so the lookup starts then.
 const [isHovered, setIsHovered] = useState(false);
+// Keep an in-flight lookup alive when a touch or keyboard user flips back
+// before the description arrives, just like a completed hover on desktop.
 const [backMounted, setBackMounted] = useState(isFlipped);
 useEffect(() => {
     if (isFlipped) setBackMounted(true);
@@ -307,7 +325,7 @@ const {
     status: descriptionStatus,
     retry: retryDescription,
     setDescription,
-} = useProductDescription(code, article, isHovered || isFlipped);
+} = useProductDescription(code, article, isHovered || isFlipped || backMounted);
 const loadingDesc =
     descriptionStatus === "loading" || (isFlipped && descriptionStatus === "idle");
 
@@ -588,13 +606,20 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
             onMouseEnter={prepareDescriptionOnIntent}
             onMouseMove={prepareDescriptionOnIntent}
             onMouseLeave={clearHoverIntent}
+            onKeyDown={event => {
+                if (isFlipped && !isEditMode && event.key === "Escape" && !event.defaultPrevented) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    flipFromButton();
+                }
+            }}
         >
             {/* No Product/Offer microdata here: Google limits product rich results
                 and merchant listings to single-product pages, and on the catalog it
                 flagged every card for missing description, shipping and returns.
                 The product page carries the full markup. */}
             <div
-                className={`relative w-full h-full cursor-pointer ${flipMotionClass}`}
+                className={`relative w-full h-full ${flipMotionClass}`}
                 style={{
                     transform: `rotateY(${isFlipped ? 180 : 0}deg)`,
                     transformStyle: "preserve-3d",
@@ -718,7 +743,7 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
                                         className="catalog-card-name catalog-product-title text-left text-[14.5px] text-slate-800 sm:text-[15.5px] transition-colors duration-200 hover:text-sky-700 no-underline line-clamp-4 sm:line-clamp-3"
                                         title={name}
                                     >
-                                        <span itemProp="name">{name}</span>
+                                        <span id={titleId} itemProp="name">{name}</span>
                                     </SmartLink>
                                     {isAdmin && onAdminEdit && (
                                         <button
@@ -764,7 +789,7 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
                                   <button type="button" onClick={(e) => { e.stopPropagation(); setQuickEditArticle(false); setQuickArticleError(null); }} className="inline-flex flex-shrink-0 items-center justify-center p-0.5 text-slate-400 hover:text-slate-600"><X size={12} /></button>
                               </div>
                           ) : (
-                              <div className="group/article flex w-full items-center justify-between px-1 py-0.5 rounded hover:bg-slate-100/70 transition-colors">
+                              <div className="catalog-article-row group/article flex w-full items-center justify-between px-1 py-0.5 rounded hover:bg-slate-100/70 transition-colors">
                                   <span className="font-bold text-slate-500">Артикул:</span>
                                   <span className="inline-flex min-w-0 max-w-[55%] items-center gap-1 font-extrabold text-slate-800">
                                       {isAdmin && onAdminEdit && (
@@ -780,16 +805,18 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
                                       <button
                                           type="button"
                                           onClick={handleCopyArticle}
-                                          className="group/copy inline-flex items-center gap-1.5 min-w-0"
+                                          className="catalog-article-copy group/copy inline-flex items-center gap-1.5 min-w-0"
+                                          disabled={!article || article === "-"}
                                           aria-label={`Скопіювати артикул ${article}`}
                                           title={article}
                                       >
-                                          {articleCopied ? (
+                                          {!article || article === "-" ? null : articleCopied ? (
                                               <Check size={13} className="text-emerald-600 flex-shrink-0" aria-hidden="true" />
                                           ) : (
                                               <Copy size={13} className="text-slate-400 flex-shrink-0 transition-opacity duration-150 sm:opacity-0 sm:group-hover/copy:opacity-100" aria-hidden="true" />
                                           )}
-                                          <span className="truncate min-w-0">{article}</span>
+                                          <span className="catalog-article-value">{article}</span>
+                                          <span className="sr-only" role="status">{articleCopied ? "Артикул скопійовано" : ""}</span>
                                       </button>
                                   </span>
                               </div>
@@ -843,12 +870,11 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
                                           </button>
                                       )}
                                       {producerPath ? (
-                                          <SmartLink href={producerPath} prefetchOnIntent onClick={(event) => event.stopPropagation()} className="flex min-w-0 justify-end no-underline" title={displayProducer}>
-                                              {showProducerLogo ? (
-                                                  <Image src={producerLogoSrc || ""} alt={`Логотип виробника ${displayProducer}`} width={112} height={34} quality={85} loading="lazy" unoptimized={Boolean(producerLogoSrc?.endsWith(".svg"))} onError={() => setProducerLogoFailed(true)} className="aspect-[112/34] h-7 w-auto max-w-[112px] object-contain object-right" />
-                                              ) : (
-                                                  <span className="min-w-0 truncate font-extrabold text-blue-700 hover:text-blue-800">{displayProducer}</span>
+                                          <SmartLink href={producerPath} prefetchOnIntent onClick={(event) => event.stopPropagation()} className="catalog-producer-link flex min-w-0 justify-end no-underline" title={displayProducer}>
+                                              {showProducerLogo && (
+                                                  <Image src={producerLogoSrc || ""} alt="" width={112} height={34} quality={85} loading="lazy" unoptimized={Boolean(producerLogoSrc?.endsWith(".svg"))} onError={() => setProducerLogoFailed(true)} className="aspect-[112/34] h-7 w-auto max-w-[112px] object-contain object-right" />
                                               )}
+                                              <span className="min-w-0 truncate">{displayProducer}</span>
                                           </SmartLink>
                                       ) : showProducerLogo ? (
                                           <Image src={producerLogoSrc || ""} alt={`Логотип виробника ${displayProducer}`} width={112} height={34} quality={85} loading="lazy" unoptimized={Boolean(producerLogoSrc?.endsWith(".svg"))} onError={() => setProducerLogoFailed(true)} className="aspect-[112/34] h-7 w-auto max-w-[112px] object-contain object-right" />
@@ -1174,9 +1200,13 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
                              <button
                                  onClick={(e) => {
                                      e.stopPropagation();
-                                     onFlip(code);
+                                     flipFromButton();
                                  }}
                                  className="catalog-card-details-button p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md border border-sky-100 bg-sky-50 text-sky-700 shadow-[0_6px_12px_rgba(14,165,233,0.10)] hover:border-sky-200 hover:bg-sky-100 hover:text-sky-800 transition-all duration-200"
+                                 type="button"
+                                 ref={detailsRef}
+                                 title="Детальніше"
+                                 aria-describedby={titleId}
                                  aria-label="Детальніше"
                              >
                                  <Info size={16} />
@@ -1217,7 +1247,7 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
             className="catalog-product-title min-w-0 flex-1 text-left text-[14px] leading-snug text-slate-800 no-underline line-clamp-2 transition-colors duration-200 hover:text-sky-700 sm:text-[15px]"
             title={name}
         >
-            {name}
+            <span id={`${titleId}-back`}>{name}</span>
         </SmartLink>
         {isAdmin && onAdminEdit && !isEditMode && (
             <button
@@ -1374,9 +1404,11 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
                     setCategorySuggestions([]);
                 }
                 setShowBackAnalogs(false);
-                onFlip(code);
+                flipFromButton();
             }}
             className="catalog-card-details-button p-2 min-w-[44px] min-h-[44px] flex shrink-0 items-center justify-center rounded-md border border-sky-100 bg-sky-50 text-sky-700 hover:border-sky-200 hover:bg-sky-100 hover:text-sky-800 transition-all duration-200"
+            ref={returnRef}
+            aria-describedby={`${titleId}-back`}
             aria-label="Повернути картку"
             title="Повернути картку"
         >

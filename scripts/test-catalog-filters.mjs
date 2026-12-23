@@ -15,6 +15,15 @@ try {
   console.log('Opening filter test');
   await page.goto(`${process.env.TEST_ORIGIN || process.argv[3] || 'http://localhost:3000'}/katalog?search=filters-regression`, { waitUntil: 'domcontentloaded' });
   await page.getByText('АКТУАЛЬНА ВИБІРКА', { exact: true }).first().waitFor();
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const filterBar = page.locator('.catalog-filter-mini-bar');
+  await filterBar.getByText('filters-regression').waitFor();
+  const buttonTops = await filterBar.locator(':scope > button').evaluateAll(buttons =>
+    buttons.map(button => Math.round(button.getBoundingClientRect().top))
+  );
+  assert.equal(buttonTops.length, 4);
+  assert.equal(new Set(buttonTops).size, 1, 'A long search query must keep all four filters on one row');
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole('button', { name: 'Ціна та сортування', exact: true }).click();
   const stock = page.getByRole('button', { name: 'В наявності', exact: true });
   const sent = page.waitForRequest(request => request.url().includes('/api/catalog-page') && request.postDataJSON()?.inStock === true);

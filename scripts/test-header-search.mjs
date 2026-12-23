@@ -6,6 +6,9 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 page.setDefaultTimeout(20_000);
 const base = process.env.SEARCH_TEST_URL || "http://localhost:3000";
+// A real OC90 hit in the server-rendered snapshot bypasses the intercepted
+// client API. Use a distinct miss to exercise the fixture correction.
+const correctionInput = "щс90тест987654";
 const requests = [];
 let unavailable = false;
 let failMore = false;
@@ -33,7 +36,7 @@ await page.route("**/api/catalog-page", async (route) => {
     unavailable ? { serviceUnavailable: true } : {
       items: body.searchQuery === "slow-query" ? [{ ...items[0], name: "STALE RESULT" }] : items,
       totalCount: 1, hasMore: false, nextCursor: "",
-      ...(body.searchQuery === "щс90" ? { correctedQuery: "oc90" } : {}),
+      ...(body.searchQuery === correctionInput ? { correctedQuery: "oc90" } : {}),
     }
   ) }).catch(() => {});
 });
@@ -111,10 +114,10 @@ try {
   await page.getByRole("button", { name: "Повторити пошук" }).click();
   await page.getByRole("option").waitFor();
 
-  await input.fill("щс90");
+  await input.fill(correctionInput);
   await page.getByText(/Показано результати для/).waitFor();
   await page.getByRole("button", { name: /Показати всі результати/ }).click();
-  await page.waitForURL((url) => url.pathname === "/katalog" && url.searchParams.get("search") === "щс90", { timeout: 60_000 });
+  await page.waitForURL((url) => url.pathname === "/katalog" && url.searchParams.get("search") === correctionInput, { timeout: 60_000 });
   assert.equal(new URL(page.url()).searchParams.get("filter"), "article");
   await page.getByText(/Фільтр OC90/).first().waitFor({ timeout: 45_000 });
   await page.getByRole("status").filter({ hasText: "Показуємо результати для «oc90»" }).waitFor();
@@ -127,11 +130,23 @@ try {
   });
   await page.getByRole("button", { name: "Пошук", exact: true }).click();
   const mobileInput = page.getByRole("combobox", { name: "Пошук товарів" });
-  await mobileInput.fill("щс90");
+  await mobileInput.waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Пошук товарів");
+  await page.getByRole("dialog", { name: "Пошук запчастин" }).getByRole("button", { name: "Амортизатор", exact: true }).click();
+  assert.equal(await mobileInput.inputValue(), "Амортизатор");
+  await mobileInput.fill(correctionInput);
   await page.getByRole("option").waitFor();
   const bounds = await page.getByRole("listbox").boundingBox();
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390, "Mobile suggestions overflow the screen");
   await page.screenshot({ path: "/tmp/partson-search-mobile.png" });
+  await page.setViewportSize({ width: 320, height: 450 });
+  const allResults = page.getByRole("button", { name: /Показати всі результати/ });
+  await allResults.scrollIntoViewIfNeeded();
+  const footer = await allResults.boundingBox();
+  assert.ok(footer && footer.y >= 0 && footer.y + footer.height <= 450, "Search actions fit a short viewport");
+  await mobileInput.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Пошук");
+  assert.equal(await mobileInput.count(), 0);
   console.log("Desktop and mobile header browser checks passed: all 45 matches, pagination/retry, stale responses, keyboard, article filter, corrected query and catalog navigation.");
 } finally {
   await browser.close();

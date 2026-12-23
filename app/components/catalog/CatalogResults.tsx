@@ -11,6 +11,7 @@ import { AnimatePresence } from "framer-motion";
 import { ChevronLeft, ChevronRight, ChevronsDown, LayoutGrid, List, MessageCircle, SearchX } from "lucide-react";
 import dynamic from "next/dynamic";
 const ImageModal = dynamic(() => import("app/components/ImageModal"), { ssr: false });
+import SmartLink from "app/components/SmartLink";
 import ProductCard from "app/components/ProductCard";
 import ProductListRow from "app/components/ProductListRow";
 import { stripRomanNumeralsFromModel, stripTrailingChassisCode } from "app/lib/car-model-search";
@@ -18,6 +19,7 @@ import { buildProductImageBatchKey } from "app/lib/product-image-path";
 import { buildProductPath } from "app/lib/product-url";
 import { decodeProductParamFilters, encodeProductParamFilters, PRODUCT_PARAMS_QUERY_KEY } from "app/lib/product-params";
 import { getAdminIdToken } from "app/lib/get-admin-token";
+import { hasArticleSlash, normalizeSearchQuery } from "app/lib/catalog-search";
 import { priceSortOrder } from "app/lib/catalog-sort";
 import { pushAnalyticsEvent, pushEcommerceEvent, sanitizeAnalyticsSearchTerm } from "app/lib/gtm";
 import {
@@ -356,7 +358,7 @@ const Data: React.FC<DataProps> = ({
   // getModelGroupBreakdown (app/lib/auto-directory-data.ts).
   useEffect(() => {
     if (!hasLoadedOnce || loading || error) return;
-    if (searchFilter !== "description" || vehicle) return;
+    if (searchFilter !== "description" || vehicle || hasArticleSlash(rawSearchQuery)) return;
 
     if (
       filteredData.length > 0 ||
@@ -1859,6 +1861,7 @@ const Data: React.FC<DataProps> = ({
                   type="button"
                   onClick={() => onViewModeChange?.("grid")}
                   aria-pressed={viewMode === "grid"}
+                  aria-label="Сітка"
                   title="Сітка"
                   className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-[background,color,box-shadow] duration-200 ${
                     viewMode === "grid"
@@ -1872,6 +1875,7 @@ const Data: React.FC<DataProps> = ({
                   type="button"
                   onClick={() => onViewModeChange?.("list")}
                   aria-pressed={viewMode === "list"}
+                  aria-label="Список"
                   title="Список"
                   className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-[background,color,box-shadow] duration-200 ${
                     viewMode === "list"
@@ -1987,45 +1991,46 @@ const Data: React.FC<DataProps> = ({
         )}
 
         {showEmptyState && (
-          <div className="relative col-span-full overflow-hidden rounded-[26px] border border-white bg-[linear-gradient(145deg,rgba(255,255,255,0.99),rgba(240,249,255,0.95)_48%,rgba(248,250,252,0.98))] shadow-[0_18px_46px_rgba(15,23,42,0.09)] ring-1 ring-sky-100/80">
-            <span className="pointer-events-none absolute inset-x-10 top-0 z-10 h-[3px] rounded-b-full bg-gradient-to-r from-transparent via-sky-500 to-cyan-400 shadow-[0_4px_18px_rgba(14,165,233,0.4)]" />
-            <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
-              <div className="flex min-w-0 items-start gap-3 sm:gap-4">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[18px] border border-sky-100 bg-[linear-gradient(145deg,#f0f9ff,#e0f2fe)] text-sky-700 shadow-[0_12px_26px_rgba(14,165,233,0.16),inset_0_1px_0_white]">
-                  <SearchX size={20} />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-black uppercase tracking-[0.14em] text-sky-700">
-                    Пошук у каталозі
-                  </p>
-                  <h2 className="mt-1 text-[1.15rem] font-black leading-tight text-slate-950 sm:text-[1.35rem]">
-                    {rawSearchQuery.trim()
-                      ? `Нічого не знайдено для «${rawSearchQuery.trim()}»`
-                      : "Товари за цим фільтром не знайдені"}
-                  </h2>
-                  <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-slate-600">
-                    Перевірте артикул або виробника, спробуйте коротший запит чи
-                    надішліть заявку менеджеру для підбору за VIN.
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    <span className="rounded-[11px] border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600">
-                      Артикул без пробілів
-                    </span>
-                    <span className="rounded-[11px] border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600">
-                      Перевірка бренду
-                    </span>
-                    <span className="rounded-[11px] border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600">
-                      Підбір за VIN
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleSendRequest}
-                className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-[15px] border border-sky-300/50 bg-[linear-gradient(135deg,#0284c7,#2563eb)] px-5 py-2.5 text-sm font-black text-white shadow-[0_16px_32px_rgba(37,99,235,0.2)] transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/80 active:scale-[0.98] sm:w-auto"
-              >
-                <MessageCircle size={16} aria-hidden />
+          <div className="catalog-no-results col-span-full">
+            <SearchX size={26} aria-hidden="true" />
+            <div className="min-w-0">
+              <h2 aria-live="polite" className="text-lg font-bold leading-tight text-slate-950 sm:text-xl">
+                {rawSearchQuery.trim()
+                  ? `Нічого не знайдено для «${rawSearchQuery.trim()}»`
+                  : "За вибраними фільтрами товарів немає"}
+              </h2>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+                {hasArticleSlash(rawSearchQuery)
+                  ? "Перевірте артикул до й після дробу. Для такого запиту потрібен повний збіг."
+                  : rawSearchQuery.trim()
+                    ? "Перевірте назву, артикул або виробника. Ми також можемо підібрати деталь за VIN."
+                    : "Змініть фільтри або надішліть VIN, щоб ми допомогли підібрати деталь."}
+              </p>
+              {rawSearchQuery.trim() && (
+                <form
+                  key={rawSearchQuery}
+                  className="catalog-retry-search"
+                  onSubmit={event => {
+                    event.preventDefault();
+                    const query = normalizeSearchQuery(String(new FormData(event.currentTarget).get("search") ?? ""));
+                    if (!query) return;
+                    const params = new URLSearchParams(currentSearchParams.toString());
+                    params.set("search", query);
+                    params.delete("page");
+                    params.delete("reset");
+                    router.push(`/katalog?${params.toString()}`);
+                  }}
+                >
+                  <input name="search" type="search" aria-label="Уточнити запит" defaultValue={rawSearchQuery.trim()}
+                    required pattern=".*\S.*" enterKeyHint="search" autoCorrect="off" autoCapitalize="off" spellCheck={false} />
+                  <button type="submit">Знайти</button>
+                </form>
+              )}
+            </div>
+            <div className="catalog-no-results-actions">
+              <SmartLink href="/pidbir-za-vin" prefetch={false}>Підібрати за VIN</SmartLink>
+              <button type="button" onClick={handleSendRequest}>
+                <MessageCircle size={17} aria-hidden />
                 Надіслати запит у чат
               </button>
             </div>

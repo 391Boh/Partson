@@ -6,7 +6,7 @@ const {chromium}=await import(process.argv[2]||'./test-browser.mjs');
 const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
  import React from 'react';import{createRoot}from'react-dom/client';import Card from './app/components/ProductCard';
  const noop=()=>{},names=['Комплект зчеплення з підшипником для автомобілів Volkswagen Transporter довга назва деталі','Гальмівні колодки передні','Фільтр масляний'];
- createRoot(document.getElementById('root')).render(<main className="page-shell-inline"><div className="catalog-results-grid grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{Array.from({length:12},(_,i)=><Card key={i} item={{code:'TEST'+i,article:'АД-12345678901234567890',name:names[i%3],producer:'VALEO',quantity:i===5?0:12}} productHref="#" qty={1} cartQty={i%4===0?1:0} isAdmin={i%3===0} isGuest={i%3!==0&&i%4!==0} priceUAH={i===5?null:i%2?123456.78:9999} promoPriceUAH={i%2?99999.99:8999} isPartner={i%3===0} priceStatus="ready" priceAccessPending={i%2===1&&i%3===0} hasPromo promoPercent={10} isFlipped={false} onAddToCart={noop} onRequestPrice={noop} onRemoveFromCart={noop} onQtyChange={noop} onFlip={noop} onImageOpen={noop} onAdminEdit={noop}/>)}</div></main>);
+ createRoot(document.getElementById('root')).render(<main className="catalog-page page-shell-inline"><div className="catalog-results-grid grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{Array.from({length:12},(_,i)=><Card key={i} item={{code:'TEST'+i,article:'АД-12345678901234567890',name:names[i%3],producer:'VALEO',quantity:i===5?0:12}} productHref="#" qty={1} cartQty={i%4===0?1:0} isAdmin={i%3===0} isGuest={i%3!==0&&i%4!==0} priceUAH={i===5?null:i%2?123456.78:9999} promoPriceUAH={i%2?99999.99:8999} isPartner={i%3===0} priceStatus="ready" priceAccessPending={i%2===1&&i%3===0} hasPromo promoPercent={10} isFlipped={false} onAddToCart={noop} onRequestPrice={noop} onRemoveFromCart={noop} onQtyChange={noop} onFlip={noop} onImageOpen={noop} onAdminEdit={noop}/>)}</div></main>);
  `},bundle:true,write:false,platform:'browser',jsx:'automatic',define:{'process.env':'{"NODE_ENV":"production"}'},plugins:[{name:'offline-images-links',setup(b){
   b.onResolve({filter:/^next\/image$|^app\/components\/(SmartLink|ProductCardImage)$/},a=>({path:a.path,namespace:'mock'}));
   b.onLoad({filter:/.*/,namespace:'mock'},({path})=>({loader:'tsx',resolveDir:process.cwd(),contents:
@@ -30,13 +30,19 @@ try{
  for(const touch of [false,true]){
  const page=await browser.newPage({isMobile:touch,hasTouch:touch});await page.goto('http://127.0.0.1:'+server.address().port);
  await page.locator('.catalog-product-card').first().waitFor();await page.evaluate(()=>document.fonts.ready);
- for(const width of (touch?[320,390,768]:[320,390,768,1024,1280,1440,1800,1920,2400,2560,3840])){
+ for(const width of (touch?[320,390,640,768]:[320,390,640,699,700,768,1024,1280,1440,1800,1920,2400,2560,3840])){
   await page.setViewportSize({width,height:950});await page.waitForTimeout(70);
   const result=await page.evaluate(()=>{
    const cards=[...document.querySelectorAll('.catalog-product-card')];
    const issues=cards.flatMap((c,index)=>{
     const r=c.getBoundingClientRect(),p=c.querySelector('.catalog-card-price-row'),pill=c.querySelector('.catalog-card-price-pill'),actions=c.querySelector('.catalog-card-actions');
     if(actions&&actions.getBoundingClientRect().bottom>r.bottom-3)return [index+': clipped actions'];
+    const stepper=c.querySelector('.catalog-stock-control-stepper');
+    if(stepper && stepper.scrollWidth>stepper.clientWidth+1)return [index+': quantity control overflow'];
+    const details=c.querySelector('.catalog-card-face-front .catalog-card-details-button');
+    const button=details.getBoundingClientRect();
+    if(button.width<44 || button.height<44)return [index+': small details button'];
+    if(button.bottom<innerHeight && !details.contains(document.elementFromPoint(button.x+button.width/2,button.y+button.height/2)))return [index+': blocked details button'];
     if(pill){
      // The price chip sits on the right edge of the content, or just left of the admin pencil.
      {const content=c.querySelector('.catalog-card-hero').getBoundingClientRect(),chip=pill.getBoundingClientRect(),pencil=p.querySelector(':scope > button'),gap=parseFloat(getComputedStyle(p).columnGap)||0,edge=pencil?pencil.getBoundingClientRect().left-gap:content.right;if(Math.abs(chip.right-edge)>1||chip.left<content.left-1)return [index+': price is not aligned with content'];}
