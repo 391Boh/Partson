@@ -8,7 +8,7 @@ export const suites = {
     "catalog-name-sort", "catalog-priced-first", "catalog-analog-index",
     "search-relevance", "catalog-search", "search-article-slashes", "search-suggestion-payload", "group-seo-freshness", "groups-discovery", "catalog-content-seo",
     "catalog-codes-batch", "catalog-count", "product-stock", "product-admin-mutations", "onec-write-outcome", "catalog-csv",
-    "product-form-validation", "product-params", "vehicle-fitment", "fitment-editor-data", "auto-search-snapshot",
+    "product-form-validation", "product-params", "vehicle-fitment", "vehicle-model-search", "fitment-editor-data", "auto-search-snapshot",
     "site-url", "plerdy-frames", "ai-discovery", "indexnow-input", "product-sitemap-canonical", "page-sitemaps", "euro-rate-client", "marketing-attribution", "onec-client", "onec-stock-cache",
     "partner-grants", "partner-prices-route", "partner-status-cache", "profile-appearance-api",
     "order-cancel", "admin-order-analytics", "admin-chat-activity", "admin-catalog-price-loading", "catalog-euro-readiness",

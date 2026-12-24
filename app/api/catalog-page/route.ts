@@ -1,4 +1,5 @@
 import { readVehicleSelection, matchesVehicleFitment } from "app/lib/vehicle-fitment";
+import { isVehicleModelSearch } from "app/lib/car-model-search";
 import { NextResponse } from "next/server";
 import { withoutCostPrice } from "app/lib/public-catalog-product";
 
@@ -101,12 +102,24 @@ const readSearchFilter = (value: unknown): SearchField | "all" =>
     ? value
     : "all";
 
+// A car picked in the catalog, or a link from an /auto model page, also sends
+// the car's model name as a description search. The vehicle fitment filter
+// already selects that car, and the text ("100 II C2") is rarely written that
+// way in 1C descriptions, so it found nothing at all: such a query is dropped
+// and the fitment filter alone decides, as on the model page.
+const readSearchQuery = (body: Record<string, unknown>) => {
+  const raw = toTrimmedString(body.searchQuery);
+  if (!raw || readSearchFilter(body.searchFilter) !== "description") return raw;
+  const vehicle = readVehicleSelection(body.vehicle);
+  return vehicle && isVehicleModelSearch(raw, vehicle.model) ? "" : raw;
+};
+
 const buildRouteCacheKey = (body: Record<string, unknown>) => {
   const effectiveFilter = readSearchFilter(body.searchFilter);
-  const rawSearch = toTrimmedString(body.searchQuery);
+  const rawSearch = readSearchQuery(body);
   const effectiveSearch = normalizeSearchQuery(rawSearch);
   return JSON.stringify({
-    source: "catalog-page:v45-strict-articles",
+    source: "catalog-page:v46-car-model-search",
     vehicle: readVehicleSelection(body.vehicle),
     // Suggestions are ranked by relevance; the catalog's own first page keeps
     // code order (its next page continues after the last code).
@@ -299,7 +312,7 @@ export async function POST(request: Request) {
         body.directPage === true
           ? Math.floor(toNonNegativeNumber(body.offset) ?? 0)
           : (toPositiveInt(body.page, 1) - 1) * toPositiveInt(body.limit, 10);
-      const promoQuery = normalizeSearchQuery(toTrimmedString(body.searchQuery));
+      const promoQuery = normalizeSearchQuery(readSearchQuery(body));
       const promoFilter = readSearchFilter(body.searchFilter);
       const promoListing = await listCatalogFromSnapshot({
         searchQuery: promoQuery,
@@ -416,7 +429,7 @@ export async function POST(request: Request) {
 
     const staleCacheHit = getStaleRouteCacheValue(routeCacheKey);
 
-    const rawSearchQuery = toTrimmedString(body.searchQuery);
+    const rawSearchQuery = readSearchQuery(body);
     const effectiveSearchFilter = readSearchFilter(body.searchFilter);
     const normalizedSearchQuery = normalizeSearchQuery(rawSearchQuery);
     const normalizedGroup = toTrimmedString(body.group);

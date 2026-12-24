@@ -43,3 +43,14 @@ export const stripTrailingChassisCode = (value: string) => {
 
   return tokens.slice(0, -1).join(" ").trim();
 };
+
+// True when a description search is nothing but the selected car's model as
+// the catalog car picker / an /auto model page link writes it. Such a query
+// adds no information next to the vehicle fitment filter, and generation
+// labels ("100 II C2", "Arnage II") rarely appear verbatim in descriptions,
+// so the catalog drops it and lets the fitment filter alone select products.
+export const isVehicleModelSearch = (query: string, model: string | null | undefined) => {
+  const fold = (value: string) => value.toLocaleLowerCase("uk-UA").replace(/\s+/g, " ").trim();
+  const cleanedModel = fold(cleanCarModelForSearch(model || ""));
+  return Boolean(cleanedModel) && fold(query) === cleanedModel;
+};

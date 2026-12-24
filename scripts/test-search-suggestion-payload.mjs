@@ -16,6 +16,7 @@ let failIndex = false;
 const modules = {
   "next/server": { NextResponse: Response },
   "app/lib/vehicle-fitment": { readVehicleSelection: () => null, matchesVehicleFitment: () => true },
+  "app/lib/car-model-search": { isVehicleModelSearch: () => false },
   "app/lib/public-catalog-product": { withoutCostPrice: item => { const clean = { ...item }; delete clean.costPriceEuro; return clean; } },
   "app/lib/catalog-image-batch-server": { warmCatalogImages() {} },
   "app/lib/catalog-server": { searchCatalogIndex: async () => {
