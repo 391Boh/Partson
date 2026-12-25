@@ -75,10 +75,16 @@ const SUBGROUP_CATEGORY: Record<string, string> = {
   "Троси спідометра": VEHICLE_SENSORS,
 };
 
-export const getGoogleProductCategory = (category?: string, subGroup?: string) => {
+// For VITOL goods the second catalog level ("Домкрати", "Освіжувачі повітря")
+// arrives as the group, with an empty subgroup; other goods use both levels.
+export const getGoogleProductCategory = (category?: string, ...levels: Array<string | undefined>) => {
   const section = (category || "").trim();
   if (VEHICLE_PART_SECTIONS.has(section)) return GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY;
-  return SUBGROUP_CATEGORY[(subGroup || "").trim()] ?? SECTION_CATEGORY[section];
+  for (const level of levels) {
+    const match = SUBGROUP_CATEGORY[(level || "").trim()];
+    if (match) return match;
+  }
+  return SECTION_CATEGORY[section];
 };
 
 type GoogleMerchantFeedItem = {
@@ -531,7 +537,7 @@ const toGoogleMerchantFeedItem = (
     mpn: productMpn(article, code),
     gtin: productGtin(entry.gtin),
     productType: buildProductType(entry),
-    googleProductCategory: getGoogleProductCategory(entry.category, entry.subGroup),
+    googleProductCategory: getGoogleProductCategory(entry.category, entry.subGroup, entry.group),
     customLabel0: entry.producer?.trim() || undefined,
     customLabel1: entry.quantity > 0 ? "in_stock" : supplierOrder ? "supplier_1_3_days" : "backorder",
     customLabel2: buildPriceBandLabel(priceUah),
