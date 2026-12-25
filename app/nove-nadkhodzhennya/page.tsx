@@ -8,7 +8,8 @@ import Link from "app/components/SmartLink";
 import { ArrowDown, ArrowRight, ArrowUpRight, Wrench, SprayCan, Wind, Lightbulb, Flashlight, Hammer, Drill, Shovel, Gauge, TriangleAlert, Armchair, Smartphone, Cable, Antenna, RectangleHorizontal, CarFront, Luggage, Package, Truck, Store, Clock3, type LucideIcon } from "lucide-react";
 import ManufacturerCatalogProducts from "app/manufacturers/[slug]/ManufacturerCatalogProducts";
 import { buildCatalogCategoryPath, buildManufacturerPathFromLabel } from "app/lib/catalog-links";
-import { fetchCatalogProductsByQuery, fetchEuroRate, type CatalogProduct } from "app/lib/catalog-server";
+import { fetchEuroRate, type CatalogProduct } from "app/lib/catalog-server";
+import { fetchNewArrivalSectionStock, NEW_ARRIVAL_SECTIONS } from "app/lib/new-arrivals-stock";
 import { HOME_ARRIVAL_IMAGES } from "app/generated/home-arrival-images";
 import { HOME_ARRIVAL_CARDS } from "app/lib/home-arrivals";
 import { getGroupProductPreview } from "app/lib/group-product-image";
@@ -90,18 +91,7 @@ const loadInStock = async (sectionNames: string[]) => {
   const lists = await Promise.all(
     sectionNames.map((section) =>
       resolveWithTimeout(
-        () =>
-          fetchCatalogProductsByQuery({
-            page: 1,
-            limit: 60,
-            group: section,
-            onlyInStock: true,
-            pricedItemsOnly: true,
-            forceAllgoodsSource: true,
-            includePriceEnrichment: true,
-            timeoutMs: 5000,
-            retries: 0,
-          }).then((result) => result.items),
+        () => fetchNewArrivalSectionStock(section),
         [] as CatalogProduct[],
         5500
       ).catch(() => [] as CatalogProduct[])
@@ -129,7 +119,7 @@ const loadInStock = async (sectionNames: string[]) => {
 
 
 async function InStockArrivals() {
-  const { products, groupsWithStock } = await loadInStock(Array.from(new Set(Object.values(VITOL_GROUP_SECTION))));
+  const { products, groupsWithStock } = await loadInStock(NEW_ARRIVAL_SECTIONS);
   const rate = products.length ? await resolveWithTimeout(() => fetchEuroRate(), null, 800).catch(() => null) : null;
   if (!products.length || !rate) return (
     <div className="arrivals-stock-note"><Store size={22} aria-hidden="true" /><p><strong>Перевірте наявність у каталозі</strong><span>Оберіть групу вище — актуальна наявність і ціни є на сторінках товарів.</span></p></div>
