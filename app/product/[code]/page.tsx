@@ -616,8 +616,9 @@ const buildProductJsonLd = (options: {
     description,
     url: canonicalUrl,
     mainEntityOfPage: { "@id": `${canonicalUrl}#page` },
-    // Non-parts retain their descriptive category without a false taxonomy override.
-    category: getGoogleProductCategory(options.category, subGroup) || options.category || group || undefined,
+    // Google Taxonomy only: Search Console flags free text such as "Аксесуари"
+    // as an invalid "category"; groups without a confident match omit it.
+    category: getGoogleProductCategory(options.category, subGroup),
     image: Array.from(new Set(imageUrls.filter(Boolean))).map((url, index) => ({
       "@type": "ImageObject",
       "@id": index === 0 ? `${canonicalUrl}#primary-image` : `${canonicalUrl}#image-${index}`,
