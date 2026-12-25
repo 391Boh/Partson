@@ -576,7 +576,7 @@ const ProductListRow: React.FC<Props> = ({
                             </button>
                         </div>
                     ) : (
-                        <div className="catalog-list-price-slot group/price flex items-center gap-1">
+                        <div data-nosnippet className="catalog-list-price-slot group/price flex items-center gap-1">
                             {isPriceLoading ? <PriceLoadingSkeleton /> : showCostPrice ? (
                                 hasCostPrice ? (
                                     <span className="catalog-list-price-depth--cost text-[15px] font-black text-amber-700">

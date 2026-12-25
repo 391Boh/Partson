@@ -124,7 +124,7 @@ export default function ProductCompactRecommendationCard({
           </p>
         </div>
 
-        <div className="recommendation-price-row mt-auto grid min-h-[80px] min-w-0 grid-rows-[22px_1fr] items-end gap-1.5 border-t border-[#edf2f5] pt-2">
+        <div data-nosnippet className="recommendation-price-row mt-auto grid min-h-[80px] min-w-0 grid-rows-[22px_1fr] items-end gap-1.5 border-t border-[#edf2f5] pt-2">
           {showDiscount && (
             <span className="recommendation-discount inline-flex max-w-full items-center justify-self-start gap-1 rounded-full border border-rose-200 bg-rose-50 px-1.5 py-1 text-rose-700" title={showPromo ? "Ваша партнерська знижка" : "Знижка для партнерів"}>
               <BadgePercent aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />

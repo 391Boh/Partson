@@ -35,6 +35,9 @@ entries.push({ code: 'NO-PRICE', name: 'Без ціни', priceEuro: 0, hasPhoto
 entries[1].category = 'Гальмівна система';
 entries[2].category = 'Інструмент';
 entries[3].category = 'Аксесуари';
+entries[20].category = 'Гальмівна система'; // no store stock: ordered from distributors
+entries[4].category = 'Інструмент';
+entries[4].subGroup = 'Домкрати';
 entries[1].gtin = '4006381333931';
 entries[2].gtin = '4006381333932';
 entries[2].producer = 'NO BRAND';
@@ -67,6 +70,7 @@ const feed = load('app/lib/google-merchant-feed.ts', {
   'app/lib/public-product-price': publicPrices, 'app/lib/merchant-feed-pricing': pricing,
   'app/lib/shipping-policy': load('app/lib/shipping-policy.ts', {}),
   // entries[0] has no store stock (quantity 0); the supplier can deliver it.
+  'app/lib/offer-availability': load('app/lib/offer-availability.ts', {}),
   'app/lib/supplier-availability': { getSupplierAvailableCodes: async () => new Set([entries[0].code]) },
 }, { process: { env: { MERCHANT_FEED_MAX_ITEMS: '1000', MERCHANT_FEED_ENABLE_PRICE_LOOKUP: '0' } } });
 
@@ -74,6 +78,8 @@ const capped = await feed.getGoogleMerchantFeedSnapshot();
 const itemXml = (code) => capped.xml.split('<item>').find(chunk => chunk.includes(`<g:id>${code}</g:id>`)) || '';
 assert.match(itemXml(entries[0].code), /<g:availability>in stock<\/g:availability>[\s\S]*<g:max_handling_time>3<\/g:max_handling_time>/, 'Supplier stock is sellable with the supplier handling time');
 assert.match(itemXml(entries[10].code), /<g:availability>out of stock<\/g:availability>/, 'Other products without store stock stay out of stock');
+assert.match(itemXml(entries[20].code), /<g:availability>backorder<\/g:availability>\s*<g:availability_date>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z<\/g:availability_date>/, 'Vehicle parts without store stock are backorder with a date');
+assert.match(itemXml(entries[4].code), /<g:google_product_category>Vehicles &amp; Parts &gt; Vehicle Maintenance, Care &amp; Decor &gt; Vehicle Repair &amp; Specialty Tools<\/g:google_product_category>/, 'Tool subgroups get their own taxonomy');
 assert(itemXml(entries[1].code).includes('<g:gtin>4006381333931</g:gtin>'));
 assert(!itemXml(entries[2].code).includes('<g:gtin>'));
 assert(!itemXml(entries[2].code).includes('<g:brand>'));
@@ -104,8 +110,9 @@ for (const prepared of [null, { ...capped, pricing: { ...capped.pricing, generat
   assert(!xml.includes('<g:id>DUPLICATE</g:id>'), 'Canonical duplicates are removed across source chunks');
   assert(xml.includes('<g:price>500.00 UAH</g:price>'), 'The canonical record retains its original public price');
   assert(writes[0].catalogEntries.some(entry => entry.code === 'DUPLICATE'), 'Exact-code source records remain intact');
-  // 160 without store stock, one of them (entries[0]) deliverable by the supplier.
-  assert.equal((xml.match(/<g:availability>out of stock<\/g:availability>/g) || []).length, 159);
+  // 160 without store stock: entries[0] deliverable by the supplier, entries[20] a backorder vehicle part.
+  assert.equal((xml.match(/<g:availability>out of stock<\/g:availability>/g) || []).length, 158);
+  assert.equal((xml.match(/<g:availability>backorder<\/g:availability>/g) || []).length, 1);
   assert.equal(writes.length, 1);
   assert.equal(writes[0].itemCount, 1600, 'The shared XML snapshot must not be overwritten with a capped subset');
 }

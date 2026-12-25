@@ -28,24 +28,58 @@ import {
   SUPPLIER_HANDLING_DAYS,
 } from "app/lib/shipping-policy";
 import { getSupplierAvailableCodes } from "app/lib/supplier-availability";
+import {
+  backorderAvailabilityDate,
+  resolveOfferAvailability,
+  VEHICLE_PART_SECTIONS,
+  type OfferAvailability,
+} from "app/lib/offer-availability";
 
-// Only genuine vehicle-part sections override Google's automatic taxonomy.
-// Tools, household chargers, lighting and accessories need their own
-// categories; an absent override is preferable to a knowingly incorrect one.
+// Google's taxonomy by catalog section, refined by subgroup where a section
+// mixes kinds of goods. A group without a confident match gets no override
+// (Google then classifies it itself): an absent category is preferable to a
+// knowingly incorrect one.
 export const GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY =
   "Vehicles & Parts > Vehicle Parts & Accessories > Motor Vehicle Parts";
+const VEHICLE_PARTS_AND_ACCESSORIES = "Vehicles & Parts > Vehicle Parts & Accessories";
+const VEHICLE_CARE = "Vehicles & Parts > Vehicle Maintenance, Care & Decor";
+const VEHICLE_TOOLS = `${VEHICLE_CARE} > Vehicle Repair & Specialty Tools`;
+const VEHICLE_ELECTRICAL = `${GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY} > Motor Vehicle Power & Electrical Systems`;
+const VEHICLE_SENSORS = `${GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY} > Motor Vehicle Sensors & Gauges`;
 
-const VEHICLE_PART_SECTIONS = new Set([
-  "Амортизація", "Гальмівна система", "Деталі двигуна", "Деталі для ТО",
-  "Деталі підвіски", "Кузовні елементи", "Паливна система",
-  "Привід та коробка передач", "Рульова система", "Система охолодження",
-  "Склоочисники та омивачі",
-]);
+const SECTION_CATEGORY: Record<string, string> = {
+  "Освітлення": `${GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY} > Motor Vehicle Lighting`,
+  "Електрика та електроніка": VEHICLE_ELECTRICAL,
+  "Оливи, рідини та автохімія": VEHICLE_CARE,
+};
 
-export const getGoogleProductCategory = (category?: string) =>
-  VEHICLE_PART_SECTIONS.has((category || "").trim())
-    ? GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY
-    : undefined;
+const SUBGROUP_CATEGORY: Record<string, string> = {
+  "Інструмент для ремонту авто": VEHICLE_TOOLS,
+  "Компресори та шиноремонт": VEHICLE_TOOLS,
+  "Домкрати": VEHICLE_TOOLS,
+  "Ручний інструмент": "Hardware > Tools",
+  "Будівельний інструмент": "Hardware > Tools",
+  "Свердла, диски та абразив": "Hardware > Tool Accessories",
+  "Садовий інструмент": "Home & Garden > Lawn & Garden > Gardening > Gardening Tools",
+  "Освіжувачі повітря": `${VEHICLE_CARE} > Vehicle Decor > Vehicle Air Fresheners`,
+  "Зовнішні аксесуари": VEHICLE_PARTS_AND_ACCESSORIES,
+  "Чохли на кермо та сидіння": VEHICLE_PARTS_AND_ACCESSORIES,
+  "Аксесуари для салону": VEHICLE_PARTS_AND_ACCESSORIES,
+  "Аварійний набір водія": VEHICLE_PARTS_AND_ACCESSORIES,
+  "Номерні рамки": VEHICLE_PARTS_AND_ACCESSORIES,
+  "Багажник і подорож": VEHICLE_PARTS_AND_ACCESSORIES,
+  "Антени": VEHICLE_PARTS_AND_ACCESSORIES,
+  "Ланцюги протиковзання": VEHICLE_PARTS_AND_ACCESSORIES,
+  "Датчик Стоп сигналу": VEHICLE_SENSORS,
+  "Датчики": VEHICLE_SENSORS,
+  "Троси спідометра": VEHICLE_SENSORS,
+};
+
+export const getGoogleProductCategory = (category?: string, subGroup?: string) => {
+  const section = (category || "").trim();
+  if (VEHICLE_PART_SECTIONS.has(section)) return GOOGLE_MOTOR_VEHICLE_PARTS_CATEGORY;
+  return SUBGROUP_CATEGORY[(subGroup || "").trim()] ?? SECTION_CATEGORY[section];
+};
 
 type GoogleMerchantFeedItem = {
   id: string;
@@ -54,7 +88,7 @@ type GoogleMerchantFeedItem = {
   link: string;
   imageLink: string;
   additionalImageLinks: string[];
-  availability: string;
+  availability: OfferAvailability;
   condition: string;
   price: string;
   priceEuro: number;
@@ -179,7 +213,9 @@ const buildProductDescription = (entry: ProductSitemapEntry, supplierOrder = fal
       ? `В наявності ${entry.quantity} шт.`
       : supplierOrder
         ? "Під замовлення у постачальника, відправка за 1–3 дні."
-        : "Наявність і строк постачання уточнюйте в менеджера.";
+        : VEHICLE_PART_SECTIONS.has((entry.category || "").trim())
+          ? "Під замовлення, постачання 1–3 дні."
+          : "Наявність і строк постачання уточнюйте в менеджера.";
 
   return [
     `${visibleName}${entry.producer ? ` від виробника ${entry.producer}` : ""}.`,
@@ -484,9 +520,9 @@ const toGoogleMerchantFeedItem = (
       .filter(Boolean)
       .slice(0, 10),
     // Supplier stock ships within SUPPLIER_HANDLING_DAYS (declared in this
-    // item's shipping), so it is sellable; anything else not in the store is
-    // out of stock.
-    availability: entry.quantity > 0 || supplierOrder ? "in stock" : "out of stock",
+    // item's shipping); vehicle parts off the shelf are ordered from
+    // distributors (backorder); see offer-availability.ts.
+    availability: resolveOfferAvailability({ quantity: entry.quantity, supplierOrder, category: entry.category }),
     supplierOrder,
     condition: "new",
     price: `${priceUah.toFixed(2)} UAH`,
@@ -495,7 +531,7 @@ const toGoogleMerchantFeedItem = (
     mpn: productMpn(article, code),
     gtin: productGtin(entry.gtin),
     productType: buildProductType(entry),
-    googleProductCategory: getGoogleProductCategory(entry.category),
+    googleProductCategory: getGoogleProductCategory(entry.category, entry.subGroup),
     customLabel0: entry.producer?.trim() || undefined,
     customLabel1: entry.quantity > 0 ? "in_stock" : supplierOrder ? "supplier_1_3_days" : "backorder",
     customLabel2: buildPriceBandLabel(priceUah),
@@ -536,6 +572,9 @@ const buildGoogleMerchantFeedXml = (
           (url) => `      <g:additional_image_link>${escapeXml(url)}</g:additional_image_link>`
         ),
         `      <g:availability>${escapeXml(item.availability)}</g:availability>`,
+        item.availability === "backorder"
+          ? `      <g:availability_date>${backorderAvailabilityDate()}</g:availability_date>`
+          : null,
         `      <g:condition>${escapeXml(item.condition)}</g:condition>`,
         `      <g:price>${escapeXml(item.price)}</g:price>`,
         item.brand ? `      <g:brand>${escapeXml(item.brand)}</g:brand>` : null,

@@ -19,7 +19,14 @@ for (const [, item] of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
   assert.ok(!ids.has(id), `Duplicate g:id ${id}`);
   const segment = read("custom_label_1");
   assert.ok(counts.has(segment), `Invalid stock segment on ${id}`);
-  assert.equal(read("availability"), segment === "backorder" ? "out of stock" : "in stock", id);
+  const availability = read("availability");
+  if (segment === "backorder") {
+    // Vehicle parts are ordered from distributors; supplier-only goods are out of stock.
+    assert.ok(["backorder", "out of stock"].includes(availability), id);
+    if (availability === "backorder") assert.match(read("availability_date"), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/, id);
+  } else {
+    assert.equal(availability, "in stock", id);
+  }
   assert.match(read("custom_label_2"), /^price_(0_300|300_1000|1000_3000|3000_plus)$/, id);
   read("custom_label_3");
   counts.set(segment, counts.get(segment) + 1);

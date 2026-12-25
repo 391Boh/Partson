@@ -55,6 +55,7 @@ import {
 } from "app/lib/catalog-links";
 import { PRODUCT_IMAGE_FALLBACK_PATH, PRODUCT_SOCIAL_FALLBACK_IMAGE } from "app/lib/product-image-constants";
 import { getGoogleProductCategory } from "app/lib/google-merchant-feed";
+import { resolveOfferAvailability, SCHEMA_AVAILABILITY } from "app/lib/offer-availability";
 import {
   buildLegacyProductNameSlug,
   buildProductPath,
@@ -559,9 +560,7 @@ const buildProductJsonLd = (options: {
           // Same as the Merchant feed: supplier stock is sellable with the
           // longer handling time declared in shippingDetails below.
           availability:
-            quantity > 0 || supplierOrder
-              ? "https://schema.org/InStock"
-              : "https://schema.org/OutOfStock",
+            SCHEMA_AVAILABILITY[resolveOfferAvailability({ quantity, supplierOrder, category: options.category })],
           itemCondition: "https://schema.org/NewCondition",
           inventoryLevel:
             quantity > 0
@@ -618,7 +617,7 @@ const buildProductJsonLd = (options: {
     url: canonicalUrl,
     mainEntityOfPage: { "@id": `${canonicalUrl}#page` },
     // Non-parts retain their descriptive category without a false taxonomy override.
-    category: getGoogleProductCategory(options.category) || options.category || group || undefined,
+    category: getGoogleProductCategory(options.category, subGroup) || options.category || group || undefined,
     image: Array.from(new Set(imageUrls.filter(Boolean))).map((url, index) => ({
       "@type": "ImageObject",
       "@id": index === 0 ? `${canonicalUrl}#primary-image` : `${canonicalUrl}#image-${index}`,
@@ -2710,6 +2709,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                       resolvedCode={resolvedCode}
                       product={product}
                       isInStock={isInStock}
+                      supplierOrder={productSupplierOrder}
                     />
                   </div>
                   <div className="product-assistance">

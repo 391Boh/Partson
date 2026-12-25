@@ -6,6 +6,7 @@ import { BadgePercent, Clock3, CreditCard, Headphones, Truck } from "lucide-reac
 
 import { useProductQuantity } from "app/lib/use-product-quantity";
 import { BACKORDER_LEAD_TIME } from "app/lib/backorder";
+import { resolveOfferAvailability } from "app/lib/offer-availability";
 import ProductPageActions from "app/components/ProductPageActions";
 import ProductViewTracking from "app/components/ProductViewTracking";
 import { findPartnerPromo, loadPartnerPromos, readPartnerPromos, type PartnerPromos } from "app/lib/partner-promos-client";
@@ -37,6 +38,8 @@ type ProductPurchasePanelClientProps = {
     subGroup?: string;
   };
   isInStock: boolean;
+  // The supplier (VITOL) can deliver it now: see offer-availability.ts.
+  supplierOrder?: boolean;
 };
 
 const PRODUCT_PRICE_CACHE_PREFIX = "partson:v4:product-page-price:";
@@ -99,10 +102,14 @@ export default function ProductPurchasePanelClient(
     lookupKeys,
     product,
     resolvedCode,
+    supplierOrder = false,
   } = props;
 
   const [quantity] = useProductQuantity(product.code || resolvedCode, product.quantity);
   const isInStock = quantity > 0;
+  // Same rule as the Offer structured data and the Merchant feed, so the
+  // page never promises a date the feed calls "out of stock".
+  const hasLeadTime = resolveOfferAvailability({ quantity, supplierOrder, category: product.category }) !== "out of stock";
 
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -717,7 +724,11 @@ export default function ProductPurchasePanelClient(
                 ) : null}
               </span>
               <span className={`product-purchase-stock-note block font-medium ${isInStock ? "text-emerald-800" : "text-amber-800"}`}>
-                {isInStock ? "Відправимо після підтвердження" : `Постачання ${BACKORDER_LEAD_TIME}, можна замовити зараз`}
+                {isInStock
+                  ? "Відправимо після підтвердження"
+                  : hasLeadTime
+                    ? `Постачання ${BACKORDER_LEAD_TIME}, можна замовити зараз`
+                    : "Строк постачання уточнить менеджер"}
               </span>
             </span>
             {isInStock ? (

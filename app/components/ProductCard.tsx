@@ -917,7 +917,7 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
                             </button>
                         </div>
                     ) : (
-                        <div className={`catalog-card-price-row group/price mt-2 flex w-full flex-wrap items-center gap-1.5 gap-y-1 sm:mt-2.5 ${!showCostPrice && showPartnerDiscountTeaser ? "catalog-card-price-row--teaser" : ""} ${!showCostPrice && hasPromoPrice ? "catalog-card-price-row--promo" : ""}`}>
+                        <div data-nosnippet className={`catalog-card-price-row group/price mt-2 flex w-full flex-wrap items-center gap-1.5 gap-y-1 sm:mt-2.5 ${!showCostPrice && showPartnerDiscountTeaser ? "catalog-card-price-row--teaser" : ""} ${!showCostPrice && hasPromoPrice ? "catalog-card-price-row--promo" : ""}`}>
                             {/* Pill toggle Прод / Закуп — visible to any admin, even before a
                                 cost price has ever been saved, so they have a way to switch into
                                 "Закуп" mode and enter one for the first time via the pencil edit
