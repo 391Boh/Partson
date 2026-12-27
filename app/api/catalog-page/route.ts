@@ -15,7 +15,7 @@ import {
 } from "app/lib/catalog-server";
 import type { CatalogProduct } from "app/lib/catalog-server";
 import { recordSearchMiss } from "app/lib/search-miss-log";
-import { decodeSearchCursor, encodeSearchCursor, hasArticleSlash, matchesSearchField, normalizeSearchQuery, searchFieldsForQuery, type SearchField } from "app/lib/catalog-search";
+import { canExpandSearchAnalogs, decodeSearchCursor, encodeSearchCursor, hasArticleSlash, matchesSearchField, matchSlashArticles, normalizeSearchQuery, searchFieldsForQuery, type SearchField } from "app/lib/catalog-search";
 import { buildCatalogCategoryPath, buildManufacturerPathFromLabel } from "app/lib/catalog-links";
 
 // Snapshot listings page by position in the filtered snapshot.
@@ -354,8 +354,10 @@ export async function POST(request: Request) {
       const { products: promoProducts, stale } = await fetchPromoCatalogProducts();
       const vehicle = readVehicleSelection(body.vehicle);
       const fields = searchFieldsForQuery(promoFilter, promoQuery);
-      const products = promoProducts.filter(item =>
-        (!promoQuery || fields.some(field => matchesSearchField(item, promoQuery, field))) &&
+      const matching = hasArticleSlash(promoQuery) && canExpandSearchAnalogs(promoFilter, promoQuery)
+        ? await matchSlashArticles(promoProducts, promoQuery)
+        : promoProducts.filter(item => !promoQuery || fields.some(field => matchesSearchField(item, promoQuery, field)));
+      const products = matching.filter(item =>
         (!vehicle || matchesVehicleFitment(item.description, vehicle)) &&
         (body.withPhoto !== true || item.hasPhoto === true)
       );

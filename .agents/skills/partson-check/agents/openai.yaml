@@ -1,0 +1,4 @@
+interface:
+  display_name: "PartsON · Перевірка змін"
+  short_description: "Добір і запуск локальних тестів для змін у PartsON"
+  default_prompt: "Застосуй $partson-check для перевірки поточних змін і повідом про ризики."

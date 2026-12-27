@@ -21,3 +21,8 @@ export const sectionContent: Record<InformationSectionKey, { Content: ComponentT
   returns: { Content: ReturnsSection, toc: returnsToc },
   diagnostics: { Content: DiagnosticsSection, toc: diagnosticsToc },
 };
+
+export const informationToc = (key: InformationSectionKey): TocItem[] => [
+  ...sectionContent[key].toc,
+  { id: 'faq', label: 'Часті запитання' },
+];

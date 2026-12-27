@@ -130,7 +130,9 @@ export const parseAnalogCodesFromName = (name: string): string[] => {
     // "(...)" group must never silently glue onto the previous group's code.
     const groupCodes: string[] = [];
     for (const token of tokens) {
-      if (token.length <= ANALOG_TOKEN_CONTINUATION_MAX_LENGTH) {
+      // FILTRON pair suffixes such as AP149/2-2X stay with the preceding
+      // article too. Splitting them invents a standalone "2-2X" reference.
+      if (token.length <= ANALOG_TOKEN_CONTINUATION_MAX_LENGTH || /^\d{1,2}-\dX$/i.test(token)) {
         // A short piece continues the code before it ("op590/2"); at the
         // start of a list it is a size from the name ("(600/3397018300)").
         if (groupCodes.length > 0) groupCodes[groupCodes.length - 1] = `${groupCodes[groupCodes.length - 1]}/${token}`;

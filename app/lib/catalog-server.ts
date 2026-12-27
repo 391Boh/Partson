@@ -6,9 +6,9 @@ import { oneCRequest } from "app/api/_lib/oneC";
 import { getProductPromoPriceOverride } from "./product-promo-overrides";
 import { isPublicCatalogProduct } from "./public-catalog-product";
 import { getProductTreeDataset } from "app/lib/product-tree";
-import { buildAnalogIndex, compactAnalogKey, findAnalogsOfMatches, type AnalogIndex } from "app/lib/catalog-analog-index";
+import { buildAnalogIndex, compactAnalogKey, findAnalogsOfMatches, findSlashArticleAnalogs, type AnalogIndex } from "app/lib/catalog-analog-index";
 import { parseAnalogCodesFromName } from "app/lib/product-url";
-import { canExpandSearchAnalogs, hasArticleSlash, searchFieldsForQuery, buildSearchVocabulary, compareProductNames, correctSearchSpelling, decodeSearchCursor, encodeSearchCursor, compactSearchCode, isSearchArticleAllowed, layoutAlternatives, matchesCrossNumbers, matchesSearchField, rankSearchMatches, searchAlternatives, stemVariants, searchProductFields, WEAK_LITERAL_HITS, type SearchField, type SearchSortOrder } from "app/lib/catalog-search";
+import { canExpandSearchAnalogs, matchSlashArticles, hasArticleSlash, searchFieldsForQuery, buildSearchVocabulary, compareProductNames, correctSearchSpelling, decodeSearchCursor, encodeSearchCursor, compactSearchCode, isSearchArticleAllowed, layoutAlternatives, matchesCrossNumbers, matchesSearchField, rankSearchMatches, searchAlternatives, stemVariants, searchProductFields, WEAK_LITERAL_HITS, type SearchField, type SearchSortOrder } from "app/lib/catalog-search";
 
 export interface CatalogProduct {
   gtin?: string;
@@ -2600,8 +2600,8 @@ const fetchCatalogProductsByQueryInner = async (options: {
   };
 
   const GETDATA_BATCH_LIMIT = 240; // up to 20 pages of ITEMS_PER_PAGE=12
-  const runRequest = async (keys: string[] | null, queryOverride?: string) => {
-    const windowStart = (page - 1) * limit;
+  const windowStart = (page - 1) * limit;
+  const loadBatch = async (keys: string[] | null, queryOverride?: string) => {
     const batchLimit = Math.max(GETDATA_BATCH_LIMIT, windowStart + limit);
     const body = makeBody(keys, queryOverride);
     delete body[PAGE_FIELD];
@@ -2637,12 +2637,10 @@ const fetchCatalogProductsByQueryInner = async (options: {
           : `Catalog getdata failed: ${response.status}`
       );
     }
-    const batchItems = parseItemsFromText(response.text);
-    const fields = searchFieldsForQuery(searchFilter, articleQuery);
-    const matchedItems = batchItems.filter((item) =>
-      (!searchQuery || fields.some(field => matchesSearchField(item, searchQuery, field, articleQuery))) &&
-      matchesPriceOptions(item)
-    );
+    return parseItemsFromText(response.text);
+  };
+
+  const pageBatch = async (matchedItems: CatalogProduct[]) => {
     const pageItems = matchedItems.slice(windowStart, windowStart + limit);
     const items = shouldEnrichInlinePrices
       ? await enrichProductsWithAllgoodsPrices(pageItems, {
@@ -2659,6 +2657,26 @@ const fetchCatalogProductsByQueryInner = async (options: {
       nextCursor: "",
       cursorField: null,
     };
+  };
+
+  if (hasArticleSlash(articleQuery) && canExpandSearchAnalogs(searchFilter, articleQuery)) {
+    const batches = await Promise.all([
+      loadBatch(primaryKeys, primaryQuery),
+      loadBatch([...NAME_FIELDS], compactSearchQuery),
+      ...(fallbackKeys ? [loadBatch(fallbackKeys, fallbackQuery)] : []),
+    ]);
+    const unique = new Map(batches.flat().map(item => [item.code, item]));
+    const matches = await matchSlashArticles([...unique.values()], articleQuery, lookup => loadBatch([...ARTICLE_FIELDS], lookup));
+    return pageBatch(matches.filter(matchesPriceOptions));
+  }
+
+  const runRequest = async (keys: string[] | null, queryOverride?: string) => {
+    const batchItems = await loadBatch(keys, queryOverride);
+    const fields = searchFieldsForQuery(searchFilter, articleQuery);
+    return pageBatch(batchItems.filter((item) =>
+      (!searchQuery || fields.some(field => matchesSearchField(item, searchQuery, field, articleQuery))) &&
+      matchesPriceOptions(item)
+    ));
   };
 
   // Run primary and fallback in parallel to eliminate sequential latency
@@ -4059,6 +4077,12 @@ const getSnapshotAnalogIndex = (snapshot: FullCatalogSnapshot) => {
   return index;
 };
 
+const searchAnalogs = (snapshot: FullCatalogSnapshot, matches: CatalogProduct[], query: string) =>
+  hasArticleSlash(query)
+    ? findSlashArticleAnalogs(snapshot.products, query, getRegisterNumberGroups()).analogs
+    : findAnalogsOfMatches(matches, getSnapshotAnalogIndex(snapshot), query)
+        .filter(product => isSearchArticleAllowed(product, query));
+
 // The categories and producers most of the matches belong to — "Гальмівні
 // колодки · 680" for "колодки" — shown above the product suggestions.
 const buildSearchFacets = (matches: CatalogProduct[]): SearchFacets => {
@@ -4156,9 +4180,7 @@ export const searchCatalogIndex = async (
   const respond = (matches: CatalogProduct[], usedQuery: string, correctedQuery?: string) => {
     // The analogs of what was found follow the matches themselves.
     const analogs = canExpandSearchAnalogs(options.filter, articleQuery)
-      ? findAnalogsOfMatches(matches, getSnapshotAnalogIndex(snapshot), usedQuery)
-          .filter((product) => isSearchArticleAllowed(product, articleQuery))
-          .sort(compareCodes)
+      ? searchAnalogs(snapshot, matches, usedQuery).sort(compareCodes)
       : [];
     const ordered = [...(options.rank ? rankSearchMatches(matches, usedQuery) : matches), ...analogs];
     // Analogs break the plain code order, so continue right after the last
@@ -4180,8 +4202,8 @@ export const searchCatalogIndex = async (
   };
 
   if (strictArticle) {
-    const exact = matchAgainst(articleQuery);
-    return stale && !exact.length ? null : respond(exact, articleQuery);
+    const result = respond(matchAgainst(articleQuery), articleQuery);
+    return stale && !result.totalCount ? null : result;
   }
   const literal = matchAgainst(trimmedQuery);
   // Few literal hits: add what the word stems find ("свічки" → "Свіча",
@@ -4321,17 +4343,14 @@ export const listCatalogFromSnapshot = async (
   // (the other filters still apply) and are listed after them.
   const analogCodes = new Set(
     canExpandSearchAnalogs(query.searchFilter, query.searchQuery)
-      ? findAnalogsOfMatches(
-          snapshot.products.filter(matchesSearch),
-          getSnapshotAnalogIndex(snapshot),
-          query.searchQuery
-        ).map((product) => product.code)
+      ? searchAnalogs(snapshot, snapshot.products.filter(matchesSearch), query.searchQuery)
+          .map((product) => product.code)
       : []
   );
 
   const anyOfGroups = query.anyOfGroups?.length ? new Set(query.anyOfGroups.map(normalizeFacetValue)) : null;
   const passes = (product: CatalogProduct, ignoreProducer: boolean) => {
-    if (!isSearchArticleAllowed(product, query.searchQuery)) return false;
+    if (!analogCodes.has(product.code) && !isSearchArticleAllowed(product, query.searchQuery)) return false;
     if (anyOfGroups && !anyOfGroups.has(normalizeFacetValue(product.group)) && !anyOfGroups.has(normalizeFacetValue(product.subGroup))) {
       return false;
     }

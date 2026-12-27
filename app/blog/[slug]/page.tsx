@@ -5,8 +5,9 @@ import BlogCoverImage from "app/components/BlogCoverImage";
 import { blogPageImage, blogPostCover, blogPostPath, blogSocialImage } from "app/lib/blog-seo";
 import Link from "app/components/SmartLink";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, BookOpen, Clock, ShieldCheck, ShoppingBag } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUpRight, BookOpen, Clock, ShieldCheck, ShoppingBag } from "lucide-react";
 import { blogReadingMinutes, formatBlogDate } from "app/lib/blog-presentation";
+import ArticleLink from "../ArticleLink";
 import ArticleReadingProgress from "../ArticleReadingProgress";
 
 import {
@@ -36,10 +37,17 @@ function RelatedBlogPostsFallback() {
   );
 }
 
-async function RelatedBlogPosts({ currentSlug }: { currentSlug: string }) {
+async function RelatedBlogPosts({ currentSlug, topicPaths }: { currentSlug: string; topicPaths: string[] }) {
+  const topics = new Set(topicPaths);
   const otherPosts = (await getPublishedBlogPosts())
-    .filter((other) => other.slug !== currentSlug)
-    .slice(0, 3);
+    .filter(other => other.slug !== currentSlug)
+    .map(other => ({
+      other,
+      shared: findBlogTopics(other.content).filter(topic => topics.has(topic.href)).length,
+    }))
+    .sort((a, b) => b.shared - a.shared)
+    .slice(0, 3)
+    .map(({ other }) => other);
 
   if (otherPosts.length === 0) return null;
 
@@ -222,11 +230,7 @@ export async function generateMetadata({
       follow: true,
     });
   }
-  const contentWords = post.content
-    .split(/[\s,\.;\:\!\?\/\(\)\-–—«»"'\n]+/)
-    .map((w) => w.trim())
-    .filter((w) => w.length >= 5 && !/^\d+$/.test(w))
-    .slice(0, 6);
+  const topicLabels = findBlogTopics(post.content).map(topic => topic.label);
   const metadata = buildPageMetadata({
     title: post.title,
     description: appendSeoContact(post.excerpt),
@@ -236,7 +240,7 @@ export async function generateMetadata({
       "блог PartsON",
       "автозапчастини Львів",
       post.title,
-      ...contentWords,
+      ...topicLabels,
     ],
     image: blogSocialImage(post),
     openGraphTitle: post.title,
@@ -251,6 +255,8 @@ export async function generateMetadata({
       publishedTime: post.publishedAt || post.createdAt,
       modifiedTime: post.updatedAt || post.publishedAt || post.createdAt,
       authors: [author],
+      section: "Автозапчастини",
+      tags: topicLabels,
     },
   };
 }
@@ -284,6 +290,18 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
   // file (see /api/blog/upload), play it natively instead of iframe-embedding.
   const videoFileUrl = post.videoUrl && !videoEmbedUrl ? post.videoUrl : null;
 
+  const headings = contentBlocks.flatMap((block, index) =>
+    block.type === "h2" || block.type === "h3"
+      ? [
+          {
+            id: `section-${index}`,
+            title: block.text.replace(/\*\*/g, ""),
+            level: block.type,
+          },
+        ]
+      : [],
+  );
+  const minutes = blogReadingMinutes(post.content);
   const articleJsonLd = {
     "@context": "https://schema.org",
     "@type": "BlogPosting",
@@ -295,7 +313,11 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
     image: seoImage,
     datePublished: published,
     dateModified: updated,
-    wordCount: post.content.trim().split(/\s+/).filter(Boolean).length,
+    wordCount: post.content.trim().split(/\s+/).filter(word => /[\p{L}\d]/u.test(word)).length,
+    timeRequired: `PT${minutes}M`,
+    hasPart: headings.map(({ id, title }) => ({
+      "@type": "WebPageElement", name: title, url: `${canonicalUrl}#${id}`,
+    })),
     articleSection: "Автозапчастини",
     ...(topics.length
       ? { about: topics.map((entry) => ({ "@type": "Thing", name: entry.label, url: `${siteUrl}${entry.href}` })) }
@@ -332,12 +354,15 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
       isPartOf: { "@id": `${siteUrl}/blog#page` },
       primaryImageOfPage: blogPageImage(siteUrl, post),
       mainEntity: { "@id": articleJsonLd["@id"] },
+      description: post.excerpt,
+      breadcrumb: { "@id": `${canonicalUrl}#breadcrumbs` },
     },
   ];
 
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
+    "@id": `${canonicalUrl}#breadcrumbs`,
     itemListElement: [
       {
         "@type": "ListItem",
@@ -360,17 +385,6 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
     ],
   };
 
-  const headings = contentBlocks.flatMap((block, index) =>
-    block.type === "h2" || block.type === "h3"
-      ? [
-          {
-            id: `section-${index}`,
-            title: block.text.replace(/\*\*/g, ""),
-            level: block.type,
-          },
-        ]
-      : [],
-  );
   const contents = (
     <ol>
       {headings.map((heading) => (
@@ -415,6 +429,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
               <span aria-hidden="true">/</span>
               <span className="blog-breadcrumb-current" aria-current="page">{post.title}</span>
             </nav>
+            <ArticleLink url={canonicalUrl} />
           </div>
           <div className="blog-article-hero">
             {cover && (
@@ -443,14 +458,18 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
                   <time dateTime={published}>{formatBlogDate(published)}</time>
                   <span>
                     <Clock size={15} aria-hidden="true" />
-                    {blogReadingMinutes(post.content)} хв читання
+                    {minutes} хв читання
                   </span>
                   {!isSameDay(updated, published) && (
                     <time dateTime={updated}>Оновлено {formatBlogDate(updated)}</time>
                   )}
                 </div>
+                <a className="blog-start-reading" href="#blog-reading-content">
+                  До тексту <ArrowDown size={17} aria-hidden="true" />
+                </a>
               </div>
             </div>
+            <div className="blog-ruler" aria-hidden="true" />
           </div>
         </header>
         <div
@@ -463,12 +482,12 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
                 {contents}
               </nav>
               <details className="blog-toc-mobile">
-                <summary>Зміст статті</summary>
+                <summary>Зміст статті <ArrowDown size={18} aria-hidden="true" /></summary>
                 <nav aria-label="Зміст статті">{contents}</nav>
               </details>
             </aside>
           )}
-          <div id="blog-reading-content" className="blog-reading-content">
+          <div id="blog-reading-content" tabIndex={-1} className="blog-reading-content">
             <div className="blog-prose">
               {(() => {
                 let pIdx = 0;
@@ -487,7 +506,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
                     );
                   if (block.type === "ul")
                     return (
-                      <ul key={idx}>
+                      <ul key={idx} className={idx < 3 ? "blog-brief" : undefined}>
                         {block.items.map((item, index) => (
                           <li key={index}>{applyInline(item, linkedTopics)}</li>
                         ))}
@@ -588,7 +607,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
                 cold cache. Stream it after the complete article and its SEO
                 data, with room reserved for the usual three related rows. */}
             <Suspense fallback={<RelatedBlogPostsFallback />}>
-              <RelatedBlogPosts currentSlug={post.slug} />
+              <RelatedBlogPosts currentSlug={post.slug} topicPaths={topics.map(topic => topic.href)} />
             </Suspense>
             <div className="blog-article-next">
               <Link href="/blog">

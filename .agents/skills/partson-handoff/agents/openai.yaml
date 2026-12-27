@@ -1,0 +1,4 @@
+interface:
+  display_name: "PartsON · Передача роботи"
+  short_description: "Короткий контекст для продовження роботи в іншому чаті"
+  default_prompt: "Застосуй $partson-handoff і підготуй повідомлення для наступного асистента."

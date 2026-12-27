@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { informationToc } from "../sections";
 import InformationPageClient from "../InformationPageClient";
 import {
   INFORMATION_UPDATED_AT,
   getInformationMetadata,
+  getInformationPath,
   informationPageImage,
   getInformationSection,
   informationSections,
-  type InformationSectionKey,
 } from "../section-config";
 import { CRITICAL_CSS_PRECEDENCE, resolveCriticalCssHref } from "app/lib/critical-css";
 import { primaryPageImage } from "app/lib/directory-seo-image";
@@ -53,11 +54,41 @@ export default async function InformationSectionPage({
 
   const siteUrl = getSiteUrl();
   const primaryImageOfPage = primaryPageImage(siteUrl, informationPageImage(resolvedSection.key));
+  const url = siteUrl + getInformationPath(resolvedSection.key);
+  const pageId = url + (resolvedSection.key === "about" ? "#about" : "#webpage");
+  const breadcrumb = {
+    "@type": "BreadcrumbList",
+    "@id": url + "#breadcrumbs",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Головна", item: siteUrl },
+      { "@type": "ListItem", position: 2, name: resolvedSection.title, item: url },
+    ],
+  };
+  const page = {
+    "@type": resolvedSection.key === "about" ? "AboutPage" : "WebPage",
+    "@id": pageId,
+    name: resolvedSection.seoTitle,
+    description: resolvedSection.seoDescription,
+    url,
+    inLanguage: "uk-UA",
+    primaryImageOfPage,
+    dateModified: resolvedSection.updatedAt ?? INFORMATION_UPDATED_AT,
+    isPartOf: { "@id": `${siteUrl}#website` },
+    breadcrumb: { "@id": breadcrumb["@id"] },
+    relatedLink: resolvedSection.related.map(key => siteUrl + getInformationPath(key)),
+    hasPart: informationToc(resolvedSection.key).map(({ id, label }) =>
+      id === "faq" ? { "@id": url + "#faq" } : {
+        "@type": "WebPageElement", name: label, url: url + "#" + id,
+      }
+    ),
+  };
   const faqSchema = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    "@id": `${siteUrl}/inform/${resolvedSection.key}#faq`,
-    url: `${siteUrl}/inform/${resolvedSection.key}`,
+    "@id": url + "#faq",
+    url: url + "#faq",
+    name: `Часті запитання — ${resolvedSection.title}`,
+    isPartOf: { "@id": pageId },
     inLanguage: "uk-UA",
     mainEntity: resolvedSection.faqs.map((faq) => ({
       "@type": "Question",
@@ -73,38 +104,10 @@ export default async function InformationSectionPage({
       ? {
           "@context": "https://schema.org",
           "@graph": [
+            breadcrumb,
             {
-              "@type": "BreadcrumbList",
-              itemListElement: [
-                {
-                  "@type": "ListItem",
-                  position: 1,
-                  name: "Головна",
-                  item: siteUrl,
-                },
-                {
-                  "@type": "ListItem",
-                  position: 2,
-                  name: resolvedSection.title,
-                  item: `${siteUrl}/inform/${resolvedSection.key}`,
-                },
-              ],
-            },
-            {
-              "@type": "WebPage",
-              "@id": `${siteUrl}/inform/${resolvedSection.key}#webpage`,
-              name: resolvedSection.seoTitle,
-              url: `${siteUrl}/inform/${resolvedSection.key}`,
-              description: resolvedSection.seoDescription,
-              inLanguage: "uk-UA",
-              primaryImageOfPage,
-              dateModified: resolvedSection.updatedAt ?? INFORMATION_UPDATED_AT,
-              isPartOf: {
-                "@type": "WebSite",
-                "@id": `${siteUrl}#website`,
-                name: "PartsON",
-                url: siteUrl,
-              },
+              ...page,
+              ...(resolvedSection.key === "delivery" && { mainEntity: { "@id": url + "#delivery-service" } }),
               about: {
                 "@type": "AutoPartsStore",
                 "@id": `${siteUrl}#local-business`,
@@ -183,34 +186,9 @@ export default async function InformationSectionPage({
       ? {
           "@context": "https://schema.org",
           "@graph": [
+            breadcrumb,
             {
-              "@type": "BreadcrumbList",
-              itemListElement: [
-                {
-                  "@type": "ListItem",
-                  position: 1,
-                  name: "Головна",
-                  item: siteUrl,
-                },
-                {
-                  "@type": "ListItem",
-                  position: 2,
-                  name: "Про PartsON",
-                  item: `${siteUrl}/inform/about`,
-                },
-              ],
-            },
-            {
-              "@type": "AboutPage",
-              url: `${siteUrl}/inform/about`,
-              inLanguage: "uk-UA",
-              isPartOf: { "@id": `${siteUrl}#website` },
-              "@id": `${siteUrl}/inform/about#about`,
-              primaryImageOfPage,
-              dateModified: resolvedSection.updatedAt ?? INFORMATION_UPDATED_AT,
-              name: "Про PartsON — магазин автозапчастин у Львові",
-              description:
-                "PartsON — інтернет-магазин і магазин автозапчастин у Львові на вул. Перфецького, 8 з підбором деталей за VIN, артикулом, кодом і маркою авто.",
+              ...page,
               mainEntity: {
                 "@type": "AutoPartsStore",
                 "@id": `${siteUrl}#local-business`,
@@ -262,38 +240,9 @@ export default async function InformationSectionPage({
       ? {
           "@context": "https://schema.org",
           "@graph": [
+            breadcrumb,
             {
-              "@type": "BreadcrumbList",
-              itemListElement: [
-                {
-                  "@type": "ListItem",
-                  position: 1,
-                  name: "Головна",
-                  item: siteUrl,
-                },
-                {
-                  "@type": "ListItem",
-                  position: 2,
-                  name: "Комп'ютерна діагностика авто у Львові",
-                  item: `${siteUrl}/inform/diagnostics`,
-                },
-              ],
-            },
-            {
-              "@type": "WebPage",
-              "@id": `${siteUrl}/inform/diagnostics#webpage`,
-              name: "Комп'ютерна діагностика авто у Львові | PartsON",
-              url: `${siteUrl}/inform/diagnostics`,
-              description: resolvedSection.seoDescription,
-              inLanguage: "uk-UA",
-              primaryImageOfPage,
-              dateModified: resolvedSection.updatedAt ?? INFORMATION_UPDATED_AT,
-              isPartOf: {
-                "@type": "WebSite",
-                "@id": `${siteUrl}#website`,
-                name: "PartsON",
-                url: siteUrl,
-              },
+              ...page,
               mainEntity: {
                 "@id": `${siteUrl}/inform/diagnostics#computer-diagnostics`,
               },
@@ -415,7 +364,7 @@ export default async function InformationSectionPage({
         dangerouslySetInnerHTML={{ __html: safeJsonLd(faqSchema) }}
       />
       <InformationPageClient
-        initialSectionKey={resolvedSection.key as InformationSectionKey}
+        initialSectionKey={resolvedSection.key}
       />
     </>
   );

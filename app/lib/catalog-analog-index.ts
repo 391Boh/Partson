@@ -21,6 +21,64 @@ export const compactAnalogKey = (value: string | null | undefined) =>
 // size never link two parts.
 const isLinkingKey = (key: string) => key.length >= 4 && /\d/.test(key);
 
+// For a slash query only whitespace and case are cosmetic. The ordinary
+// compact index would join AP149/1 with AP1491 and AP14/91.
+export const articleKey = (value: string) => value.replace(/\s+/g, "").toLowerCase();
+
+const statementCache = new WeakMap<AnalogIndexProduct, { name: string; keys: string[] }>();
+const listedArticles = (product: AnalogIndexProduct) => {
+  const name = product.name || "";
+  const cached = statementCache.get(product);
+  if (cached?.name === name) return cached.keys;
+  const keys = parseAnalogCodesFromName(name).map(articleKey);
+  statementCache.set(product, { name, keys });
+  return keys;
+};
+
+// A list can carry several variants of the same article. Never return the
+// base or a sibling suffix as a substitute for the requested variant.
+const articleBase = (key: string) => key.split(/[/\\]/, 1)[0];
+const distinctAnalog = (article: string, key: string) =>
+  articleBase(article) !== articleBase(key) &&
+  compactAnalogKey(article) !== compactAnalogKey(key);
+
+// An article can exist only in a cross-reference list. Take the owner and
+// the other articles in that very list, without following their own lists.
+export function findSlashArticleAnalogs<T extends AnalogIndexProduct>(
+  products: readonly T[],
+  query: string,
+  groups?: readonly { numbers: string[]; codes: string[] }[] | null
+) {
+  const key = articleKey(query);
+  const articles = new Set<string>();
+  const owners = new Set<string>();
+  const addArticle = (number: string) => {
+    if (isLinkingKey(compactAnalogKey(number)) && distinctAnalog(number, key)) articles.add(number);
+  };
+  for (const product of products) {
+    const listed = listedArticles(product);
+    if (articleKey(product.article || "") !== key && !listed.includes(key)) continue;
+    owners.add(product.code);
+    listed.forEach(addArticle);
+  }
+  for (const group of groups ?? []) {
+    if (!group.numbers.some(number => articleKey(number) === key)) continue;
+    // The register may merge lists via a shared number. A group naming
+    // both /1 and /10 cannot attribute its remaining members to either.
+    const numbers = group.numbers.map(articleKey);
+    if (numbers.some(number => number !== key && articleBase(number) === articleBase(key))) continue;
+    for (const code of group.codes) owners.add(code);
+    numbers.forEach(addArticle);
+  }
+  const missing = new Set(articles);
+  const analogs = products.filter(product => {
+    const article = articleKey(product.article || "");
+    missing.delete(article);
+    return articles.has(article) || (owners.has(product.code) && distinctAnalog(article, key));
+  });
+  return { analogs, missing };
+}
+
 export const buildAnalogIndex = <T extends AnalogIndexProduct>(products: readonly T[]): AnalogIndex<T> => {
   const byArticle = new Map<string, T[]>();
   const statementsWith = new Map<string, number[]>();

@@ -1,4 +1,5 @@
 import { swapKeyboardLayout, swapKeyboardLayoutPerWord } from "./keyboard-layout";
+import { articleKey, findSlashArticleAnalogs } from "./catalog-analog-index";
 import { transliterateCyrillicToLatin, transliterateLatinToUkrainian } from "./transliterate";
 
 export const normalizeSearchQuery = (value: string) => value.replace(/\s+/g, " ").trim();
@@ -37,7 +38,6 @@ export const hasArticleSlash = (value: string) => /[/\\]/.test(value);
 
 // Ignore typography only. The position and number of slashes, suffixes,
 // leading zeros and other punctuation all belong to the article.
-const articleKey = (value: string) => value.replace(/\s+/g, "").toLowerCase();
 export function isSearchArticleAllowed(item: { article?: string }, query: string): boolean {
   if (!query.trim()) return true;
   const article = item.article || "";
@@ -51,7 +51,36 @@ export function searchFieldsForQuery(filter: SearchField | "all", original: stri
 }
 
 export const canExpandSearchAnalogs = (filter: SearchField | "all", query: string) =>
-  (filter === "all" || filter === "article") && /\d/.test(query) && !hasArticleSlash(query);
+  (filter === "all" || filter === "article") && /\d/.test(query) &&
+  (!hasArticleSlash(query) || articleKey(query).split(/[/\\]/).every(Boolean));
+
+// A cold 1C name lookup returns the owner of a list, but can omit
+// products named in it. Resolve only outstanding direct references, two
+// at a time, before ordering and paging. Never expand those results again.
+export async function matchSlashArticles<T extends SearchItem>(
+  products: T[],
+  query: string,
+  lookup?: (article: string) => Promise<T[]>
+): Promise<T[]> {
+  const exact = products.filter(item => isSearchArticleAllowed(item, query));
+  const { analogs, missing } = findSlashArticleAnalogs(products, query);
+  if (lookup && missing.size) {
+    const keys = [...missing];
+    const seen = new Set(products.map(item => item.code));
+    for (let i = 0; i < keys.length; i += 2) {
+      const batches = await Promise.all(keys.slice(i, i + 2).map(async key => {
+        const items = await lookup(key).catch(() => []);
+        return items.filter(item => articleKey(item.article) === key);
+      }));
+      for (const item of batches.flat()) {
+        if (seen.has(item.code)) continue;
+        seen.add(item.code);
+        analogs.push(item);
+      }
+    }
+  }
+  return [...exact.sort((a, b) => compareCodes(a.code, b.code)), ...analogs.sort((a, b) => compareCodes(a.code, b.code))];
+}
 
 // A part number someone types: digits, no Cyrillic, 3+ characters ("W712/95",
 // "GDB 1330", "0986494").
@@ -238,8 +267,8 @@ export function searchItemCursor(item: SearchItem, sort: SearchSortOrder): strin
   return sort === "none" ? item.code : JSON.stringify(sortKey(item, sort));
 }
 
-// Upper bound for one sorted search: 1C returns at most 500 rows per call.
-const MAX_SORTED_SCAN_BATCHES = 12;
+// Upper bound for one full scan: 1C returns at most 500 rows per call.
+const MAX_SCAN_BATCHES = 12;
 
 export async function searchProductFields<T extends SearchItem>(options: {
   query: string;
@@ -257,7 +286,12 @@ export async function searchProductFields<T extends SearchItem>(options: {
   // no next_cursor (the source of "non-advancing cursor" errors). Sorted
   // searches therefore scan the unsorted, cursor-paged matches in full
   // (fetchPage must not request price sorting) and sort/page them here.
-  const scanAll = sort !== "none";
+  // Exact slash articles also need the merged set: an analog can sort
+  // before its source by code, but must come after it in the result.
+  const articleQuery = options.articleQuery ?? options.query;
+  const searchLists = options.fields.includes("article") && hasArticleSlash(articleQuery) &&
+    canExpandSearchAnalogs("article", articleQuery);
+  const scanAll = sort !== "none" || searchLists;
   // Some 1C articles contain internal spaces. Search both full spellings
   // as independent cursor streams and deduplicate by product code below.
   const compactQuery = options.query.replace(/\s+/g, "");
@@ -267,6 +301,9 @@ export async function searchProductFields<T extends SearchItem>(options: {
       ? [{ field, lookup }, { field, lookup: options.query }]
       : [{ field, lookup }];
   });
+  // On a cold catalog 1C stores the cross-reference list in the name.
+  // Fetch candidates separately and verify whole parsed numbers locally.
+  if (searchLists) lookups.push({ field: "name", lookup: compactQuery });
   const pages = await Promise.all(lookups.map(async ({ field, lookup }) => {
     const matches: T[] = [];
     let cursor = scanAll ? "" : options.cursor;
@@ -277,10 +314,11 @@ export async function searchProductFields<T extends SearchItem>(options: {
     // Scan upstream fuzzy matches until the visible page is full (or, when
     // sorting, until the source ends). Filtering just one batch would hide
     // later matching products.
-    while (more && (scanAll ? batches < MAX_SORTED_SCAN_BATCHES : matches.length <= options.limit)) {
+    while (more && (scanAll ? batches < MAX_SCAN_BATCHES : matches.length <= options.limit)) {
       const page = await options.fetchPage(field, cursor, batchSize, lookup);
       batches += 1;
-      matches.push(...page.items.filter((item) => matchesSearchField(item, options.query, field, options.articleQuery) && (!options.matches || options.matches(item))));
+      if (searchLists) matches.push(...page.items);
+      else matches.push(...page.items.filter((item) => matchesSearchField(item, options.query, field, articleQuery) && (!options.matches || options.matches(item))));
       more = page.hasMore;
       if (more && (!page.items.length || !page.nextCursor || seenCursors.has(page.nextCursor))) {
         throw new Error("Search source returned a non-advancing cursor");
@@ -294,18 +332,27 @@ export async function searchProductFields<T extends SearchItem>(options: {
   }));
   const unique = new Map<string, T>();
   for (const page of pages) for (const item of page.items) unique.set(item.code, item);
-  const all = [...unique.values()].sort((a, b) =>
-    sort !== "none"
-      ? compareSortKeys(sortKey(a, sort), sortKey(b, sort), sort)
-      : compareCodes(a.code, b.code)
-  );
-  const after = scanAll && options.cursor ? parseSortCursor(options.cursor) : null;
-  const visible = after && sort !== "none"
-    ? all.filter((item) => compareSortKeys(sortKey(item, sort), after, sort) > 0)
-    : all;
+  let all = [...unique.values()];
+  if (searchLists) {
+    all = await matchSlashArticles(all, articleQuery, async lookup =>
+      (await options.fetchPage("article", "", 32, lookup)).items
+    );
+    if (options.matches) all = all.filter(options.matches);
+  } else if (sort === "none") {
+    all.sort((a, b) => compareCodes(a.code, b.code));
+  }
+  let visible = all;
+  if (sort !== "none") {
+    all.sort((a, b) => compareSortKeys(sortKey(a, sort), sortKey(b, sort), sort));
+    const after = options.cursor ? parseSortCursor(options.cursor) : null;
+    if (after) visible = all.filter(item => compareSortKeys(sortKey(item, sort), after, sort) > 0);
+  } else if (searchLists && options.cursor) {
+    const after = all.findIndex(item => item.code === options.cursor);
+    visible = after < 0 ? [] : all.slice(after + 1);
+  }
   const items = visible.slice(0, options.limit);
   const sourceExhausted = pages.every((page) => !page.hasMore);
-  // A sorted scan that hit MAX_SORTED_SCAN_BATCHES pages through what it has;
+  // A full scan that hit MAX_SCAN_BATCHES pages through what it has;
   // it can't promise more without the unscanned tail.
   const hasMore = visible.length > options.limit || (!scanAll && !sourceExhausted);
   return {

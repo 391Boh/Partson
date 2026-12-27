@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { build } from 'esbuild';
 import { analyticsDayKey, shiftAnalyticsDay, analyticsDaysBetween } from '../app/lib/admin-order-analytics.ts';
 const { chromium } = await import(process.argv[2] || './test-browser.mjs');
@@ -76,7 +77,9 @@ const server=http.createServer((req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser=await chromium.launch({channel:'chrome',headless:true});
-mkdirSync('.impeccable/review',{recursive:true});
+// Keep routine test runs separate from the tracked Impeccable review images.
+const reviewDir = process.env.OVERVIEW_SCREENSHOT_DIR || 'output/admin-overview';
+mkdirSync(reviewDir,{recursive:true});
 try {
   for(const width of [390,768,1440]){
     const page=await browser.newPage({viewport:{width,height:1000}});
@@ -96,7 +99,8 @@ try {
     assert(await panel.getByText('15 420 грн',{exact:true}).count() || await panel.getByText(/15\s420 грн/).count());
     const rect=await panel.boundingBox();assert(rect.x>=0 && rect.x+rect.width<=width+1,'Overview fits viewport');
     assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'No outer horizontal overflow');
-    await page.screenshot({path:width===1440?'.impeccable/review/desktop.png':width===390?'.impeccable/review/mobile.png':'.impeccable/review/tablet.png'});
+    const screenshot = width === 1440 ? 'desktop.png' : width === 390 ? 'mobile.png' : 'tablet.png';
+    await page.screenshot({path:join(reviewDir, screenshot)});
     if(width>=768){
       const grip=await panel.locator('[data-admin-resize="se"]').boundingBox();
       await page.mouse.move(grip.x+10,grip.y+10);await page.mouse.down();

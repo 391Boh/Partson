@@ -124,6 +124,17 @@ try {
     await page.waitForFunction(() => window.navigated?.startsWith("/katalog?search=current"));
     await page.waitForFunction(() => Object.keys(sessionStorage).some(key => key.includes('"q":"current"')));
     assert(requests.some(body => body.searchQuery === "current" && !body.purpose), "Submit warms the real catalog order");
+    for (const query of ["ap149", "ap149/1", "ap149/10"]) {
+      await Promise.all([
+        page.waitForRequest(request => request.postDataJSON()?.searchQuery === query && request.postDataJSON()?.purpose === "suggestions"),
+        input.fill(query),
+      ]);
+    }
+    await input.fill("ap149/1");
+    await input.press("Enter");
+    await page.waitForFunction(() => window.navigated?.startsWith("/katalog?search=ap149%2F1&"));
+    await page.waitForFunction(() => Object.keys(sessionStorage).some(key => key.includes('"q":"ap149/1"')));
+    assert(requests.some(body => body.searchQuery === "ap149/1" && !body.purpose), "Catalog prefetch preserves the slash");
     await page.locator('[aria-labelledby="home-arrivals-title"]').scrollIntoViewIfNeeded();
     await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Групи нового надходження"] img')].slice(0, 2).every(image => image.complete && image.naturalWidth > 1));
     const decorative = staticRequests.slice(staticBefore).filter(src => ["00002367", "00002841", "00004074", "00005556", "00002256", "00003979"].some(code => src.includes(code)));

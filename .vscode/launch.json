@@ -1,0 +1,36 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "PartsON · Next.js + Chrome",
+            "type": "node-terminal",
+            "request": "launch",
+            "command": "npm run dev",
+            "serverReadyAction": {
+                "action": "debugWithChrome",
+                "pattern": "Local:[^\\r\\n]*?(https?://[^\\s\\x1b]+)",
+                "uriFormat": "%s",
+                "webRoot": "${workspaceFolder}",
+                "killOnServerStop": true
+            }
+        },
+        {
+            "name": "PartsON · Chrome для запущеного сайту",
+            "type": "chrome",
+            "request": "launch",
+            "url": "http://localhost:3000",
+            "webRoot": "${workspaceFolder}"
+        },
+        {
+            "name": "PartsON · Авторизація Telegram",
+            "type": "node",
+            "request": "launch",
+            "program": "${workspaceFolder}/server.js",
+            "console": "integratedTerminal",
+            "skipFiles": [
+                "<node_internals>/**",
+                "${workspaceFolder}/node_modules/**"
+            ]
+        }
+    ]
+}

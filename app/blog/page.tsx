@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import BlogCoverImage from "app/components/BlogCoverImage";
 import Link from "app/components/SmartLink";
 import {
+  ArrowDown,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
@@ -13,23 +14,24 @@ import {
 import { blogReadingMinutes, formatBlogDate } from "app/lib/blog-presentation";
 import { blogPageImage, blogPostCover, blogPostPath, blogSocialImage } from "app/lib/blog-seo";
 
+import BlogFinder from "./BlogFinder";
 import { BlogComposerGate } from "app/blog/BlogAdminGate";
 import { getPublishedBlogPostsOrThrow } from "app/lib/blog";
-import { appendSeoContact, buildPageMetadata } from "app/lib/seo-metadata";
+import { buildPageMetadata } from "app/lib/seo-metadata";
 import { safeJsonLd } from "app/lib/safe-json-ld";
 import { CRITICAL_CSS_PRECEDENCE, resolveCriticalCssHref } from "app/lib/critical-css";
 import { getSiteUrl } from "app/lib/site-url";
 
 export const revalidate = 3600;
 
+const description = "Як підібрати запчастини за VIN, перевірити гальма, вибрати моторну оливу й фільтри для ТО. Статті та контрольні списки від редакції PartsON.";
+
 export async function generateMetadata(): Promise<Metadata> {
   const [featured] = await getPublishedBlogPostsOrThrow();
   return buildPageMetadata({
     image: blogSocialImage(featured),
     title: "Блог — статті про автозапчастини та ТО",
-    description: appendSeoContact(
-      "Практичні статті про вибір запчастин, моторної оливи та обслуговування автомобіля. Пояснюємо характеристики деталей і вимоги до їхньої сумісності.",
-    ),
+    description,
     canonicalPath: "/blog",
     keywords: [
       "блог автозапчастини",
@@ -63,6 +65,8 @@ export default async function BlogPage() {
       "@id": `${url}#page`,
       url,
       name: "Блог PartsON",
+      description,
+      breadcrumb: { "@id": `${url}#breadcrumbs` },
       inLanguage: "uk-UA",
       isPartOf: { "@id": `${siteUrl}#website` },
       primaryImageOfPage,
@@ -70,7 +74,18 @@ export default async function BlogPage() {
     },
     {
       "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "@id": `${url}#breadcrumbs`,
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Головна", item: siteUrl },
+        { "@type": "ListItem", position: 2, name: "Блог PartsON", item: url },
+      ],
+    },
+    {
+      "@context": "https://schema.org",
       "@type": "Blog",
+      inLanguage: "uk-UA",
+      mainEntityOfPage: { "@id": `${url}#page` },
       "@id": `${url}#blog`,
       image: primaryImageOfPage,
       name: "Блог PartsON — автозапчастини",
@@ -86,7 +101,7 @@ export default async function BlogPage() {
           url: `${siteUrl}/google-logo-partson-v3.png`,
         },
       },
-      blogPost: posts.slice(0, 10).map((p) => ({
+      blogPost: posts.map((p) => ({
         "@type": "BlogPosting",
         "@id": `${siteUrl}${blogPostPath(p.slug)}#article`,
         headline: p.title,
@@ -117,33 +132,48 @@ export default async function BlogPage() {
     <div className="blog-page font-ui">
       <BlogComposerGate />
       <header className="blog-masthead">
+        <div className="blog-drawing" aria-hidden="true">
+        <svg className="blog-rotor" viewBox="-200 -200 400 400" fill="none" stroke="currentColor" aria-hidden="true">
+          {[176, 168, 112, 104, 80, 38, 33].map(r => <circle key={r} r={r} />)}
+          <circle r="190" strokeDasharray="1 5" strokeWidth="8" />
+          <circle r="60" strokeDasharray="4 4" />
+          <path d="M-200 0H200M0-200V200" strokeDasharray="16 4 2 4" />
+          {Array.from({ length: 5 }, (_, i) => <circle key={i} cy="-60" r="10" transform={`rotate(${72 * i})`} />)}
+          {Array.from({ length: 18 }, (_, i) => (
+            <g key={i} transform={`rotate(${20 * i})`}>
+              <path d="M-21-157Q-2-140 5-121" strokeWidth="3" strokeLinecap="round" />
+              <circle cx="4" cy="-156" r="3" /><circle cx="14" cy="-141" r="3" /><circle cx="20" cy="-125" r="3" />
+            </g>
+          ))}
+        </svg>
+        </div>
         <div className="page-shell-inline">
           <nav className="blog-breadcrumb" aria-label="Навігація сторінки">
             <Link href="/">Головна</Link>
             <span aria-hidden="true">/</span>
-            <span>Блог PartsON</span>
+            <span aria-current="page">Блог PartsON</span>
+            {posts.length > 0 && <a className="blog-index-link" href="#blog-materials">
+              До статей <ArrowDown size={16} aria-hidden="true" />
+            </a>}
           </nav>
           <div className="blog-masthead-layout">
-            <div>
-              {/* The H1 names what the page is ("блог", "автозапчастини"); the
-                  old slogan-only heading gave search engines no topic. */}
-              <h1 className="font-display">
-                Блог про автозапчастини{" "}
-                <br />
-                <span>та обслуговування авто</span>
-              </h1>
-            </div>
+            {/* The H1 names what the page is ("блог", "автозапчастини"); the
+                old slogan-only heading gave search engines no topic. */}
+            <h1 className="font-display">
+              <span className="blog-title-line">Блог про автозапчастини</span>{" "}
+              <span className="blog-title-line blog-title-accent">та догляд за авто</span>
+            </h1>
             <div className="blog-masthead-description">
               <p>
-                Як вибрати запчастини, розібратися в брендах і вчасно подбати про
-                автомобіль. Практичні статті від команди PartsON у Львові.
+                Практичні поради від команди PartsON. Від підбору деталей за VIN до сезонного ТО.
               </p>
-              <a href="#blog-materials" className="blog-index-link">
-                Переглянути статті <ArrowRight size={18} aria-hidden="true" />
-              </a>
+              {posts.length > 0 && <BlogFinder entries={posts.map(({ title, excerpt, slug }) => ({
+                title, excerpt, href: blogPostPath(slug),
+              }))} />}
             </div>
           </div>
         </div>
+        <div className="blog-ruler" aria-hidden="true" />
       </header>
       <section
         id="blog-materials"
@@ -187,13 +217,13 @@ export default async function BlogPage() {
             </Link>
             {rest.length > 0 && (
               <div className="blog-more-posts">
-                <h2 className="font-display">Ще більше корисного</h2>
+                <h2 className="font-display blog-archive-heading">Інші статті <span>{rest.length}</span></h2>
                 <div className="blog-card-grid">
-                  {rest.map(({ post, cover }) => (
+                  {rest.map(({ post, cover }, index) => (
                     <Link
                       key={post.slug}
                       href={blogPostPath(post.slug)}
-                      className="blog-story-card"
+                      className={`blog-story-card${index === 0 && rest.length > 3 && rest.length % 3 === 1 ? " blog-story-card--wide" : ""}`}
                     >
                       <div className="blog-story-image">
                         {cover ? (
@@ -203,7 +233,9 @@ export default async function BlogPage() {
                             fill
                             quality={75}
                             loading="lazy"
-                            sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"
+                            sizes={index === 0 && rest.length > 3 && rest.length % 3 === 1
+                              ? "(max-width: 767px) 100vw, (max-width: 1279px) 54vw, 680px"
+                              : "(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"}
                           />
                         ) : (
                           <BookOpen
@@ -248,48 +280,56 @@ export default async function BlogPage() {
           </div>
         )}
       </section>
-      <section className="page-shell-inline blog-about">
-        <div className="blog-about-heading">
-          <h2 className="font-display">Розбираємося в деталях</h2>
-          <p>
-            Поради для власників авто та механіків — зрозумілою мовою, з увагою
-            до сумісності й надійності.
-          </p>
-        </div>
-        <div className="blog-topic-grid">
-          <Link href="/katalog">
-            <Wrench size={24} aria-hidden="true" />
-            <h3>Підбір запчастин</h3>
+      <section className="blog-about" aria-labelledby="blog-about-title">
+        <div className="page-shell-inline">
+          <div className="blog-about-heading">
+            <h2 id="blog-about-title" className="font-display">Розбираємося в деталях</h2>
             <p>
-              VIN, артикул та OEM-код. Як перевіряти сумісність і вибирати між
-              оригіналом та аналогом.
+              Поради для власників авто та механіків — зрозумілою мовою, з увагою
+              до сумісності й надійності.
             </p>
-            <span className="blog-topic-cta">До каталогу <ArrowUpRight size={16} aria-hidden="true" /></span>
-          </Link>
-          <Link href="/manufacturers">
-            <ShieldCheck size={24} aria-hidden="true" />
-            <h3>Виробники та якість</h3>
-            <p>
-              Bosch, SKF, Febi, Sachs та інші бренди. На що звертати увагу при
-              виборі деталей.
-            </p>
-            <span className="blog-topic-cta">Усі бренди <ArrowUpRight size={16} aria-hidden="true" /></span>
-          </Link>
-          <Link href="/groups/detali-dlya-to">
-            <Gauge size={24} aria-hidden="true" />
-            <h3>Обслуговування авто</h3>
-            <p>
-              Олива, фільтри, гальма й ремінь ГРМ. Ознаки зносу та поради з
-              догляду за автомобілем.
-            </p>
-            <span className="blog-topic-cta">Деталі для ТО <ArrowUpRight size={16} aria-hidden="true" /></span>
-          </Link>
-        </div>
-        <div className="blog-catalog-bridge">
-          <p>Вже знаєте, яка деталь потрібна?</p>
-          <Link href="/katalog">
-            Знайти в каталозі <ArrowRight size={20} aria-hidden="true" />
-          </Link>
+          </div>
+          <ul className="blog-topic-list">
+            <li>
+              <Link href="/pidbir-za-vin">
+                <Wrench size={26} aria-hidden="true" />
+                <span className="blog-topic-name">Підбір запчастин</span>
+                <span className="blog-topic-text">
+                  VIN, артикул та OEM-код. Як перевіряти сумісність і вибирати між
+                  оригіналом та аналогом.
+                </span>
+                <span className="blog-topic-cta">Підбір за VIN <ArrowUpRight size={20} aria-hidden="true" /></span>
+              </Link>
+            </li>
+            <li>
+              <Link href="/manufacturers">
+                <ShieldCheck size={26} aria-hidden="true" />
+                <span className="blog-topic-name">Виробники та якість</span>
+                <span className="blog-topic-text">
+                  Bosch, SKF, Febi, Sachs та інші бренди. На що звертати увагу при
+                  виборі деталей.
+                </span>
+                <span className="blog-topic-cta">Усі бренди <ArrowUpRight size={20} aria-hidden="true" /></span>
+              </Link>
+            </li>
+            <li>
+              <Link href="/groups/detali-dlya-to">
+                <Gauge size={26} aria-hidden="true" />
+                <span className="blog-topic-name">Обслуговування авто</span>
+                <span className="blog-topic-text">
+                  Олива, фільтри, гальма й ремінь ГРМ. Ознаки зносу та поради з
+                  догляду за автомобілем.
+                </span>
+                <span className="blog-topic-cta">Деталі для ТО <ArrowUpRight size={20} aria-hidden="true" /></span>
+              </Link>
+            </li>
+          </ul>
+          <div className="blog-catalog-bridge">
+            <p className="font-display">Вже знаєте, яка деталь потрібна?</p>
+            <Link href="/katalog">
+              Знайти в каталозі <ArrowRight size={20} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </section>
       <script

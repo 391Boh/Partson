@@ -23,10 +23,30 @@ const products = [
   product("0106", "ITEM-570", "Фільтр", "OTHER"),
   product("0200", "op570/1", "Фільтр", "OTHER", 5),
   product("0201", "OP 570 / 1", "Фільтр", "OTHER", 20),
+  // AP149/1 occurs only in cross-reference lists, as in the catalog.
+  product("0300", "AP149", "Елемент"),
+  product("0301", "LX684", "Елемент (AP149/1/WH100)", "MAHLE"),
+  product("0302", "AF1612", "Елемент (AP 149 / 1 / LX684)", "ALPHA"),
+  product("0303", "WH100", "Елемент (OTHER123)"),
+  product("0304", "OTHER123", "Елемент"),
+  product("0305", "AP149/10", "Елемент"),
+  product("0306", "LX2093", "Елемент (AP149/10)"),
+  product("0307", "AP1491", "Елемент"),
+  product("0308", "AP14/91", "Елемент"),
+  product("0309", "NOISE", "Елемент AP149/1"),
+  product("0310", "AP149/2-2X", "Елемент"),
+  product("0311", "AF1846", "Елемент (LX925/S/ AP149/2-2X)"),
 ];
 const calls = [];
 const api = loadCatalogSearch(async (endpoint, { body }) => {
   calls.push({ endpoint, body });
+  if (body.Дія === "НомериДляПошуку") {
+    return { status: 200, text: JSON.stringify({ success: true, groups: [
+      { n: ["REG 123 / 1", "LX684"], c: ["0302"] },
+      { n: ["REG1231", "OTHER123"], c: ["0304"] },
+      { n: ["AP149/1", "AP149/10", "LX2093"], c: ["0306"] },
+    ] }) };
+  }
   // Old 1C services can return fuzzy hits and totals that include variants.
   // Matching, filtering and paging must therefore happen in the real pipeline.
   const rows = products.filter((p) => !body.ПослеКода || p.Код > body.ПослеКода);
@@ -87,11 +107,35 @@ for (const [searchFilter, query] of Object.entries({ all: "фільтр", name: 
 assert.deepEqual(codes(await collect("OP570", { sortOrder: "asc" })), ["0102", "0103", "0100"]);
 assert.deepEqual(codes(await collect("OP570", { sortOrder: "desc" })), ["0100", "0103", "0102"]);
 const exactCodes = ["0000", "0200", "0201"];
-assert.deepEqual(codes(await collect("OP570/1")), exactCodes);
+const withAnalogs = [...exactCodes, "0101", "0103"];
+assert.deepEqual(codes(await collect("OP570/1")), withAnalogs);
 const beforeSpaced = calls.length;
-assert.deepEqual(codes(await collect("oP 570 / 1", { searchFilter: "article" })), exactCodes);
-assert.deepEqual([...new Set(calls.slice(beforeSpaced).map(c => c.body.НомерПоКаталогу))].sort(), ["op 570 / 1", "op570/1"]);
-assert.deepEqual(codes(await collect("OP570/1", { sortOrder: "asc" })), ["0200", "0000", "0201"]);
+assert.deepEqual(codes(await collect("oP 570 / 1", { searchFilter: "article" })), withAnalogs);
+const lookups = calls.slice(beforeSpaced).map(c => c.body);
+assert.deepEqual([...new Set(lookups.map(body => body.НомерПоКаталогу).filter(Boolean))].sort(), ["op 570 / 1", "op570/1"]);
+assert(lookups.some(body => body.Наименование === "op570/1"));
+assert.deepEqual(codes(await collect("OP570/1", { sortOrder: "asc" })), ["0200", "0000", "0103", "0101", "0201"]);
+assert.deepEqual(codes(await collect("ap149/1")), ["0301", "0302", "0303"]);
+assert.deepEqual(codes(await collect("ap149/2-2x")), ["0310", "0311"]);
+withoutSlashes(await collect("ap149"));
+// A narrower 1C response only returns the owner of the cross-reference.
+// Request LX684 once and ignore its own list and fuzzy prefix hits.
+const coldLookups = [];
+const narrow = loadCatalogSearch(async (_, { body }) => {
+  const key = body.НомерПоКаталогу;
+  coldLookups.push(key ?? body.Наименование);
+  const items = key === "lx684"
+    ? [product("B", "LX684", "Елемент (OTHER123)"), product("C", "LX6841")]
+    : body.Наименование === "ap149/5"
+      ? [product("A", "103042", "Елемент (AP149/5/ LX684/ AP149/1)")]
+      : [];
+  return { status: 200, text: JSON.stringify({ success: true, items, has_more: false, total_count: items.length }) };
+});
+const narrowResult = await narrow.fetchCatalogProductsByQuery({
+  searchQuery: "ap149/5", searchFilter: "article", forceAllgoodsSource: true, includePriceEnrichment: false,
+});
+assert.deepEqual(codes(narrowResult.items), ["A", "B"]);
+assert.deepEqual(coldLookups.sort(), ["ap149/5", "ap149/5", "lx684"]);
 assert.deepEqual(codes(await collect("OP570\\99")), ["0104"]);
 for (const miss of ["OP570/999", "OP570/", "OP570/01", "OP570/1X", "OP570XYZ"]) {
   const result = await search(miss);
@@ -103,12 +147,13 @@ await assert.rejects(search("OP570", { directOffset: 2 }), /DIRECT_PAGINATION_UN
 
 const legacy = await collect("фільтр", { selectedCars: ["Golf"], forceAllgoodsSource: false });
 withoutSlashes(legacy);
+assert.deepEqual(codes(await collect("ap149/1", { selectedCars: ["Golf"], forceAllgoodsSource: false })), ["0301", "0302", "0303"]);
 assert.equal(legacy.length, 5, "Legacy filtering happens before page slicing");
 assert.equal((await search("", { limit: 100 })).items.length, products.length, "Empty-query browsing remains complete");
 const vehicle = { brand: "VOLKSWAGEN", model: "Golf IV", year: 2000 };
 assert.equal((await search("", { vehicle, limit: 100 })).items.length, products.length, "Vehicle browsing without a text query keeps slash articles");
 withoutSlashes((await search("Golf", { vehicle, limit: 100 })).items);
-assert.deepEqual(codes(await collect("OP570/1", { vehicle })), exactCodes);
+assert.deepEqual(codes(await collect("OP570/1", { vehicle })), withAnalogs);
 assert.equal((await search("OP570/1", { vehicle: { ...vehicle, year: 2022 } })).items.length, 0);
 assert.equal((await search("Двигун", { vehicle })).items.length, 0);
 const leafCalls = [];
@@ -176,7 +221,11 @@ for (const extra of [{}, { sortOrder: "asc" }, { producer: "FILTRON" }, { group:
   assert.equal(result.totalCount, result.items.length);
 }
 assert.deepEqual(codes((await listing("OP570")).items), ["0100", "0102", "0103", "0101"]);
-assert.deepEqual(codes((await listing("OP570/1")).items), exactCodes);
+assert.deepEqual(codes((await listing("OP570/1")).items), withAnalogs);
+assert.deepEqual(codes((await listing("ap149/1", { producer: "MAHLE" })).items), ["0301"]);
+assert.deepEqual(codes((await listing("REG123/1")).items), ["0301", "0302"]);
+assert.deepEqual(codes((await listing("ap149/2-2X")).items), ["0310", "0311"]);
+assert.equal((await listing("ap149/2")).totalCount, 0);
 assert.deepEqual(codes((await listing("OP570/1", { producer: "FILTRON" })).items), ["0000"]);
 assert.equal((await listing("OP570/999", { sortOrder: "asc" })).totalCount, 0);
 assert.equal((await listing("")).totalCount, products.length);
@@ -193,7 +242,7 @@ const modules = {
   "app/lib/catalog-server": {
     ...api,
     listCatalogFromSnapshot: (query) => coldPromo ? Promise.resolve(null) : api.listCatalogFromSnapshot(query),
-    fetchPromoCatalogProducts: async () => ({ products: [variant, { ...variant, code: "PROMO", article: "OP570" }], stale: false }),
+    fetchPromoCatalogProducts: async () => ({ products: [variant, { ...variant, code: "PROMO", article: "LX684", name: "Фільтр OP570 (AP149/1)" }], stale: false }),
   },
   "app/lib/catalog-search": api,
   "app/lib/catalog-links": { buildCatalogCategoryPath: () => "/category", buildManufacturerPathFromLabel: () => "/brand" },
@@ -219,14 +268,29 @@ const post = async (body) => {
   return response.json();
 };
 withoutSlashes((await post({ searchQuery: "OP570", purpose: "suggestions", limit: 16 })).items);
+assert.deepEqual(codes((await post({ searchQuery: "REG123/1", purpose: "suggestions" })).items), ["0301", "0302"]);
+for (const purpose of ["suggestions", "catalog"]) {
+  for (const searchFilter of ["all", "article"]) {
+    const body = { purpose, searchFilter, limit: 16 };
+    const result = await post({ ...body, searchQuery: "ap149/1" });
+    assert.deepEqual(codes(result.items), ["0301", "0302", "0303"], "No chains, compact collisions or plain mentions");
+    assert.equal(result.totalCount, 3);
+    assert.deepEqual(codes((await post({ ...body, searchQuery: "AP 149 / 10" })).items), ["0305", "0306"]);
+    assert.equal((await post({ ...body, searchQuery: "AP149/01" })).totalCount, 0);
+    withoutSlashes((await post({ ...body, searchQuery: "AP149" })).items);
+  }
+}
 const rankedBody = { searchQuery: "OP570/1", searchFilter: "article", purpose: "suggestions", limit: 2 };
 const firstRanked = await post(rankedBody);
-assert.equal(firstRanked.totalCount, 3);
+assert.equal(firstRanked.totalCount, withAnalogs.length);
 assert(!firstRanked.correctedQuery && firstRanked.nextCursor);
 const nextRanked = await post({ ...rankedBody, cursor: firstRanked.nextCursor });
 assert.equal(nextRanked.totalCount, firstRanked.totalCount);
-assert.deepEqual(codes([...firstRanked.items, ...nextRanked.items]).sort(), exactCodes);
-assert(!nextRanked.hasMore);
+const lastRanked = await post({ ...rankedBody, cursor: nextRanked.nextCursor });
+const ranked = codes([...firstRanked.items, ...nextRanked.items, ...lastRanked.items]);
+assert.deepEqual(ranked.slice(0, 3).sort(), exactCodes);
+assert.deepEqual(ranked.slice(3), ["0101", "0103"]);
+assert(!lastRanked.hasMore);
 const miss = await post({ ...rankedBody, searchQuery: "OP570/999" });
 assert.equal(miss.totalCount, 0);
 assert(!miss.nextCursor && !miss.correctedQuery);
@@ -239,13 +303,14 @@ vm.runInNewContext(ts.transpileModule(readFileSync("app/api/catalog-search-count
   require: name => modules[name],
 });
 const countCalls = calls.length;
-for (const [query, producer, expected] of [["OP570/1", "", 3], ["OP 570 / 1", "FILTRON", 1], ["OP570/999", "", 0]]) {
+for (const [query, producer, expected] of [["ap149/1", "", 3], ["OP570/1", "", 5], ["OP 570 / 1", "FILTRON", 1], ["OP570/999", "", 0]]) {
   const params = new URLSearchParams({ search: query, producer });
   const response = await countRoute.GET(new Request(`http://localhost/api/catalog-search-count?${params}`));
   assert.deepEqual(await response.json(), { totalCount: expected, exact: true });
 }
 assert.equal(calls.length, countCalls, "Counting exact articles reuses the listing snapshot");
 coldPromo = true;
+assert.deepEqual(codes((await post({ promoOnly: true, searchQuery: "ap149/1" })).items), ["PROMO"]);
 assert.deepEqual(codes((await post({ promoOnly: true, searchQuery: "OP570/1" })).items), ["123456"]);
 assert.equal((await post({ promoOnly: true, searchQuery: "OP570/999" })).totalCount, 0);
 assert.equal((await post({ promoOnly: true, searchQuery: "Двигун" })).totalCount, 0);

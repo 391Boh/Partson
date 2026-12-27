@@ -50,29 +50,43 @@ export default function InformationMotion({ children, className }: { children: R
           observer.unobserve(item);
         }
       };
-      // The sticky contents rail on phones follows the section being read.
+      // Both contents menus track the same anchored sections.
       const rail = page.querySelector<HTMLElement>(".info-toc-rail");
+      const links = page.querySelectorAll<HTMLAnchorElement>(".info-toc-desktop a, .info-toc-rail a");
       const markCurrent = (id: string) => {
-        rail?.querySelectorAll<HTMLAnchorElement>("a").forEach((link) => {
+        links.forEach((link) => {
           if (link.hash.slice(1) !== id) {
             link.removeAttribute("aria-current");
             return;
           }
           link.setAttribute("aria-current", "location");
-          rail.scrollTo({ left: link.offsetLeft - 16, behavior: motion.matches ? "auto" : "smooth" });
+          if (rail?.contains(link) && rail.clientWidth) {
+            rail.scrollTo({ left: link.offsetLeft - 16, behavior: motion.matches ? "auto" : "smooth" });
+          }
         });
       };
-      const spy = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) markCurrent(entry.target.id);
-        });
-      }, { rootMargin: "-30% 0px -60% 0px", threshold: 0 });
-      article.querySelectorAll<HTMLElement>("section[id]").forEach((section) => spy.observe(section));
+      const ids = new Set(Array.from(links, link => link.hash.slice(1)));
+      const sections = Array.from(article.querySelectorAll<HTMLElement>("section[id]")).filter(section => ids.has(section.id));
+      // Use a narrow band in pixels. Percentage root margins can vary with
+      // viewport width, moving the active marker off screen on wide monitors.
+      let spy: IntersectionObserver | undefined;
+      const watchSections = () => {
+        spy?.disconnect();
+        const line = Math.round(Math.max(144, window.innerHeight * 0.28));
+        spy = new IntersectionObserver(() => {
+          const active = sections.filter(section => section.getBoundingClientRect().top <= line + 1).at(-1);
+          markCurrent(active?.id ?? sections[0]?.id ?? "");
+        }, { rootMargin: `-${line}px 0px ${line + 2 - window.innerHeight}px 0px` });
+        sections.forEach(section => spy?.observe(section));
+      };
+      watchSections();
+      window.addEventListener("resize", watchSections);
       motion.addEventListener("change", showAll);
       node.addEventListener("focusin", focus);
       cleanup = () => {
         observer.disconnect();
-        spy.disconnect();
+        spy?.disconnect();
+        window.removeEventListener("resize", watchSections);
         motion.removeEventListener("change", showAll);
         node.removeEventListener("focusin", focus);
         items.forEach((item) => item.classList.remove("info-motion-pending", "info-motion-enter"));

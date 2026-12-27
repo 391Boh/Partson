@@ -1,4 +1,69 @@
 {
+    "window.title": "${dirty}${activeEditorShort}${separator}PartsON${separator}${appName}",
+    "workbench.colorCustomizations": {
+        "statusBar.background": "#0B5C56",
+        "statusBar.foreground": "#FFFFFF",
+        "statusBar.debuggingBackground": "#92400E",
+        "statusBar.debuggingForeground": "#FFFFFF"
+    },
+    "editor.minimap.enabled": false,
+    "editor.stickyScroll.enabled": true,
+    "editor.bracketPairColorization.enabled": true,
+    "editor.guides.bracketPairs": "active",
+    "editor.linkedEditing": true,
+    "diffEditor.ignoreTrimWhitespace": false,
+    "terminal.integrated.scrollback": 15000,
+    "chatgpt.openOnStartup": true,
+    "chatgpt.commentCodeLensEnabled": true,
+    "chatgpt.reviewDelivery": "detached",
+    "claudeCode.useTerminal": true,
+    "claudeCode.respectGitIgnore": true,
+    "js/ts.tsdk.path": "node_modules/typescript/lib",
+    "js/ts.tsdk.promptToUseWorkspaceVersion": true,
+    "js/ts.tsserver.maxMemory": 4096,
+    "eslint.run": "onSave",
+    "tailwindCSS.experimental.configFile": "app/globals.css",
+    "files.associations": {
+        "**/app/globals.css": "tailwindcss"
+    },
+    "[typescriptreact][javascriptreact]": {
+        "editor.quickSuggestions": {
+            "strings": "on"
+        }
+    },
+    "explorer.fileNesting.enabled": true,
+    "explorer.fileNesting.patterns": {
+        "package.json": "package-lock.json, .nvmrc",
+        "next.config.ts": "next-env.d.ts",
+        "tailwind.config.ts": "postcss.config.mjs"
+    },
+    "files.exclude": {
+        "**/.next": true,
+        "**/.next-*": true,
+        "**/.cache": true,
+        "**/*.tsbuildinfo": true,
+        "**/graphify-out": true,
+        "public/styles": true,
+        ".scratch": true,
+        ".scratch2": true
+    },
+    "search.exclude": {
+        "output": true,
+        "logs": true,
+        "public/group-previews": true,
+        ".agents/skills/impeccable/scripts": true,
+        ".claude/skills/impeccable/scripts": true
+    },
+    "files.watcherExclude": {
+        "**/.next/**": true,
+        "**/.next-*/**": true,
+        "**/.cache/**": true,
+        "**/graphify-out/**": true,
+        "**/public/styles/**": true,
+        "**/public/group-previews/**": true,
+        "**/output/**": true,
+        "**/logs/**": true
+    },
     "python.testing.unittestArgs": [
         "-v",
         "-s",

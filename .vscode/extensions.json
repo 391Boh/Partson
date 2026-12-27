@@ -1,0 +1,9 @@
+{
+    "recommendations": [
+        "openai.chatgpt",
+        "anthropic.claude-code",
+        "dbaeumer.vscode-eslint",
+        "bradlc.vscode-tailwindcss",
+        "ms-python.python"
+    ]
+}

@@ -2,6 +2,8 @@ import { ViewTransition, type CSSProperties } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
+  ChevronDown,
+  Menu,
   Award,
   ChevronRight,
   CreditCard,
@@ -23,7 +25,7 @@ import {
   informationSections,
   type InformationSectionKey,
 } from './section-config';
-import { sectionContent } from './sections';
+import { informationToc, sectionContent } from './sections';
 import { PHONE_DISPLAY, PHONE_RAW } from './ui';
 import OpenChatButton from 'app/components/OpenChatButton';
 import InformationSectionsPrefetch from './InformationSectionsPrefetch';
@@ -31,7 +33,6 @@ import {
   directoryActionIconClass,
   directoryIconTileClass,
   directoryListCardClass,
-  directoryPanelClass,
 } from 'app/components/catalog-directory-styles';
 
 type InformationPageClientProps = {
@@ -61,10 +62,9 @@ const formatUpdatedAt = (iso: string) =>
 export default function InformationPageClient({ initialSectionKey }: InformationPageClientProps) {
   const section = informationSections.find((s) => s.key === initialSectionKey) || informationSections[0];
   const [accentA, accentB] = INFORMATION_SECTION_ACCENTS[section.key];
-  const { Content, toc: sectionToc } = sectionContent[section.key];
-  const toc = [...sectionToc, { id: 'faq', label: 'Часті запитання' }];
+  const { Content } = sectionContent[section.key];
+  const toc = informationToc(section.key);
   const related = section.related.map((key) => informationSections.find((s) => s.key === key)!).filter(Boolean);
-  const ActiveIcon = SECTION_ICONS[section.key];
   const photo = getInformationHeroPhoto(section.key);
 
   return (
@@ -101,20 +101,11 @@ export default function InformationPageClient({ initialSectionKey }: Information
                 <ol className="info-hero-crumbs flex flex-wrap items-center gap-1.5 text-xs font-medium">
                   <li><Link href="/">Головна</Link></li>
                   <li aria-hidden="true"><ChevronRight size={12} /></li>
-                  <li><Link href="/inform/delivery">Інформація</Link></li>
-                  <li aria-hidden="true"><ChevronRight size={12} /></li>
                   <li aria-current="page">{section.title}</li>
                 </ol>
               </nav>
 
               <div className="info-hero-copy">
-                <p className="info-in info-read info-hero-kicker flex items-center gap-2.5">
-                  <span className="info-accent-bg inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] text-white">
-                    <ActiveIcon size={18} strokeWidth={1.9} aria-hidden="true" />
-                  </span>
-                  {section.heroKicker ?? 'Інформація для клієнтів'}
-                </p>
-
                 <h1 className="info-hero-title">{section.pageHeading}</h1>
                 <p className="info-in info-read info-hero-lead" style={{ '--i': 2 } as CSSProperties}>
                   {section.contentLead || section.intro}
@@ -129,6 +120,7 @@ export default function InformationPageClient({ initialSectionKey }: Information
                     <Phone size={15} strokeWidth={2} aria-hidden="true" />
                     {section.heroPhone ? `${section.heroPhone.label}: ${section.heroPhone.display}` : PHONE_DISPLAY}
                   </a>
+                  {section.heroKicker && <span>{section.heroKicker}</span>}
                   <span className="inline-flex items-center gap-2">
                     <span className="info-accent-dot h-1.5 w-1.5 rounded-full" aria-hidden="true" />
                     Оновлено <time dateTime={section.updatedAt ?? INFORMATION_UPDATED_AT}>{formatUpdatedAt(section.updatedAt ?? INFORMATION_UPDATED_AT)}</time>
@@ -139,8 +131,8 @@ export default function InformationPageClient({ initialSectionKey }: Information
               <dl className="info-facts relative grid">
                 {section.facts.map((fact) => (
                   <div key={fact.label} className="info-fact">
-                    <dd className="directory-heading info-fact-value">{fact.value}</dd>
                     <dt className="info-read info-fact-label">{fact.label}</dt>
+                    <dd className="directory-heading info-fact-value">{fact.value}</dd>
                   </div>
                 ))}
               </dl>
@@ -150,70 +142,38 @@ export default function InformationPageClient({ initialSectionKey }: Information
       </section>
 
       <div className="page-shell-inline info-body relative z-[1]">
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10">
-          {/* Бічна панель: розділи + зміст */}
-          <aside className="info-in-side min-w-0 space-y-4 lg:sticky lg:top-24">
-            <nav aria-label="Розділи інформації" className={`${directoryPanelClass} info-sidebar-panel p-2 lg:p-3`}>
-              <p className="info-read info-read-muted info-read-medium hidden px-2 pb-2 pt-1 text-[13px] lg:block">
-                Розділи
-              </p>
-              <ul className="swipe-rail flex gap-1.5 lg:grid lg:overflow-visible">
-                {informationSections.map((tab) => {
-                  const isActive = tab.key === section.key;
-                  const Icon = SECTION_ICONS[tab.key];
-                  return (
-                    <li key={tab.key} className={isActive ? "order-first lg:order-none" : undefined}>
-                      <Link
-                        href={getInformationPath(tab.key)}
-                        transitionTypes={NAV_TRANSITION}
-                        aria-current={isActive ? 'page' : undefined}
-                        className={`group relative flex min-w-max items-center gap-2.5 rounded-[14px] px-3 py-2.5 transition-colors duration-200 lg:min-w-0 ${
-                          isActive ? 'text-sky-950' : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                        }`}
-                      >
-                        {isActive ? (
-                          <ViewTransition name="info-nav-pill" share="info-pill" default="none">
-                            <span
-                              className="absolute inset-0 rounded-[14px] border border-sky-200 bg-[linear-gradient(135deg,#f0f9ff,#ecfeff)] shadow-[0_10px_24px_rgba(14,116,144,0.13),inset_3px_0_0_#0284c7]"
-                              aria-hidden="true"
-                            />
-                          </ViewTransition>
-                        ) : null}
-                        <span
-                          className={`relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] border transition ${
-                            isActive ? 'border-sky-200 bg-white text-sky-700 shadow-sm' : 'border-slate-200 bg-slate-50 text-slate-500 group-hover:text-slate-700'
-                          }`}
-                        >
-                          <Icon size={14} strokeWidth={isActive ? 2.2 : 1.8} aria-hidden="true" />
-                        </span>
-                        <span className="relative min-w-0 flex-1">
-                          <span className="directory-card-title block text-[13.5px] leading-snug">{tab.title}</span>
-                          <span className={`hidden text-[11px] font-medium leading-snug lg:block ${isActive ? 'text-sky-800/75' : 'text-slate-400'}`}>
-                            {tab.subtitle}
-                          </span>
-                        </span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </nav>
-
-            <nav aria-label="Зміст сторінки" className={`${directoryPanelClass} info-sidebar-panel hidden p-4 lg:block`}>
-              <p className="info-read info-read-muted info-read-medium text-[13px]">На цій сторінці</p>
-              <ol className="mt-3 space-y-0.5 border-l border-slate-200">
-                {toc.map((item) => (
+        <div className="info-layout grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[256px_minmax(0,1fr)] lg:gap-10">
+          <aside className="info-in-side info-sidebar min-w-0 lg:sticky lg:top-24">
+            <nav aria-label="Зміст сторінки" className="info-toc-desktop hidden lg:block">
+              <p>На цій сторінці</p>
+              <ol>
+                {toc.map(item => (
                   <li key={item.id}>
-                    <a
-                      href={`#${item.id}`}
-                      className="info-read -ml-px block border-l-2 border-transparent py-1.5 pl-3.5 text-[14px] transition hover:border-sky-400 hover:!text-sky-800"
-                    >
-                      {item.label}
-                    </a>
+                    <a href={`#${item.id}`} className="info-read">{item.label}</a>
                   </li>
                 ))}
               </ol>
             </nav>
+
+            <details className="info-directory">
+              <summary><Menu size={18} aria-hidden="true" />Усі розділи інформації<ChevronDown size={18} aria-hidden="true" /></summary>
+              <nav aria-label="Розділи інформації">
+                <ul>
+                  {informationSections.map(tab => {
+                    const Icon = SECTION_ICONS[tab.key];
+                    return (
+                      <li key={tab.key}>
+                        <Link href={getInformationPath(tab.key)} transitionTypes={NAV_TRANSITION}
+                          aria-current={tab.key === section.key ? 'page' : undefined}>
+                          <Icon size={18} aria-hidden="true" />
+                          <span>{tab.title}<small>{tab.subtitle}</small></span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </nav>
+            </details>
           </aside>
 
           {/* Контент розділу */}
@@ -239,7 +199,7 @@ export default function InformationPageClient({ initialSectionKey }: Information
                   <section id="faq" aria-labelledby="information-faq-title" className="info-text-section scroll-mt-28">
                     <div className="info-section-body min-w-0">
                       <h2 id="information-faq-title" className="mb-4 text-[23px] leading-[1.2] text-[#13202f] sm:text-[28px]">
-                        Часті запитання: {section.title.toLocaleLowerCase('uk-UA')}
+                        Часті запитання
                       </h2>
                       <div className="space-y-3">
                         {section.faqs.map((faq, index) => (
@@ -261,7 +221,7 @@ export default function InformationPageClient({ initialSectionKey }: Information
                   <section aria-labelledby="information-related-title" className="info-text-section">
                     <div className="info-section-body min-w-0">
                       <h2 id="information-related-title" className="mb-4 text-[19px] text-[#13202f] sm:text-[21px]">
-                        Корисно також знати
+                        Пов’язані розділи
                       </h2>
                       <ul className="info-related-grid grid gap-3">
                         {related.map((item) => {
@@ -324,7 +284,7 @@ export default function InformationPageClient({ initialSectionKey }: Information
                     message={`Вітаю! Потрібна допомога з розділом «${section.title}». Хочу підібрати запчастину для автомобіля.`}
                     label="Написати в чат"
                     title="Відкрити чат із менеджером PartsON"
-                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[linear-gradient(135deg,#38bdf8,#0ea5e9_50%,#14b8a6)] px-5 text-[14px] font-bold text-white shadow-[0_14px_30px_rgba(14,165,233,0.35)] transition hover:-translate-y-0.5 hover:brightness-110 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-300/40"
+                    className="info-chat-link"
                   />
                   <Link
                     href="/katalog"
