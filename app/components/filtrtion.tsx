@@ -14,8 +14,14 @@ import dynamic from 'next/dynamic';
 import FilterLoadingState from 'app/components/FilterLoadingState';
 import { scheduleBackgroundTask } from 'app/lib/schedule-background-task';
 import {
+  ArrowDownAZ,
+  ArrowDownUp,
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
+  ArrowUpZA,
   Car,
   BadgePercent,
+  Check,
   CheckCircle,
   ChevronDown,
   ChevronUp,
@@ -29,6 +35,7 @@ import {
   Search,
   SlidersHorizontal,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 import { brands } from 'app/components/brandsData';
 import type { PersistedCarSelection } from 'app/components/Auto';
@@ -173,12 +180,12 @@ const priceToSliderIndex = (value: number | null | undefined, fallback: number) 
 };
 const sliderPercent = (index: number) => (index / PRICE_SLIDER_LAST) * 100;
 
-const SORT_OPTIONS: readonly { value: CatalogSortOrder; label: string; title: string }[] = [
-  { value: 'none', label: 'Типово', title: 'Без сортування' },
-  { value: 'asc', label: 'Дешевші', title: 'Ціна: від низької до високої' },
-  { value: 'desc', label: 'Дорожчі', title: 'Ціна: від високої до низької' },
-  { value: 'name_asc', label: 'А → Я', title: 'Назва: від А до Я' },
-  { value: 'name_desc', label: 'Я → А', title: 'Назва: від Я до А' },
+const SORT_OPTIONS: readonly { value: CatalogSortOrder; label: string; title: string; Icon: LucideIcon }[] = [
+  { value: 'none', label: 'Типово', title: 'Без сортування', Icon: ArrowDownUp },
+  { value: 'asc', label: 'Дешевші', title: 'Ціна: від низької до високої', Icon: ArrowUpNarrowWide },
+  { value: 'desc', label: 'Дорожчі', title: 'Ціна: від високої до низької', Icon: ArrowDownWideNarrow },
+  { value: 'name_asc', label: 'А–Я', title: 'Назва: від А до Я', Icon: ArrowDownAZ },
+  { value: 'name_desc', label: 'Я–А', title: 'Назва: від Я до А', Icon: ArrowUpZA },
 ];
 
 const FilterSidebar: FC<FilterSidebarProps> = ({
@@ -1216,9 +1223,12 @@ const FilterSidebar: FC<FilterSidebarProps> = ({
           <div className="catalog-filter-panel-view price-filter-panel">
             <section className="price-filter-card" aria-label="Діапазон ціни">
               <div className="price-filter-head">
-                <span className="price-filter-label">Ціна, ₴</span>
+                <span className="price-filter-label">Ціна</span>
+              </div>
                 {onPriceRangeChange && (
                   <div className="price-filter-fields">
+                    <label className="price-filter-field-box">
+                    <span className="price-filter-field-affix" aria-hidden="true">від</span>
                     <input
                       type="number"
                       min="0"
@@ -1229,11 +1239,15 @@ const FilterSidebar: FC<FilterSidebarProps> = ({
                         setLocalPriceFrom(next);
                         commitPriceRange(next, localPriceTo ?? null);
                       }}
-                      placeholder="від 0"
+                      placeholder="0"
                       className="price-filter-field"
                       aria-label="Ціна від, грн"
                     />
-                    <span className="price-filter-dash" aria-hidden="true">–</span>
+                    <span className="price-filter-field-affix" aria-hidden="true">₴</span>
+                    </label>
+                    <span className="price-filter-dash" aria-hidden="true" />
+                    <label className="price-filter-field-box">
+                    <span className="price-filter-field-affix" aria-hidden="true">до</span>
                     <input
                       type="number"
                       min="0"
@@ -1244,13 +1258,14 @@ const FilterSidebar: FC<FilterSidebarProps> = ({
                         setLocalPriceTo(next);
                         commitPriceRange(localPriceFrom ?? null, next);
                       }}
-                      placeholder="до ∞"
+                      placeholder="∞"
                       className="price-filter-field"
                       aria-label="Ціна до, грн"
                     />
+                    <span className="price-filter-field-affix" aria-hidden="true">₴</span>
+                    </label>
                   </div>
                 )}
-              </div>
               {onPriceRangeChange && (
                 <>
                   <div
@@ -1346,11 +1361,13 @@ const FilterSidebar: FC<FilterSidebarProps> = ({
                       onClick={() => setSortOrder(option.value)}
                       className="price-filter-sort-option"
                     >
-                      {option.label}
+                      <option.Icon className="price-filter-sort-icon" size={15} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{option.label}</span>
                     </button>
                   );
                 })}
               </div>
+              <div className="price-filter-subhead">Показати лише</div>
               <div className="price-filter-toggles">
                 <button
                   type="button"
@@ -1369,13 +1386,13 @@ const FilterSidebar: FC<FilterSidebarProps> = ({
                     aria-pressed={pricedOnly}
                     className="price-filter-toggle"
                   >
-                    <span className="price-filter-check" aria-hidden="true" />
+                    <span className="price-filter-check" aria-hidden="true"><Check size={11} strokeWidth={3.2} /></span>
                     З ціною
                   </button>
                 )}
                 {onWithPhotoChange && (
                   <button type="button" onClick={() => onWithPhotoChange(!withPhoto)} aria-pressed={withPhoto} className="price-filter-toggle">
-                    <span className="price-filter-check" aria-hidden="true" />
+                    <span className="price-filter-check" aria-hidden="true"><Check size={11} strokeWidth={3.2} /></span>
                     З фото
                   </button>
                 )}
@@ -1387,7 +1404,7 @@ const FilterSidebar: FC<FilterSidebarProps> = ({
                     className="price-filter-toggle"
                     data-tone="stock"
                   >
-                    <span className="price-filter-check" aria-hidden="true" />
+                    <span className="price-filter-check" aria-hidden="true"><Check size={11} strokeWidth={3.2} /></span>
                     В наявності
                   </button>
                 )}
