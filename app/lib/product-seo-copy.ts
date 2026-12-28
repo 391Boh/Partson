@@ -1,7 +1,7 @@
 import { productBrand } from "app/lib/product-identifiers";
 import { selectionTip } from "app/lib/catalog-seo-advice";
 import { fixCatalogSpelling, formatCatalogLabel } from "app/lib/catalog-label-format";
-import { splitProductFitmentLine, type ProductFitmentGroup } from "app/lib/product-fitment-format";
+import { splitProductFitmentLine, stripFitmentModelCodes, type ProductFitmentGroup } from "app/lib/product-fitment-format";
 import { buildVisibleProductName } from "app/lib/product-url";
 import { fitSeoTitle, trimSeoDescription } from "app/lib/seo-metadata";
 import { getCatalogSelectionGuide } from "app/lib/catalog-selection-guide";
@@ -199,7 +199,9 @@ const fitmentList = (groups: ProductFitmentGroup[], budget: number, productName 
     const models = byBrand.get(group.brand) ?? [];
     // "Alpina B10 (E34), Alpina B10" names one car twice in a snippet.
     const bare = (model: string) => model.replace(/\s*\([^)]*\)/g, "").trim().toLocaleLowerCase("uk-UA");
-    for (const model of group.models) if (!models.some(known => bare(known) === bare(model))) models.push(model);
+    // Body codes in brackets ("A4 B5 (8D2)") cost snippet space and nobody
+    // searches them; the page shows the models without them too.
+    for (const model of group.models.map(stripFitmentModelCodes)) if (!models.some(known => bare(known) === bare(model))) models.push(model);
     byBrand.set(group.brand, models);
   }
   if (words.size > 0) {
@@ -260,9 +262,12 @@ export const buildFitmentSummary = (fitmentLine: string | undefined, budget: num
 
 // "Комплекти та ремені ГРМ" → "комплекти та ремені ГРМ": abbreviations keep their case.
 const lowerFirst = (value: string) =>
-  /^\p{Lu}\p{Ll}/u.test(value) ? value[0].toLocaleLowerCase("uk-UA") + value.slice(1) : value;
+  // Cyrillic only: a Latin first word is a brand ("Alloid Pro. Рівень …").
+  /^\p{Script=Cyrillic}\p{Ll}/u.test(value) && /^\p{Lu}/u.test(value) ? value[0].toLocaleLowerCase("uk-UA") + value.slice(1) : value;
 
-const DESCRIPTION_MAX_LENGTH = 160;
+// Google cuts a snippet by width, not characters: Cyrillic letters are wide,
+// so 140 characters is what still shows whole on desktop.
+const DESCRIPTION_MAX_LENGTH = 140;
 // Every product snippet opens with the buying intent and the two ways to get
 // the part: "Купити <запчастина> у Львові або з доставкою по Україні."
 // "Купити" takes the accusative: a leading feminine noun phrase changes its
@@ -305,7 +310,7 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
     const identity = missingIdentity(label, options.producer, options.article).join(" ");
     const identitySuffix = identity ? ` ${identity}` : "";
     const budget = DESCRIPTION_MAX_LENGTH - buyLead("").length - identitySuffix.length;
-    return trimSeoDescription(buyLead(`${short(label, Math.max(20, budget))}${identitySuffix}`));
+    return trimSeoDescription(buyLead(`${short(label, Math.max(20, budget))}${identitySuffix}`), DESCRIPTION_MAX_LENGTH);
   }
   const category = [options.subGroup, options.group, options.category]
     .map(value => formatCatalogLabel(clean(value).replace(/\s*\(([^()]+)\)/gu, (match: string, note: string, offset: number, label: string) =>
@@ -355,10 +360,11 @@ export function buildProductMetaDescription(options: ProductDescriptionInput) {
   const description = `${lead}${details}`;
   const tip = selectionTip(options.subGroup || "") || selectionTip(options.group || "");
   if (tip && description.length + tip.length + 1 <= DESCRIPTION_MAX_LENGTH) {
-    return trimSeoDescription(`${description} ${tip}`);
+    return trimSeoDescription(`${description} ${tip}`, DESCRIPTION_MAX_LENGTH);
   }
   return trimSeoDescription(
-    description.length + DESCRIPTION_VIN.length <= DESCRIPTION_MAX_LENGTH ? `${description}${DESCRIPTION_VIN}` : description
+    description.length + DESCRIPTION_VIN.length <= DESCRIPTION_MAX_LENGTH ? `${description}${DESCRIPTION_VIN}` : description,
+    DESCRIPTION_MAX_LENGTH
   );
 }
 

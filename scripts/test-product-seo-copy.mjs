@@ -49,29 +49,35 @@ const timingKit = buildProductMetaDescription({
   productName: 'Комплект ГРМ T5 TOURAN GOLF PASSAT 03-', producer: 'BOSCH', article: '1987945328',
   fitmentSource: 'AUDI A1 (8X1), A3 (8P1), A4 B8 (8K2); SEAT ALHAMBRA (710), ALTEA (5P1); VW GOLF V (1K1), PASSAT B6 (3C2), TOURAN (1T1), TRANSPORTER T5 (7HA)',
 });
-assert.match(timingKit, /для VW Golf V \(1K1\), Passat B6 \(3C2\)/, 'the named cars come first');
+assert.match(timingKit, /для VW Golf V, Passat B6/, 'the named cars come first');
 assert.ok(timingKit.indexOf('VW') < timingKit.indexOf('Audi') || !timingKit.includes('Audi'), 'a make the name does not mention follows');
-assert.ok(timingKit.length <= 160);
+assert.ok(timingKit.length <= 140);
 
 const roller = buildProductMetaDescription({
   productName: 'Ролик з натягувачем А4, А6 Fabia 1.9-2.0TDI 99-', producer: 'INA', article: '534016410',
   fitmentSource: 'AUDI 100 C3 (443), A1 (8X1), A4 B5 (8D2), A6 C5 (4B2); SEAT ALHAMBRA (710); SKODA FABIA I (6Y2)',
 });
-assert.match(roller, /для Audi A4 B5 \(8D2\), A6 C5 \(4B2\)/, 'Cyrillic А4/А6 in the name still pick Audi A4/A6');
+assert.match(roller, /для Audi A4 B5, A6 C5/, 'Cyrillic А4/А6 in the name still pick Audi A4/A6');
 assert.ok(roller.indexOf('Skoda Fabia') < roller.indexOf('Seat') || !roller.includes('Seat'), 'a named Skoda comes before an unnamed Seat');
 
 const unnamed = buildProductMetaDescription({
   productName: 'Фільтр масляний', producer: 'MANN', article: 'W712',
   fitmentSource: 'AUDI A4 B5 (8D2); OPEL ASTRA G (T98); VW GOLF IV (1J1)',
 });
-assert.match(unnamed, /для Audi A4 B5 \(8D2\); Opel Astra G \(T98\); VW Golf IV \(1J1\)/, 'no named car: 1C order, one model per make');
+assert.match(
+  buildProductMetaDescription({ productName: 'Alloid Pro. Рівень будівельний 40см', producer: 'ALLOID', article: 'LD-007040', group: 'Будівельний інструмент', category: 'Інструмент' }),
+  /^Купити Alloid Pro\./,
+  'a Latin brand at the start keeps its capital'
+);
+assert.doesNotMatch(unnamed, /\(8D2\)|\(T98\)/, 'body codes stay out of the snippet');
+assert.match(unnamed, /для Audi A4 B5; Opel Astra G; VW Golf IV/, 'no named car: 1C order, one model per make');
 
 const cutFitment = buildProductMetaDescription({
   productName: 'Комплект ГРМ T5 TOURAN GOLF PASSAT 03-', producer: 'BOSCH', article: '1987945328',
   fitmentSource: 'AUDI A1, A3, A4 ALLROAD B8, A4 B8, A5; SEAT ALHAMBRA, ALTEA, ALTEA XL 1.2-2.5D 05.03-',
 });
 assert.match(cutFitment, /для T5 Touran Golf Passat \(з 2003\); Audi A1/, 'cars the cut 1C fitment misses still lead');
-assert.ok(cutFitment.length <= 160);
+assert.ok(cutFitment.length <= 140);
 
 const { buildProductSeoTitle, buildProductSeoHeading } = load('app/lib/product-seo-copy.ts');
 const titles = [
@@ -95,7 +101,7 @@ for (const [name, producer, article, fitmentSource, expected] of titles) {
   if (article === 'AF1741') assert.equal(heading, 'Фільтр повітря для KIA Rio II, Hyundai Accent II');
   if (article === 'EL634380') assert.equal(heading, 'Прокладка теплообмінника для VAG (з 1988)');
   const desc = buildProductMetaDescription({...input, productName:name});
-  assert.ok(desc.length <= 160);
+  assert.ok(desc.length <= 140);
   if (article === '1457429656') assert.match(desc, /1 457 429 656/);
   if (article === '1987945328') assert.match(desc, /1 987 945 328/);
 }
@@ -146,7 +152,7 @@ assert.doesNotMatch(complete, /NO BRAND/);
   const { accusativeProductPhrase } = load('app/lib/product-seo-copy.ts');
   const spark = buildProductMetaDescription({ productName: 'Свічка запалювання', producer: 'BOSCH', article: '0242235666', group: 'Свічки запалювання', category: 'Система запалювання' });
   assert.match(spark, /^Купити свічку запалювання BOSCH 0 242 235 666 у Львові або з доставкою по Україні\./, spark);
-  assert.ok(spark.length <= 160);
+  assert.ok(spark.length <= 140);
   const accessory = buildProductMetaDescription({ productName: 'Освіжувач повітря AREON Fresh Wave Ocean', producer: 'AREON', article: 'FW06', category: 'Інше', group: 'Освіжувачі повітря' });
   assert.match(accessory, /^Купити освіжувач повітря .* у Львові або з доставкою по Україні\./, accessory);
   for (const [phrase, expected] of [

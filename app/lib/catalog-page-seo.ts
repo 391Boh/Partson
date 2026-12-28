@@ -92,7 +92,7 @@ export const resolveCatalogSeoState = (
   let canonicalPath = "/katalog";
   let title = "Каталог автозапчастин у Львові: ціни й наявність";
   let description = appendSeoContact(
-    "Каталог PartsON: автозапчастини за артикулом, кодом, виробником і категорією, актуальна наявність, ціни онлайн, VIN-підбір і доставка по Україні."
+    "Каталог PartsON: автозапчастини за артикулом, виробником і категорією. Ціни й наявність онлайн, підбір за VIN, доставка по Україні."
   );
 
   if (producer && group && subcategory) {
@@ -101,7 +101,7 @@ export const resolveCatalogSeoState = (
     });
     title = `${producer}: ${subcategory} - ${group} | Каталог автозапчастин`;
     description = appendSeoContact(
-      `${producer} у категорії ${subcategory}: автозапчастини ${group} у каталозі PartsON, актуальна наявність, перевірка сумісності за VIN та доставка по Україні.`
+      `${producer}: ${subcategory} у каталозі PartsON. Ціни й наявність, перевірка сумісності за VIN, доставка по Україні.`
     );
   } else if (producer && group) {
     canonicalPath = buildCatalogProducerPath(producer, group, null, {
@@ -109,13 +109,13 @@ export const resolveCatalogSeoState = (
     });
     title = `${producer}: ${group} — каталог автозапчастин`;
     description = appendSeoContact(
-      `${producer} у групі ${group}: автозапчастини за артикулом, категорією, ціною й наявністю в PartsON, консультація та доставка по Україні.`
+      `${producer}: ${group} у каталозі PartsON. Ціни й наявність, пошук за артикулом, доставка по Україні.`
     );
   } else if (producer) {
     canonicalPath = buildManufacturerLandingPath(producer);
     title = `${producer} — виробник автозапчастин`;
     description = appendSeoContact(
-      `Автозапчастини ${producer} у PartsON: сторінка виробника, пошук за артикулом, категорією і наявністю, підбір сумісних деталей та доставка по Україні.`
+      `Автозапчастини ${producer} у PartsON: пошук за артикулом і категорією, ціни й наявність, доставка по Україні.`
     );
   } else if (group && subcategory) {
     canonicalPath = buildCatalogCategoryPath(group, subcategory, {
@@ -123,13 +123,13 @@ export const resolveCatalogSeoState = (
     });
     title = `${subcategory} — ${group} | Каталог автозапчастин`;
     description = appendSeoContact(
-      `${subcategory} у групі ${group}: каталог автозапчастин PartsON з виробниками, цінами, наявністю, підбором за артикулом і доставкою по Україні.`
+      `${subcategory} у каталозі PartsON: виробники, ціни й наявність, підбір за артикулом, доставка по Україні.`
     );
   } else if (group) {
     canonicalPath = buildGroupLandingPath(group);
     title = `${group} — група автозапчастин`;
     description = appendSeoContact(
-      `${group} у каталозі PartsON: підгрупи автозапчастин, пошук за артикулом і виробником, перевірка сумісності, самовивіз і доставка по Україні.`
+      `${group} у каталозі PartsON: підгрупи, пошук за артикулом і виробником, самовивіз у Львові й доставка по Україні.`
     );
   } else if (tab === "category") {
     canonicalPath = "/groups";
@@ -152,7 +152,7 @@ export const resolveCatalogSeoState = (
     canonicalPath = carBrands.some(item => buildAutoBrandPath(item.name) === candidate) ? candidate : pagePath;
     title = `${brand} — підбір автозапчастин по авто`;
     description = appendSeoContact(
-      `${brand}: підбір автозапчастин у PartsON за моделлю, модифікацією та VIN, швидкий перехід до сумісних товарів і доставка по Україні.`
+      `${brand}: підбір автозапчастин у PartsON за моделлю, модифікацією та VIN. Доставка по Україні.`
     );
   } else if (tab === "auto") {
     canonicalPath = "/auto";
@@ -169,7 +169,7 @@ export const resolveCatalogSeoState = (
         ? `${subcategory || group}: акційні запчастини`
         : "Акційні автозапчастини — ціни та знижки";
     description = appendSeoContact(
-      `Акційні автозапчастини${producer ? ` ${producer}` : ""}${group ? ` у категорії «${subcategory || group}»` : ""} у PartsON: ціни зі знижкою, пошук за артикулом, підбір за VIN і доставка по Україні.`
+      `Акційні автозапчастини${producer ? ` ${producer}` : ""}${group ? ` у категорії «${subcategory || group}»` : ""} у PartsON: ціни зі знижкою, підбір за VIN, доставка по Україні.`
     );
   }
 

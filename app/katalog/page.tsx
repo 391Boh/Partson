@@ -628,6 +628,8 @@ const CatalogSeoSnapshot = async ({
   // Nova Poshta) — that used to be repeated in nearly every branch and then
   // restated a second time in seoText2 below. This block stays focused on
   // the one thing it's actually titled for: how to find and pick a part.
+  const isDefaultCatalogView =
+    !state.searchQuery && !state.producer && !state.group && !state.subcategory;
   const seoText = state.searchQuery
     ? `Пошук «${state.searchQuery}» у каталозі PartsON: підбір за артикулом, кодом OEM, назвою або виробником. Перевірка сумісності за VIN-номером. Актуальна наявність та ціни відображаються одразу в картці товару.`
     : state.producer && state.group && state.subcategory
@@ -650,7 +652,7 @@ const CatalogSeoSnapshot = async ({
       ? `Консультація з підбору ${state.producer}, перевірка OEM-сумісності та допомога з оформленням замовлення.`
       : state.group
         ? `Консультація з підбору «${state.group}», допомога у визначенні артикулу та допомога з оформленням замовлення.`
-        : `PartsON — магазин автозапчастин у Львові. Консультація спеціалістів з підбору деталей та допомога з визначенням артикулу чи OEM-коду.`;
+        : `У магазині PartsON у Львові або Новою поштою по Україні. Спеціалісти допоможуть визначити артикул чи OEM-код і підібрати деталь.`;
 
   const countLabel = hasExactCount
     ? "Усього за фільтром"
@@ -730,14 +732,23 @@ const CatalogSeoSnapshot = async ({
               {/* Основний SEO-текст */}
               <div className="catalog-seo-copy-grid">
                 <section className="catalog-seo-copy-primary" aria-labelledby="catalog-selection-copy-title">
+                  {/* A question heading with its answer right below: how
+                      search and answer engines quote a passage. */}
                   <h2 id="catalog-selection-copy-title" className="catalog-seo-copy-heading">
-                    Підбір запчастин
+                    {state.searchQuery ? "Як перевірити знайдену запчастину?" : "Як підібрати запчастину в каталозі?"}
                   </h2>
                   <p>{seoText}</p>
+                  {isDefaultCatalogView ? (
+                    <ol className="mt-2 list-decimal space-y-1 pl-5">
+                      <li>Введіть у пошук артикул, OEM-код або назву деталі.</li>
+                      <li>Звузьте вибір групою товарів або виробником.</li>
+                      <li>Надішліть VIN — менеджер звірить сумісність до відправлення.</li>
+                    </ol>
+                  ) : null}
                 </section>
                 <section className="catalog-seo-copy-secondary" aria-labelledby="catalog-service-copy-title">
                   <h2 id="catalog-service-copy-title" className="catalog-seo-copy-heading">
-                    Магазин та доставка
+                    {isDefaultCatalogView ? "Де отримати замовлення?" : "Магазин та доставка"}
                   </h2>
                   <p>{seoText2}</p>
                 </section>
