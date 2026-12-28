@@ -11,6 +11,7 @@ const mocks = {
  'app/lib/sitemap-dates': { getConfiguredSitemapLastModified: () => undefined },
  'app/lib/site-url': { getSiteUrl: () => 'https://partson.shop' },
  'app/lib/google-merchant-feed': { getMerchantGalleryImages: async () => new Map([['one',['/product-gallery/one-2.webp']]]) },
+ 'app/lib/merchant-feed-images': await import('../app/lib/merchant-feed-images.ts'),
  'app/lib/product-sitemap-lastmod': { getProductSitemapLastModified: async () => new Map([['one','2026-10-15T00:00:00.000Z']]) },
 };
 vm.runInNewContext(ts.transpileModule(readFileSync('app/product/sitemap.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>{assert.ok(mocks[name],name);return mocks[name];}});

@@ -1,3 +1,4 @@
+import { resolveMerchantFeedImages } from "app/lib/merchant-feed-images";
 import type { MetadataRoute } from "next";
 import { fetchConfirmedEuroRate } from "app/lib/catalog-server";
 
@@ -89,22 +90,17 @@ export default async function sitemap(props: {
         category: entry.category ?? undefined,
       };
       const productPath = buildProductPath(productInput);
-      // Same order as the page: the primary photo, then the gallery ones.
-      const galleryUrls = (galleryImages.get(normalizedCode) ?? [])
-        .map((url) =>
-          url.startsWith("/") ? `${siteUrl}${url}` : /^https:\/\//i.test(url) ? url : ""
-        )
-        .filter(Boolean)
-        .map(escapeXmlUrl);
-      const productImages =
-        entry.hasPhoto !== true
-          ? undefined
-          : [
-              escapeXmlUrl(
-                `${siteUrl}${buildProductPhotoPath(productInput)}`
-              ),
-              ...galleryUrls,
-            ];
+      // Same order as the page: the 1C photo, then the gallery ones; a
+      // product whose only photos are its own gallery uploads lists those.
+      const photos = resolveMerchantFeedImages({
+        siteUrl,
+        hasCatalogPhoto: entry.hasPhoto === true,
+        catalogPhotoPath: buildProductPhotoPath(productInput),
+        gallery: galleryImages.get(normalizedCode),
+      });
+      const productImages = photos
+        ? [photos.imageLink, ...photos.additionalImageLinks].map(escapeXmlUrl)
+        : undefined;
 
       return {
         url: `${siteUrl}${productPath}`,
