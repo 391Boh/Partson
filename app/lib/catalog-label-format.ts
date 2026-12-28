@@ -66,13 +66,66 @@ const fixMixedScriptWords = (text: string) =>
     isCyrillicModelMark(token) ? Array.from(token, (char) => CYRILLIC_TWINS[char] ?? char).join("") : token
   );
 
+// Position words staff shorten in 1C names ("Трос гальма задн. прав.",
+// "Колодки передн", "Тяга рульова лів. /прав."). Expanded only in text
+// people read; the adjective agrees with the name's first word, which is
+// the part itself or its adjective ("Кульова опора", "Гальмівні колодки").
+type Agreement = "m" | "f" | "n" | "pl";
+const POSITION_FORMS: Record<string, Record<Agreement, string>> = {
+  front: { m: "передній", f: "передня", n: "переднє", pl: "передні" },
+  rear: { m: "задній", f: "задня", n: "заднє", pl: "задні" },
+  right: { m: "правий", f: "права", n: "праве", pl: "праві" },
+  left: { m: "лівий", f: "ліва", n: "ліве", pl: "ліві" },
+  lower: { m: "нижній", f: "нижня", n: "нижнє", pl: "нижні" },
+  upper: { m: "верхній", f: "верхня", n: "верхнє", pl: "верхні" },
+};
+// Abbreviation (without its dot) → position; a dot is required where the
+// bare letters are a real word or a model mark ("пр", "зад", "перед").
+const POSITION_ABBREVIATIONS: Array<[RegExp, keyof typeof POSITION_FORMS]> = [
+  [/(?<![\p{L}\p{N}])(?:передн\.?|перед\.)(?![\p{L}\p{N}])/giu, "front"],
+  [/(?<![\p{L}\p{N}])(?:задн\.?|зад\.)(?![\p{L}\p{N}])/giu, "rear"],
+  [/(?<![\p{L}\p{N}])(?:прав\.?|пр\.)(?![\p{L}\p{N}])/giu, "right"],
+  [/(?<![\p{L}\p{N}])лів\.?(?![\p{L}\p{N}])/giu, "left"],
+  [/(?<![\p{L}\p{N}])нижн\.?(?![\p{L}\p{N}])/giu, "lower"],
+  [/(?<![\p{L}\p{N}])верхн\.?(?![\p{L}\p{N}])/giu, "upper"],
+];
+const REPAIR_KIT_ABBREVIATION = /(?<![\p{L}\p{N}])р\/к-?т(?![\p{L}\p{N}])/giu;
+const KIT_ABBREVIATION = /(?<![\p{L}\p{N}])(?:к-кт|к-т|компл\.)(?![\p{L}\p{N}])/giu;
+
+const agreementOf = (text: string): Agreement | null => {
+  const first = (text.match(/^[\s"«(]*([\p{Script=Cyrillic}'’]+)/u)?.[1] || "").toLocaleLowerCase("uk-UA");
+  if (first.length < 3) return null;
+  if (/(?:ий|ій|ин)$/u.test(first)) return "m";
+  if (/(?:і|и)$/u.test(first)) return "pl";
+  if (/(?:е|є|о)$/u.test(first)) return "n";
+  if (/(?:а|я)$/u.test(first)) return "f";
+  return "m";
+};
+
+const expandAbbreviations = (text: string) => {
+  let result = text
+    // "передн.MEGANE": the abbreviation's dot ran into the model.
+    .replace(/([\p{Script=Cyrillic}])\.(?=[A-Z])/gu, "$1. ")
+    .replace(REPAIR_KIT_ABBREVIATION, (match) => keepCase(match, "ремкомплект"))
+    .replace(KIT_ABBREVIATION, (match) => keepCase(match, "комплект"));
+  const agreement = agreementOf(result);
+  if (agreement) {
+    for (const [pattern, position] of POSITION_ABBREVIATIONS) {
+      result = result.replace(pattern, POSITION_FORMS[position][agreement]);
+    }
+  }
+  if (result === text || result === text.replace(/([\p{Script=Cyrillic}])\.(?=[A-Z])/gu, "$1. ")) return text;
+  // "лів. /прав." → "ліва / права"
+  return result.replace(/([\p{L}])\s+\/(?=[\p{L}])/gu, "$1 / ").replace(/\s{2,}/g, " ");
+};
+
 /** Spelling fixes for any 1C text shown to people (names, labels). */
 export const fixCatalogSpelling = (value: string) => {
   let text = fixMixedScriptWords(value || "");
   for (const [pattern, replacement] of STEM_FIXES) {
     text = text.replace(pattern, (match) => keepCase(match, replacement));
   }
-  return text;
+  return expandAbbreviations(text);
 };
 
 /**

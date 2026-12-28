@@ -1,18 +1,16 @@
 import type { Metadata } from "next";
-import BlogCoverImage from "app/components/BlogCoverImage";
+import BlogStoryCard from "./BlogStoryCard";
 import Link from "app/components/SmartLink";
 import {
   ArrowDown,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
-  Clock,
   Wrench,
   ShieldCheck,
   Gauge,
 } from "lucide-react";
-import { blogReadingMinutes, formatBlogDate } from "app/lib/blog-presentation";
-import { blogPageImage, blogPostCover, blogPostPath, blogSocialImage } from "app/lib/blog-seo";
+import { blogDescription, blogPageImage, blogPostPath, blogSocialImage } from "app/lib/blog-seo";
 
 import BlogFinder from "./BlogFinder";
 import { BlogComposerGate } from "app/blog/BlogAdminGate";
@@ -24,36 +22,24 @@ import { getSiteUrl } from "app/lib/site-url";
 
 export const revalidate = 3600;
 
+const title = "Блог PartsON про автозапчастини та обслуговування авто";
 const description = "Як підібрати запчастини за VIN, перевірити гальма, вибрати моторну оливу й фільтри для ТО. Статті та контрольні списки від редакції PartsON.";
 
 export async function generateMetadata(): Promise<Metadata> {
   const [featured] = await getPublishedBlogPostsOrThrow();
   return buildPageMetadata({
     image: blogSocialImage(featured),
-    title: "Блог — статті про автозапчастини та ТО",
+    title,
     description,
     canonicalPath: "/blog",
-    keywords: [
-      "блог автозапчастини",
-      "як вибрати запчастини",
-      "підбір автодеталей",
-      "надійні бренди запчастин",
-      "діагностика несправностей авто",
-      "технічне обслуговування автомобіля",
-      "поради автомеханіка",
-      "запчастини Львів",
-      "купити автозапчастини",
-    ],
-    openGraphTitle:
-      "Блог PartsON — корисні статті про запчастини та обслуговування авто",
+    keywords: ["підбір запчастин за VIN", "технічне обслуговування авто", "блог PartsON"],
   });
 }
 
 export default async function BlogPage() {
   const posts = await getPublishedBlogPostsOrThrow();
-  const featured = posts[0];
-  const featuredCover = featured && blogPostCover(featured);
-  const rest = posts.slice(1).map(post => ({ post, cover: blogPostCover(post) }));
+  const [featured, ...rest] = posts;
+  const wideLead = rest.length > 3 && rest.length % 3 === 1;
 
   const siteUrl = getSiteUrl();
   const url = `${siteUrl}/blog`;
@@ -64,8 +50,9 @@ export default async function BlogPage() {
       "@type": "CollectionPage",
       "@id": `${url}#page`,
       url,
-      name: "Блог PartsON",
+      name: title,
       description,
+      publisher: { "@id": `${siteUrl}#organization` },
       breadcrumb: { "@id": `${url}#breadcrumbs` },
       inLanguage: "uk-UA",
       isPartOf: { "@id": `${siteUrl}#website` },
@@ -88,10 +75,9 @@ export default async function BlogPage() {
       mainEntityOfPage: { "@id": `${url}#page` },
       "@id": `${url}#blog`,
       image: primaryImageOfPage,
-      name: "Блог PartsON — автозапчастини",
+      name: title,
       url,
-      description:
-        "Корисні статті про підбір автозапчастин, надійні бренди та технічне обслуговування авто від фахівців PartsON у Львові.",
+      description,
       publisher: {
         "@type": "Organization",
         "@id": `${siteUrl}#organization`,
@@ -105,7 +91,10 @@ export default async function BlogPage() {
         "@type": "BlogPosting",
         "@id": `${siteUrl}${blogPostPath(p.slug)}#article`,
         headline: p.title,
-        description: p.excerpt,
+        description: blogDescription(p),
+        inLanguage: "uk-UA",
+        isPartOf: { "@id": `${url}#blog` },
+        mainEntityOfPage: { "@id": `${siteUrl}${blogPostPath(p.slug)}#page` },
         url: `${siteUrl}${blogPostPath(p.slug)}`,
         datePublished: p.publishedAt || p.createdAt,
         dateModified: p.updatedAt || p.publishedAt || p.createdAt,
@@ -133,19 +122,19 @@ export default async function BlogPage() {
       <BlogComposerGate />
       <header className="blog-masthead">
         <div className="blog-drawing" aria-hidden="true">
-        <svg className="blog-rotor" viewBox="-200 -200 400 400" fill="none" stroke="currentColor" aria-hidden="true">
-          {[176, 168, 112, 104, 80, 38, 33].map(r => <circle key={r} r={r} />)}
-          <circle r="190" strokeDasharray="1 5" strokeWidth="8" />
-          <circle r="60" strokeDasharray="4 4" />
-          <path d="M-200 0H200M0-200V200" strokeDasharray="16 4 2 4" />
-          {Array.from({ length: 5 }, (_, i) => <circle key={i} cy="-60" r="10" transform={`rotate(${72 * i})`} />)}
-          {Array.from({ length: 18 }, (_, i) => (
-            <g key={i} transform={`rotate(${20 * i})`}>
-              <path d="M-21-157Q-2-140 5-121" strokeWidth="3" strokeLinecap="round" />
-              <circle cx="4" cy="-156" r="3" /><circle cx="14" cy="-141" r="3" /><circle cx="20" cy="-125" r="3" />
-            </g>
-          ))}
-        </svg>
+          <svg className="blog-rotor" viewBox="-200 -200 400 400" fill="none" stroke="currentColor" aria-hidden="true">
+            {[176, 168, 112, 104, 80, 38, 33].map(r => <circle key={r} r={r} />)}
+            <circle r="190" strokeDasharray="1 5" strokeWidth="8" />
+            <circle r="60" strokeDasharray="4 4" />
+            <path d="M-200 0H200M0-200V200" strokeDasharray="16 4 2 4" />
+            {Array.from({ length: 5 }, (_, i) => <circle key={i} cy="-60" r="10" transform={`rotate(${72 * i})`} />)}
+            {Array.from({ length: 18 }, (_, i) => (
+              <g key={i} transform={`rotate(${20 * i})`}>
+                <path d="M-21-157Q-2-140 5-121" strokeWidth="3" strokeLinecap="round" />
+                <circle cx="4" cy="-156" r="3" /><circle cx="14" cy="-141" r="3" /><circle cx="20" cy="-125" r="3" />
+              </g>
+            ))}
+          </svg>
         </div>
         <div className="page-shell-inline">
           <nav className="blog-breadcrumb" aria-label="Навігація сторінки">
@@ -182,85 +171,17 @@ export default async function BlogPage() {
       >
         {featured ? (
           <>
-            <Link href={blogPostPath(featured.slug)} className="blog-feature">
-              <div className="blog-feature-image">
-                {featuredCover ? (
-                  <BlogCoverImage
-                    src={featuredCover.src}
-                    alt={featuredCover.alt}
-                    fill
-                    quality={75}
-                    loading="eager"
-                    fetchPriority="high"
-                    sizes="(max-width: 1280px) 100vw, 1260px"
-                  />
-                ) : (
-                  <BookOpen size={64} strokeWidth={1} aria-hidden="true" />
-                )}
-              </div>
-              <div className="blog-feature-copy">
-                <div className="blog-post-meta">
-                  <time dateTime={featured.publishedAt || featured.createdAt}>
-                    {formatBlogDate(featured.publishedAt || featured.createdAt)}
-                  </time>
-                  <span>
-                    <Clock size={14} aria-hidden="true" />
-                    {blogReadingMinutes(featured.content)} хв читання
-                  </span>
-                </div>
-                <h2 className="font-display">{featured.title}</h2>
-                <p>{featured.excerpt}</p>
-                <span className="blog-read-link">
-                  Читати статтю <ArrowUpRight size={22} aria-hidden="true" />
-                </span>
-              </div>
-            </Link>
+            <BlogStoryCard post={featured} variant="featured" />
             {rest.length > 0 && (
               <div className="blog-more-posts">
                 <h2 className="font-display blog-archive-heading">Інші статті <span>{rest.length}</span></h2>
                 <div className="blog-card-grid">
-                  {rest.map(({ post, cover }, index) => (
-                    <Link
+                  {rest.map((post, index) => (
+                    <BlogStoryCard
                       key={post.slug}
-                      href={blogPostPath(post.slug)}
-                      className={`blog-story-card${index === 0 && rest.length > 3 && rest.length % 3 === 1 ? " blog-story-card--wide" : ""}`}
-                    >
-                      <div className="blog-story-image">
-                        {cover ? (
-                          <BlogCoverImage
-                            src={cover.src}
-                            alt={cover.alt}
-                            fill
-                            quality={75}
-                            loading="lazy"
-                            sizes={index === 0 && rest.length > 3 && rest.length % 3 === 1
-                              ? "(max-width: 767px) 100vw, (max-width: 1279px) 54vw, 680px"
-                              : "(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"}
-                          />
-                        ) : (
-                          <BookOpen
-                            size={40}
-                            strokeWidth={1.2}
-                            aria-hidden="true"
-                          />
-                        )}
-                      </div>
-                      <div className="blog-story-copy">
-                        <div className="blog-post-meta">
-                          <time dateTime={post.publishedAt || post.createdAt}>
-                            {formatBlogDate(post.publishedAt || post.createdAt)}
-                          </time>
-                          <span>
-                            {blogReadingMinutes(post.content)} хв читання
-                          </span>
-                        </div>
-                        <h3>{post.title}</h3>
-                        <p>{post.excerpt}</p>
-                        <span className="blog-read-link">
-                          Читати <ArrowUpRight size={18} aria-hidden="true" />
-                        </span>
-                      </div>
-                    </Link>
+                      post={post}
+                      variant={wideLead && index === 0 ? "wide" : "standard"}
+                    />
                   ))}
                 </div>
               </div>

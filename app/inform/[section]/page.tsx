@@ -64,10 +64,13 @@ export default async function InformationSectionPage({
       { "@type": "ListItem", position: 2, name: resolvedSection.title, item: url },
     ],
   };
+  const store = { "@id": `${siteUrl}#local-business` };
   const page = {
-    "@type": resolvedSection.key === "about" ? "AboutPage" : "WebPage",
+    "@type": resolvedSection.key === "about" ? "AboutPage" : resolvedSection.key === "location" ? "ContactPage" : "WebPage",
     "@id": pageId,
     name: resolvedSection.seoTitle,
+    headline: resolvedSection.pageHeading,
+    publisher: { "@id": `${siteUrl}#organization` },
     description: resolvedSection.seoDescription,
     url,
     inLanguage: "uk-UA",
@@ -90,7 +93,9 @@ export default async function InformationSectionPage({
     name: `Часті запитання — ${resolvedSection.title}`,
     isPartOf: { "@id": pageId },
     inLanguage: "uk-UA",
-    mainEntity: resolvedSection.faqs.map((faq) => ({
+    mainEntity: resolvedSection.faqs.map((faq, index) => ({
+      "@id": `${url}#faq-${index + 1}`,
+      url: `${url}#faq-${index + 1}`,
       "@type": "Question",
       name: faq.question,
       acceptedAnswer: {
@@ -108,18 +113,8 @@ export default async function InformationSectionPage({
             {
               ...page,
               ...(resolvedSection.key === "delivery" && { mainEntity: { "@id": url + "#delivery-service" } }),
-              about: {
-                "@type": "AutoPartsStore",
-                "@id": `${siteUrl}#local-business`,
-                name: "PartsON",
-                telephone: "+380634211851",
-                address: {
-                  "@type": "PostalAddress",
-                  streetAddress: "вул. Перфецького, 8",
-                  addressLocality: "Львів",
-                  addressCountry: "UA",
-                },
-              },
+              ...(resolvedSection.key === "location" && { mainEntity: store }),
+              about: store,
             },
           ],
         }
@@ -132,6 +127,8 @@ export default async function InformationSectionPage({
             {
               "@type": "Service",
               "@id": `${siteUrl}/inform/delivery#delivery-service`,
+              url,
+              image: primaryImageOfPage,
               name: "Доставка автозапчастин у Львові та по Україні",
               serviceType: "Доставка автозапчастин",
               description:
@@ -250,6 +247,8 @@ export default async function InformationSectionPage({
             {
               "@type": "Service",
               "@id": `${siteUrl}/inform/diagnostics#computer-diagnostics`,
+              url,
+              image: primaryImageOfPage,
               name: "Комп'ютерна діагностика авто у Львові",
               alternateName: [
                 "OBD діагностика авто",

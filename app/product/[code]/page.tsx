@@ -40,6 +40,11 @@ import { getProductSnapshotFitment } from "app/lib/product-sitemap";
 import ProductIdentitySticky from "app/components/ProductIdentitySticky";
 import ProductSectionNav from "app/components/ProductSectionNav";
 import ProductNavBuyStrip from "app/components/ProductNavBuyStrip";
+import ProductPurchasePanelClient from "app/components/ProductPurchasePanelClient";
+import ProductDescriptionClientCard from "app/components/ProductDescriptionClientCard";
+import OpenChatButton from "app/components/OpenChatButton";
+import ProductReviewsSection from "app/components/ProductReviewsSection";
+import ProductFaqSection from "app/components/ProductFaqSection";
 import ProductServiceLinks from "app/components/ProductServiceLinks";
 import { informationSections } from "app/inform/section-config";
 import ProductPageAdminEditGate from "app/components/ProductPageAdminEditGate";
@@ -216,85 +221,6 @@ export async function generateStaticParams() {
     return [];
   }
 }
-
-const ProductPurchasePanelClient = dynamic(
-  () => import("app/components/ProductPurchasePanelClient"),
-  {
-    loading: () => (
-      <section className="overflow-hidden rounded-[22px] border border-slate-200 bg-white shadow-[0_18px_46px_rgba(15,23,42,0.08)] sm:rounded-[24px]">
-        <div className="grid gap-4 p-4 sm:p-5 xl:grid-cols-[minmax(190px,0.72fr)_minmax(290px,1.28fr)] xl:items-center xl:gap-6">
-          <div>
-            <div className="h-3 w-20 animate-pulse rounded-full bg-sky-100 motion-reduce:animate-none" />
-            <div className="mt-2 h-10 w-44 animate-pulse rounded-xl bg-slate-100 motion-reduce:animate-none" />
-            <div className="mt-3 h-7 w-36 animate-pulse rounded-full bg-emerald-50 motion-reduce:animate-none" />
-          </div>
-          <div className="xl:border-l xl:border-slate-200 xl:pl-6">
-            <div className="h-4 w-11/12 animate-pulse rounded-full bg-slate-100 motion-reduce:animate-none" />
-            <div className="mt-3 h-[52px] animate-pulse rounded-[16px] bg-slate-100 motion-reduce:animate-none" />
-          </div>
-        </div>
-        <div className="grid border-t border-slate-200 bg-slate-50/80 sm:grid-cols-2">
-          <div className="h-[62px] border-b border-slate-200 sm:border-b-0 sm:border-r" />
-          <div className="h-[62px]" />
-        </div>
-      </section>
-    ),
-  }
-);
-
-const ProductDescriptionClientCard = dynamic(
-  () => import("app/components/ProductDescriptionClientCard"),
-  {
-    loading: () => (
-      <section className="overflow-hidden rounded-[22px] border border-sky-100 bg-white/92 p-3 shadow-[0_18px_42px_rgba(15,23,42,0.06)] ring-1 ring-white/80 sm:rounded-[24px] sm:p-4">
-        <div className="flex items-end justify-between gap-3 border-b border-slate-100 pb-3">
-          <div>
-            <div className="h-3 w-20 animate-pulse rounded-full bg-sky-100" />
-            <div className="mt-2 h-6 w-56 max-w-full animate-pulse rounded-full bg-slate-100" />
-          </div>
-          <div className="h-8 w-28 animate-pulse rounded-[12px] bg-slate-100" />
-        </div>
-        <div className="mt-3 space-y-2">
-          <div className="h-4 w-full animate-pulse rounded-full bg-slate-100" />
-          <div className="h-4 w-11/12 animate-pulse rounded-full bg-slate-100" />
-          <div className="h-4 w-3/4 animate-pulse rounded-full bg-slate-100" />
-        </div>
-      </section>
-    ),
-  }
-);
-
-const OpenChatButton = dynamic(() => import("app/components/OpenChatButton"), {
-  loading: () => (
-    <span className="inline-flex h-9 w-9 rounded-[12px] border border-sky-100 bg-sky-50" />
-  ),
-});
-
-// The section streams in after the rest of the page; an empty fallback let it
-// pop in at ~320px and push the footer down (CLS). Reserve the height of its
-// empty state, which is what most products render.
-const ProductReviewsSection = dynamic(
-  () => import("app/components/ProductReviewsSection"),
-  { loading: () => <div aria-hidden="true" className="min-h-[366px] min-[380px]:min-h-[328px] sm:min-h-[312px]" /> }
-);
-
-const ProductFaqSection = dynamic(
-  () => import("app/components/ProductFaqSection"),
-  {
-    loading: () => (
-      <div className="overflow-hidden rounded-[22px] border border-teal-100 bg-white/92 p-3 shadow-[0_18px_42px_rgba(15,23,42,0.06)] ring-1 ring-white/80 sm:rounded-[24px] sm:p-4">
-        <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
-          <div className="h-9 w-9 shrink-0 animate-pulse rounded-xl bg-teal-100" />
-          <div className="h-6 w-56 max-w-full animate-pulse rounded-full bg-slate-100" />
-        </div>
-        <div className="mt-3 space-y-2">
-          <div className="h-4 w-full animate-pulse rounded-full bg-slate-100" />
-          <div className="h-4 w-11/12 animate-pulse rounded-full bg-slate-100" />
-        </div>
-      </div>
-    ),
-  }
-);
 
 const ProductDeferredRecommendations = dynamic(
   () => import("app/components/ProductDeferredRecommendations"),
@@ -2750,7 +2676,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
                         <Suspense
                           fallback={
                             <ProductDescriptionClientCard
-                              initialText={null}
+                              initialText={product.description || null}
                               lookupKeys={descriptionLookupKeys}
                               isModalView={isModalView}
                               descriptionTextClass={descriptionTextClass}

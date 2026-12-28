@@ -4,6 +4,7 @@ import { parseProductDescription } from "app/lib/product-description-format";
 import {
   formatFitmentPeriod,
   formatFitmentVolume,
+  stripFitmentModelCodes,
   type ProductFitmentGroup,
 } from "app/lib/product-fitment-format";
 
@@ -119,13 +120,35 @@ const FitmentMake = ({
   );
 };
 
+// The chips show the model name without its bracketed chassis/body code;
+// models that become the same name merge, keeping the first model page link.
+const withoutModelCodes = (
+  fitment: ProductFitmentGroup[],
+  modelLinks?: Record<string, string>,
+) => {
+  const links: Record<string, string> = {};
+  const groups = fitment.map((group) => {
+    const models: string[] = [];
+    for (const model of group.models) {
+      const label = stripFitmentModelCodes(model);
+      const key = `${group.brand}::${label}`;
+      if (!models.includes(label)) models.push(label);
+      const href = modelLinks?.[`${group.brand}::${model}`];
+      if (href && !links[key]) links[key] = href;
+    }
+    return { ...group, models };
+  });
+  return { groups, links };
+};
+
 const FitmentCard = ({
-  fitment,
-  modelLinks,
+  fitment: rawFitment,
+  modelLinks: rawModelLinks,
 }: {
   fitment: ProductFitmentGroup[];
   modelLinks?: Record<string, string>;
 }) => {
+  const { groups: fitment, links: modelLinks } = withoutModelCodes(rawFitment, rawModelLinks);
   const modelCount = fitment.reduce((total, group) => total + group.models.length, 0);
   const makeCount = new Set(fitment.map((group) => group.brand)).size;
   // One engine/year range for the whole list (TecDoc's summary after the

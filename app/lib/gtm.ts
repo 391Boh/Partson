@@ -1,4 +1,7 @@
-import { mirrorEcommerceToMetaPixel } from "app/lib/meta-pixel";
+import {
+  mirrorEcommerceToMetaPixel,
+  mirrorEventToMetaPixel,
+} from "app/lib/meta-pixel";
 
 declare global {
   interface Window {
@@ -141,7 +144,9 @@ export function pushAnalyticsEvent(
   eventName: string,
   parameters: Record<string, unknown> = {}
 ): boolean {
-  return pushDataLayer({ event: eventName, ...parameters });
+  const dispatched = pushDataLayer({ event: eventName, ...parameters });
+  if (dispatched) mirrorEventToMetaPixel(eventName, parameters);
+  return dispatched;
 }
 
 /**
@@ -168,6 +173,7 @@ export function pushGenerateLeadEvent(
       ...withDebugMode(parameters),
       send_to: configuredGaId,
     });
+    mirrorEventToMetaPixel("generate_lead", parameters);
     return true;
   }
 
@@ -208,6 +214,9 @@ export function pushPageView(parameters: {
   if (typeof window === "undefined" || !canDispatchAnalytics()) return false;
 
   if (getAnalyticsMode() === "gtag") {
+    // Later events (ecommerce, search, leads) of this route report the same
+    // sanitised address instead of document.location with ?search=<VIN/phone>.
+    window.gtag?.("set", { page_location: parameters.page_location });
     window.gtag?.("event", "page_view", withDebugMode(parameters));
     return true;
   }

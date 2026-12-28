@@ -8,6 +8,7 @@ import { CART_ADDED_EVENT, type CartAddedDetail } from "app/lib/cart-feedback";
 import type { CatalogInvalidationDetail } from 'app/lib/catalog-client-cache';
 import { cartQuantityLimit } from 'app/lib/cart-quantity';
 import { pushEcommerceEvent } from 'app/lib/gtm';
+import { buildCartQuantityEvent } from 'app/lib/cart-analytics';
 
 interface CartItem {
   code: string;
@@ -39,22 +40,8 @@ function canAdjust(item: CartItem, delta: -1 | 1) {
 }
 
 function trackQuantityChange(item: CartItem, delta: number) {
-  const quantity = Math.abs(delta);
-  pushEcommerceEvent(delta > 0 ? "add_to_cart" : "remove_from_cart", {
-    currency: "UAH",
-    value: item.price * quantity,
-    items: [{
-      item_id: item.code,
-      item_name: item.name,
-      ...(item.producer ? { item_brand: item.producer } : {}),
-      ...(item.category ? { item_category: item.category } : {}),
-      ...(item.group ? { item_category2: item.group } : {}),
-      ...(item.subGroup ? { item_category3: item.subGroup } : {}),
-      ...(item.article ? { item_variant: item.article } : {}),
-      price: item.price,
-      quantity,
-    }],
-  });
+  const event = buildCartQuantityEvent(item, delta);
+  if (event) pushEcommerceEvent(event.name, event.ecommerce);
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -185,6 +172,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return [...prev, item];
       }
     });
+    // The one add_to_cart report for every entry point (catalog grid and list,
+    // product page, group/manufacturer cards, chat order), sent only when the
+    // item really goes in, with the price the cart stores.
+    trackQuantityChange(item, item.quantity);
     window.dispatchEvent(new CustomEvent<CartAddedDetail>(CART_ADDED_EVENT, { detail: item }));
   }, []);
 

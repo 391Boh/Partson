@@ -5,7 +5,7 @@ import { ArrowUpRight } from "lucide-react";
 import SmartLink from "app/components/SmartLink";
 import { buildCatalogCategoryPath } from "app/lib/catalog-links";
 import { parseProductDescription } from "app/lib/product-description-format";
-import { formatFitmentPeriod, formatFitmentVolume } from "app/lib/product-fitment-format";
+import { fitmentModelLabels, formatFitmentPeriod, formatFitmentVolume } from "app/lib/product-fitment-format";
 import { buildVisibleProductName } from "app/lib/product-url";
 
 const tabs = [
@@ -124,7 +124,7 @@ export default function ProductCardBackTabs({ item, description, loading, hasErr
                 {parsed.fitment.map((group, index) => (
                   <li key={`${index}:${group.brand}`}>
                     <strong>{group.brand}</strong>
-                    <p>{group.models.join(", ")}</p>
+                    <p>{fitmentModelLabels(group.models).join(", ")}</p>
                     {(group.volume || group.period) && (
                       <p className="catalog-back-fitment-range">
                         {[formatFitmentVolume(group.volume), group.period ? formatFitmentPeriod(group.period) : ""].filter(Boolean).join(" · ")}

@@ -127,3 +127,27 @@ export function mirrorEcommerceToMetaPixel(ga4EventName: string, ecommerce: Ecom
   if (options) window.fbq("track", metaEvent, params, options);
   else window.fbq("track", metaEvent, params);
 }
+
+/**
+ * Mirror the non-ecommerce conversions the catalog ads optimise for: search,
+ * confirmed leads (callback, VIN request, chat) and contact clicks. Only the
+ * already-sanitised GA4 parameters are forwarded: no phone, email, name or VIN.
+ */
+export function mirrorEventToMetaPixel(ga4EventName: string, parameters: Record<string, unknown>): void {
+  if (typeof window === "undefined" || !granted || !window.fbq) return;
+  const text = (value: unknown) => (typeof value === "string" && value ? value.slice(0, 100) : undefined);
+  if (ga4EventName === "search") {
+    const searchString = text(parameters.search_term);
+    if (searchString) window.fbq("track", "Search", { search_string: searchString });
+    return;
+  }
+  if (ga4EventName === "generate_lead") {
+    const category = text(parameters.lead_type);
+    window.fbq("track", "Lead", category ? { content_category: category } : {});
+    return;
+  }
+  if (ga4EventName === "contact_click") {
+    const method = text(parameters.contact_method);
+    if (method && method !== "map") window.fbq("track", "Contact", { content_category: method });
+  }
+}

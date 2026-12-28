@@ -15,6 +15,8 @@ const byGeneration =
   (match: RegExpMatchArray): string =>
     codes[match[1]] ?? "";
 
+const ROMAN: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 };
+
 const RULES: AliasRule[] = [
   { brand: "skoda", pattern: /^Octavia (I|II|III|IV)(?=\s|$)/u, alias: byGeneration({ I: "A4", II: "A5", III: "A7", IV: "A8" }) },
   { brand: "skoda", pattern: /^Superb (II|III)(?=\s|$)/u, alias: byGeneration({ II: "B6", III: "B8" }) },
@@ -24,6 +26,21 @@ const RULES: AliasRule[] = [
   { brand: "nissan", pattern: /^X-Trail (I|II|III)(?=\s|$)/u, alias: byGeneration({ I: "T30", II: "T31", III: "T32" }) },
   { brand: "hyundai", pattern: /^Tucson (I|II|III|IV)(?=\s|$)/u, alias: byGeneration({ I: "JM", II: "ix35", III: "TL", IV: "NX4" }) },
   { brand: "kia", pattern: /^Sportage (II|III|IV|V)(?=\s|$)/u, alias: byGeneration({ II: "KM", III: "SL", IV: "QL", V: "NQ5" }) },
+  // BMW names a series' body family "E9x"/"F3x"; people search the sedan
+  // code: "bmw e90", "bmw f30".
+  { brand: "bmw", pattern: /^3er\b.*\b(E9x|F3x|G2x)(?=\s|$)/u, alias: byGeneration({ E9x: "E90", F3x: "F30", G2x: "G20" }) },
+  { brand: "bmw", pattern: /^5er\b.*\b(E6x|F1x|G3x)(?=\s|$)/u, alias: byGeneration({ E6x: "E60", F1x: "F10", G3x: "G30" }) },
+  // Generations people count in Arabic numerals: "golf 6", "megane 3".
+  ...[
+    ["volkswagen", "Golf"], ["volkswagen", "Polo"], ["volkswagen", "Jetta"], ["volkswagen", "Touran"],
+    ["renault", "Megane"], ["renault", "Clio"], ["renault", "Laguna"], ["renault", "Scenic"], ["renault", "Kangoo"],
+    ["ford", "Focus"], ["ford", "Fiesta"], ["ford", "Mondeo"],
+    ["skoda", "Fabia"], ["toyota", "Corolla"],
+  ].map(([brand, model]): AliasRule => ({
+    brand,
+    pattern: new RegExp(`^${model} (I|II|III|IV|V|VI|VII|VIII)(?=\\s|$)`, "u"),
+    alias: (match) => `${model} ${ROMAN[match[1]]}`,
+  })),
 ];
 
 /** "A7" for SKODA "Octavia III", "" when no market name is known. */

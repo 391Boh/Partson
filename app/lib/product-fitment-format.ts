@@ -304,3 +304,11 @@ export const formatFitmentVolume = (volume: string) => {
     : normalized.startsWith("-") ? `до ${normalized.slice(1)}` : normalized.replace("-", "–");
   return /[A-Z]/i.test(range) ? range : `${range} л`;
 };
+
+// Chassis/body codes in brackets ("ASTRA G CLASSIC Caravan (F35)",
+// "KANGOO (KC0/1_)") are noise for a buyer: fitment shown on the site lists
+// the model name alone.
+export const stripFitmentModelCodes = (model: string) =>
+  model.replace(/\s*\([^()]*\)/g, "").replace(/\s{2,}/g, " ").trim() || model;
+
+export const fitmentModelLabels = (models: string[]) => [...new Set(models.map(stripFitmentModelCodes))];

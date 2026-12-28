@@ -1127,28 +1127,6 @@ const fetchMetaSuggestions = (type: 'group' | 'subGroup' | 'category', q: string
                                          return;
                                      }
                                      onAddToCart(item);
-                                     if (effectivePriceUAH != null) {
-                                         pushEcommerceEvent("add_to_cart", {
-                                             currency: "UAH",
-                                             value: effectivePriceUAH * (qty || 1),
-                                             items: [
-                                                 {
-                                                     item_id: item.code,
-                                                     item_name: item.name,
-                                                     ...(item.producer ? { item_brand: item.producer } : {}),
-                                                     ...(item.category ? { item_category: item.category } : {}),
-                                                     ...(item.group ? { item_category2: item.group } : {}),
-                                                     ...(item.subGroup ? { item_category3: item.subGroup } : {}),
-                                                     ...(item.article ? { item_variant: item.article } : {}),
-                                                     ...(analyticsListId ? { item_list_id: analyticsListId } : {}),
-                                                     ...(analyticsListName ? { item_list_name: analyticsListName } : {}),
-                                                     ...(typeof analyticsIndex === "number" ? { index: analyticsIndex } : {}),
-                                                     price: effectivePriceUAH,
-                                                     quantity: qty || 1,
-                                                 },
-                                             ],
-                                         });
-                                     }
                                  }}
                                  disabled={isCartButtonDisabled}
                                  aria-label={

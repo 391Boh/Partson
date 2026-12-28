@@ -5,6 +5,7 @@ import { CheckCircle, Send } from "lucide-react";
 
 import { useFirebaseAuthState } from "app/lib/firebase-auth-state";
 import { notifyTelegramAdmin } from "app/lib/telegram-notify-client";
+import { pushGenerateLeadEvent } from "app/lib/gtm";
 
 // Firebase (app + Firestore) is loaded only when it is actually needed — to
 // prefill a signed-in visitor's profile, or on submit — instead of shipping
@@ -115,6 +116,8 @@ export default function DiagnosticsConsultationForm() {
         topic: "Комп'ютерна діагностика",
         source: "inform/diagnostics",
       });
+      // The request is stored: count it as a lead (no personal data).
+      pushGenerateLeadEvent({ lead_source: "inform/diagnostics", lead_type: "diagnostics_request" });
 
       setName("");
       setPhone("");

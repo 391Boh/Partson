@@ -15,8 +15,7 @@ import { safeJsonLd } from "app/lib/safe-json-ld";
 export const revalidate = 21600;
 
 const title = "Автозапчастини за маркою та моделлю авто";
-// The heading includes the selection action;
-// CatalogDirectoryLoading shows the same words so nothing swaps on arrival.
+// The heading includes the selection action.
 const heroTitleAccent = "за маркою і моделлю";
 const heroTitle = `Підбір автозапчастин ${heroTitleAccent}`;
 const description = appendSeoContact(

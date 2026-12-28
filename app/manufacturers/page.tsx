@@ -40,9 +40,11 @@ const buildManufacturersPageDescription = (
   // fits whole instead of cutting a sentence off with "…".
   return appendSeoContact(
     pickFittingSeoDescription([
-      // Most specific first: the best-stocked brands by name.
+      // Most specific first: the best-stocked brands by name. The total is
+      // every product of these brands in 1C (producer-total-counts), priced
+      // or not, so the sentence doesn't promise prices for all of them.
       ...(topBrands.length >= 4 && indexedProducts > 0
-        ? [`Бренди автозапчастин у PartsON: ${topBrands.slice(0, 4).join(", ")} та ще ${Math.max(0, totalBrands - 4).toLocaleString("uk-UA")}. ${indexedProducts.toLocaleString("uk-UA")}+ ${pluralizeUk(indexedProducts, "товар", "товари", "товарів")} з цінами й наявністю у Львові.`]
+        ? [`Бренди автозапчастин у PartsON: ${topBrands.slice(0, 4).join(", ")} та ще ${Math.max(0, totalBrands - 4).toLocaleString("uk-UA")}. ${indexedProducts.toLocaleString("uk-UA")}+ ${pluralizeUk(indexedProducts, "товар", "товари", "товарів")} в асортименті брендів, самовивіз у Львові.`]
         : []),
       "Оберіть виробника, щоб переглянути його запчастини за категоріями. Порівняйте асортимент, ціни й наявність та знайдіть потрібний артикул.",
       `Виробники автозапчастин PartsON: ${brandSummary}${productSummary}. Групи товарів кожного бренду, ціни й наявність, доставка по Україні.`,

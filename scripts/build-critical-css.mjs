@@ -60,28 +60,23 @@ export const CRITICAL_TARGETS = {
     "app/manufacturers/page.tsx",
     "app/manufacturers/[slug]/page.tsx",
     "app/components/Search.tsx",
-    // Route fallbacks can be shown before the full stylesheet has arrived.
-    "app/components/CatalogDirectoryLoading.tsx",
-    "app/components/DirectoryDetailLoading.tsx",
-    "app/auto/[brand]/loading.tsx",
-    "app/auto/[brand]/[model]/loading.tsx",
   ],
   auto: [
     "app/layout.tsx", "app/components/Search.tsx",
-    "app/auto/layout.tsx", "app/auto/page.tsx", "app/auto/loading.tsx",
-    "app/auto/[brand]/page.tsx", "app/auto/[brand]/loading.tsx",
-    "app/auto/[brand]/[model]/page.tsx", "app/auto/[brand]/[model]/loading.tsx",
+    "app/auto/layout.tsx", "app/auto/page.tsx",
+    "app/auto/[brand]/page.tsx",
+    "app/auto/[brand]/[model]/page.tsx",
   ],
   groups: [
     "app/layout.tsx", "app/components/Search.tsx",
-    "app/groups/layout.tsx", "app/groups/page.tsx", "app/groups/loading.tsx",
-    "app/groups/[slug]/page.tsx", "app/groups/[slug]/loading.tsx",
-    "app/groups/[slug]/[itemSlug]/page.tsx", "app/groups/[slug]/[itemSlug]/loading.tsx",
+    "app/groups/layout.tsx", "app/groups/page.tsx",
+    "app/groups/[slug]/page.tsx",
+    "app/groups/[slug]/[itemSlug]/page.tsx",
   ],
   manufacturers: [
     "app/layout.tsx", "app/components/Search.tsx",
-    "app/manufacturers/layout.tsx", "app/manufacturers/page.tsx", "app/manufacturers/loading.tsx",
-    "app/manufacturers/[slug]/page.tsx", "app/manufacturers/[slug]/loading.tsx",
+    "app/manufacturers/layout.tsx", "app/manufacturers/page.tsx",
+    "app/manufacturers/[slug]/page.tsx",
   ],
   arrivals: ["app/layout.tsx", "app/components/Search.tsx", "app/nove-nadkhodzhennya/page.tsx"],
   partnership: ["app/layout.tsx", "app/components/Search.tsx", "app/partnership/page.tsx", "app/partnership/loading.tsx"],
@@ -94,8 +89,6 @@ export const CRITICAL_TARGETS = {
   product: [
     "app/layout.tsx",
     "app/product/[code]/page.tsx",
-    // Streamed first on a direct visit; must not wait for the full stylesheet.
-    "app/product/[code]/loading.tsx",
     "app/components/Search.tsx",
   ],
   blog: [

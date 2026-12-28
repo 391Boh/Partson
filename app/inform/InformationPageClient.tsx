@@ -203,7 +203,7 @@ export default function InformationPageClient({ initialSectionKey }: Information
                       </h2>
                       <div className="space-y-3">
                         {section.faqs.map((faq, index) => (
-                          <details key={faq.question} open={index === 0} className="info-faq group rounded-[14px] border border-slate-200/90 bg-white px-4 transition-colors sm:px-5">
+                          <details key={faq.question} id={`faq-${index + 1}`} open={index === 0} className="info-faq group scroll-mt-36 rounded-[14px] border border-slate-200/90 bg-white px-4 transition-colors sm:px-5">
                             <summary className="flex cursor-pointer list-none items-start gap-4 rounded-xl py-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-500 [&::-webkit-details-marker]:hidden">
                               <h3 className="flex-1 text-[16.5px] leading-[1.45] text-[#13202f] transition-colors group-hover:text-sky-800">{faq.question}</h3>
                               <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 transition-[transform,color] duration-300 group-open:rotate-90 group-open:text-sky-700">

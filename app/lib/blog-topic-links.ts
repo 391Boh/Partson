@@ -16,6 +16,8 @@ const topic = (href: string, label: string, source: string): BlogTopic => ({
 });
 
 export const BLOG_TOPICS: BlogTopic[] = [
+  topic("/pidbir-za-vin", "Підбір запчастин за VIN",
+    `(?:підбір|підібрати|підбирати)(?: (?:запчастин|детал)${W})? за vin(?:[-‑]код${W})?(?![а-яіїєґa-z0-9])`),
   // The former fluid-specific URLs are absent from the sitemap. Link the
   // current parent once, even if the article names several kinds of fluids.
   topic("/groups/olyvy-ridyny-ta-avtokhimiya", "Оливи, рідини та автохімія",

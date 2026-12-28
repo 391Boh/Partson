@@ -586,6 +586,10 @@ const buildGoogleMerchantFeedXml = (
         item.brand ? `      <g:brand>${escapeXml(item.brand)}</g:brand>` : null,
         item.mpn ? `      <g:mpn>${escapeXml(item.mpn)}</g:mpn>` : null,
         item.gtin ? `      <g:gtin>${item.gtin}</g:gtin>` : null,
+        // Google identifies a product by its GTIN or by brand + MPN. A part
+        // without a known maker (NO BRAND in 1C) has neither pair: say so
+        // rather than leave Merchant Center to flag a missing identifier.
+        item.gtin || (item.brand && item.mpn) ? null : "      <g:identifier_exists>no</g:identifier_exists>",
         item.productType
           ? `      <g:product_type>${escapeXml(item.productType)}</g:product_type>`
           : null,

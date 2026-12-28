@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { NextResponse } from 'next/server.js';
-import { blogPageImage, blogPostCover, blogPostPath, blogSocialImage } from '../app/lib/blog-seo.ts';
+import { blogDescription, blogInlineMedia, blogPageImage, blogPlainText, blogSearchTitle, blogPostCover, blogPostPath, blogSocialImage } from '../app/lib/blog-seo.ts';
 import { findBlogTopics, linkBlogTopics } from '../app/lib/blog-topic-links.ts';
 import { buildBlogSitemapEntries } from '../app/lib/blog-sitemap.ts';
 
@@ -14,6 +14,22 @@ const posts = [
   { id: 'three', slug: 'legacy', title: 'Архів', content: '', excerpt: '', imageDataUrl: 'data:image/jpeg;base64,AA==', createdAt: '2026-09-01' },
   { id: 'four', slug: 'no-cover', title: 'Без фото', content: '', excerpt: '', publishedAt: 'invalid' },
 ];
+const filters = "Фільтри на ТО: масляний, повітряний, салонний, паливний — коли міняти";
+assert.match(blogSearchTitle(filters), /^Коли міняти фільтри/);
+assert.equal(blogSearchTitle("Новий заголовок"), "Новий заголовок");
+assert.equal(blogPlainText("**Коли** міняти [фільтр](/groups)?"), "Коли міняти фільтр?");
+const noExcerpt = { ...posts[0], content: "## Зима\n\nПеревірте **акумулятор** і [гальма](/groups)." };
+assert.equal(blogDescription(noExcerpt), "Перевірте акумулятор і гальма.");
+assert.equal(blogDescription({ ...noExcerpt, excerpt: noExcerpt.title }), blogDescription(noExcerpt));
+assert.ok(blogDescription({ ...noExcerpt, excerpt: "Олива ".repeat(50) }).length <= 160);
+const media = blogInlineMedia("https://partson.shop", [
+  "/api/blog/og-image/photo?i=0", "", "data:image/jpeg;base64,AA==", "https://", "https://storage.googleapis.com/unused.jpg",
+], [" Фото деталі "], 4);
+assert.deepEqual(media, [{ "@type": "ImageObject", contentUrl: "https://partson.shop/api/blog/og-image/photo?i=0", caption: "Фото деталі" }]);
+assert.equal(findBlogTopics("Як підібрати запчастину за VIN-кодом")[0]?.href, "/pidbir-za-vin");
+assert.equal(findBlogTopics("Підбір за vintage").length, 0);
+assert.equal(linkBlogTopics("Підбір за VIN і підбір за VIN", new Set()).filter(part => part.href === "/pidbir-za-vin").length, 1);
+
 const entries = buildBlogSitemapEntries(posts, template);
 assert.equal(entries[0].lastModified, '2026-11-30T10:00:00.000Z', 'An edit to an older article updates the blog listing date');
 assert.equal(entries[1].lastModified, '2026-11-29T00:00:00.000Z', 'Article dates remain their own content dates');

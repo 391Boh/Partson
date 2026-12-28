@@ -87,6 +87,10 @@ assert(itemXml(entries[2].code).includes('<g:custom_label_0>NO BRAND</g:custom_l
 assert(!itemXml(entries[3].code).includes('<g:brand>'));
 assert(!itemXml(entries[3].code).includes('<g:mpn>'));
 assert(!itemXml(entries[4].code).includes('<g:mpn>'));
+// No brand (NO BRAND) means no brand + MPN pair: the item says so; a GTIN or brand + MPN keeps identifiers.
+assert(itemXml(entries[2].code).includes('<g:identifier_exists>no</g:identifier_exists>'), 'Brandless items declare missing identifiers');
+assert(!itemXml(entries[1].code).includes('<g:identifier_exists>'), 'A GTIN is an identifier');
+assert(!capped.xml.split('<item>').some(chunk => chunk.includes('<g:brand>') && chunk.includes('<g:mpn>') && chunk.includes('<g:identifier_exists>')), 'Brand + MPN items never say identifier_exists=no');
 assert(!itemXml(entries[10].code).includes('Доступно під замовлення'));
 assert.equal(capped.itemCount, 1000, 'Reproduce the legacy cap in the environment');
 assert.match(itemXml(entries[1].code), /<g:google_product_category>/, 'Actual vehicle parts retain the taxonomy override');

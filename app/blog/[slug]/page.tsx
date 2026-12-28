@@ -2,11 +2,15 @@ import type { Metadata } from "next";
 import React, { Suspense } from "react";
 import Image from "next/image";
 import BlogCoverImage from "app/components/BlogCoverImage";
-import { blogPageImage, blogPostCover, blogPostPath, blogSocialImage } from "app/lib/blog-seo";
+import {
+  blogDescription, blogInlineMedia, blogPageImage, blogPlainText,
+  blogPostCover, blogPostPath, blogSearchTitle, blogSocialImage,
+} from "app/lib/blog-seo";
 import Link from "app/components/SmartLink";
 import { notFound } from "next/navigation";
-import { ArrowDown, ArrowLeft, ArrowUpRight, BookOpen, Clock, ShieldCheck, ShoppingBag } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUpRight, Clock, ShieldCheck, ShoppingBag } from "lucide-react";
 import { blogReadingMinutes, formatBlogDate } from "app/lib/blog-presentation";
+import BlogStoryCard from "../BlogStoryCard";
 import ArticleLink from "../ArticleLink";
 import ArticleReadingProgress from "../ArticleReadingProgress";
 
@@ -15,7 +19,7 @@ import {
   getPublishedBlogPosts,
 } from "app/lib/blog";
 import { toPublicBlogImageSrc } from "app/lib/blog-media";
-import { appendSeoContact, buildPageMetadata } from "app/lib/seo-metadata";
+import { buildPageMetadata } from "app/lib/seo-metadata";
 import { safeJsonLd } from "app/lib/safe-json-ld";
 import { CRITICAL_CSS_PRECEDENCE, resolveCriticalCssHref } from "app/lib/critical-css";
 import { getSiteUrl } from "app/lib/site-url";
@@ -26,12 +30,10 @@ type BlogPostPageProps = { params: Promise<{ slug: string }> };
 
 export const revalidate = 3600;
 
-const RELATED_POSTS_MIN_HEIGHT = 420;
-
 function RelatedBlogPostsFallback() {
   return (
-    <section className="blog-related" aria-labelledby="blog-related-title" style={{ minHeight: RELATED_POSTS_MIN_HEIGHT }}>
-      <h2 id="blog-related-title">Читайте також</h2>
+    <section className="blog-related" aria-labelledby="blog-related-title">
+      <h2 className="blog-archive-heading" id="blog-related-title">Читайте також</h2>
       <p role="status">Завантажуємо інші статті…</p>
     </section>
   );
@@ -43,7 +45,7 @@ async function RelatedBlogPosts({ currentSlug, topicPaths }: { currentSlug: stri
     .filter(other => other.slug !== currentSlug)
     .map(other => ({
       other,
-      shared: findBlogTopics(other.content).filter(topic => topics.has(topic.href)).length,
+      shared: findBlogTopics(other.title + " " + other.content).filter(topic => topics.has(topic.href)).length,
     }))
     .sort((a, b) => b.shared - a.shared)
     .slice(0, 3)
@@ -52,35 +54,11 @@ async function RelatedBlogPosts({ currentSlug, topicPaths }: { currentSlug: stri
   if (otherPosts.length === 0) return null;
 
   return (
-    <section className="blog-related" aria-labelledby="blog-related-title" style={{ minHeight: RELATED_POSTS_MIN_HEIGHT }}>
-      <h2 id="blog-related-title">Читайте також</h2>
-      <ul>
-        {otherPosts.map((other) => {
-          const cover = blogPostCover(other);
-          return (
-            <li key={other.slug}>
-              <Link href={blogPostPath(other.slug)}>
-                <span className="blog-related-image">
-                  {cover ? (
-                    <BlogCoverImage
-                      src={cover.src}
-                      alt={cover.alt}
-                      fill
-                      sizes="112px"
-                      loading="lazy"
-                    />
-                  ) : <BookOpen size={24} aria-hidden="true" />}
-                </span>
-                <span className="blog-related-copy">
-                  <strong>{other.title}</strong>
-                  <small>{blogReadingMinutes(other.content)} хв читання</small>
-                </span>
-                <ArrowUpRight size={20} aria-hidden="true" />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+    <section className="blog-related" aria-labelledby="blog-related-title">
+      <h2 className="blog-archive-heading" id="blog-related-title">Читайте також</h2>
+      <div className="blog-card-grid">
+        {otherPosts.map(other => <BlogStoryCard key={other.slug} post={other} />)}
+      </div>
     </section>
   );
 }
@@ -230,10 +208,10 @@ export async function generateMetadata({
       follow: true,
     });
   }
-  const topicLabels = findBlogTopics(post.content).map(topic => topic.label);
+  const topicLabels = findBlogTopics(post.title + " " + post.content).map(topic => topic.label);
   const metadata = buildPageMetadata({
-    title: post.title,
-    description: appendSeoContact(post.excerpt),
+    title: blogSearchTitle(post.title),
+    description: blogDescription(post),
     canonicalPath: blogPostPath(post.slug),
     type: "article",
     keywords: [
@@ -243,7 +221,6 @@ export async function generateMetadata({
       ...topicLabels,
     ],
     image: blogSocialImage(post),
-    openGraphTitle: post.title,
   });
   const author = `${getSiteUrl()}/authors/partson`;
   return {
@@ -268,13 +245,14 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
 
   const siteUrl = getSiteUrl();
   const canonicalUrl = `${siteUrl}${blogPostPath(post.slug)}`;
+  const description = blogDescription(post);
   const published = post.publishedAt || post.createdAt;
   const updated = post.updatedAt || published;
   const cover = blogPostCover(post);
   const seoImage = cover?.variants.map(path => new URL(path, siteUrl).href);
 
   const contentBlocks = parseContent(post.content);
-  const topics = findBlogTopics(post.content);
+  const topics = findBlogTopics(post.title + " " + post.content);
   const linkedTopics = new Set<string>();
   const isSameDay = (a?: string, b?: string) =>
     Boolean(a && b) && new Date(a!).toDateString() === new Date(b!).toDateString();
@@ -295,11 +273,14 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
       ? [
           {
             id: `section-${index}`,
-            title: block.text.replace(/\*\*/g, ""),
+            title: blogPlainText(block.text),
             level: block.type,
           },
         ]
       : [],
+  );
+  const illustrations = blogInlineMedia(
+    siteUrl, extraImages, post.extraImageAlts, contentBlocks.filter(block => block.type === "p").length,
   );
   const minutes = blogReadingMinutes(post.content);
   const articleJsonLd = {
@@ -309,11 +290,13 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
     url: canonicalUrl,
     isPartOf: { "@id": `${siteUrl}/blog#blog` },
     headline: post.title,
-    description: post.excerpt,
+    description,
     image: seoImage,
+    associatedMedia: illustrations.length ? illustrations : undefined,
+    isAccessibleForFree: true,
     datePublished: published,
     dateModified: updated,
-    wordCount: post.content.trim().split(/\s+/).filter(word => /[\p{L}\d]/u.test(word)).length,
+    wordCount: blogPlainText(post.content).split(/\s+/).filter(word => /[\p{L}\d]/u.test(word)).length,
     timeRequired: `PT${minutes}M`,
     hasPart: headings.map(({ id, title }) => ({
       "@type": "WebPageElement", name: title, url: `${canonicalUrl}#${id}`,
@@ -354,7 +337,10 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
       isPartOf: { "@id": `${siteUrl}/blog#page` },
       primaryImageOfPage: blogPageImage(siteUrl, post),
       mainEntity: { "@id": articleJsonLd["@id"] },
-      description: post.excerpt,
+      description,
+      datePublished: published,
+      dateModified: updated,
+      publisher: { "@id": `${siteUrl}#organization` },
       breadcrumb: { "@id": `${canonicalUrl}#breadcrumbs` },
     },
   ];
@@ -438,7 +424,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
                   src={cover.src}
                   alt={cover.alt}
                   fill
-                  sizes="100vw"
+                  sizes="(max-width: 767px) 100vw, (max-width: 1486px) 74vw, 1100px"
                   quality={75}
                   loading="eager"
                   fetchPriority="high"
@@ -449,7 +435,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
             <div className="page-shell-inline blog-article-hero-inner">
               <div className="blog-article-intro">
                 <h1 className="font-display">{post.title}</h1>
-                <p className="blog-article-deck">{post.excerpt}</p>
+                {post.excerpt && <p className="blog-article-deck">{post.excerpt}</p>}
                 <div className="blog-article-byline">
                   <Link href="/authors/partson" rel="author">
                     <ShieldCheck size={18} aria-hidden="true" />
@@ -603,22 +589,22 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
                 </Link>
               </div>
             </aside>
-            {/* The optional list can spend eight seconds in Firestore on a
-                cold cache. Stream it after the complete article and its SEO
-                data, with room reserved for the usual three related rows. */}
-            <Suspense fallback={<RelatedBlogPostsFallback />}>
-              <RelatedBlogPosts currentSlug={post.slug} topicPaths={topics.map(topic => topic.href)} />
-            </Suspense>
-            <div className="blog-article-next">
-              <Link href="/blog">
-                <ArrowLeft size={18} aria-hidden="true" />
-                Усі статті блогу
-              </Link>
-              <Link href="/katalog">
-                До каталогу запчастин{" "}
-                <ArrowUpRight size={18} aria-hidden="true" />
-              </Link>
-            </div>
+          </div>
+        </div>
+        <div className="page-shell-inline blog-article-footer">
+          {/* Stream the optional recommendations independently of the article. */}
+          <Suspense fallback={<RelatedBlogPostsFallback />}>
+            <RelatedBlogPosts currentSlug={post.slug} topicPaths={topics.map(topic => topic.href)} />
+          </Suspense>
+          <div className="blog-article-next">
+            <Link href="/blog">
+              <ArrowLeft size={18} aria-hidden="true" />
+              Усі статті блогу
+            </Link>
+            <Link href="/katalog">
+              До каталогу запчастин{" "}
+              <ArrowUpRight size={18} aria-hidden="true" />
+            </Link>
           </div>
         </div>
       </article>

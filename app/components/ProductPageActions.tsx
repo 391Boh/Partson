@@ -5,7 +5,6 @@ import { Check, MessageCircle, Minus, Plus, ShoppingCart, Trash2 } from "lucide-
 
 import { cartQuantityLimit } from "app/lib/cart-quantity";
 import { useCart } from "app/context/CartContext";
-import { pushEcommerceEvent } from "app/lib/gtm";
 
 type ProductPageActionsProps = {
   code: string;
@@ -96,24 +95,6 @@ const ProductPageActions = ({
       category,
       group,
       subGroup,
-    });
-
-    pushEcommerceEvent("add_to_cart", {
-      currency: "UAH",
-      value: priceUah * quantityToAdd,
-      items: [
-        {
-          item_id: code,
-          item_name: name,
-          ...(producer ? { item_brand: producer } : {}),
-          ...(category ? { item_category: category } : {}),
-          ...(group ? { item_category2: group } : {}),
-          ...(subGroup ? { item_category3: subGroup } : {}),
-          ...(article ? { item_variant: article } : {}),
-          price: priceUah,
-          quantity: quantityToAdd,
-        },
-      ],
     });
 
     setJustAdded(true);

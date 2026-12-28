@@ -183,7 +183,8 @@ const Contacts: React.FC<ContactsProps> = ({ onClose }) => {
   ) => {
     const cleanPhone = phone.replace(/\D/g, "");
     pushAnalyticsEvent("contact_click", {
-      contact_method: action,
+      // Same names as the site-wide delegated tracking (marketing-attribution).
+      contact_method: action === "call" ? "phone" : action,
       placement: "contacts_modal",
       contact_role: role,
     });
@@ -321,9 +322,10 @@ const Contacts: React.FC<ContactsProps> = ({ onClose }) => {
                             <a
                               href={`tel:+${c.phone.replace(/\D/g, "")}`}
                               className="cw-contact-number"
+                              data-analytics-contact="manual"
                               onClick={() =>
                                 pushAnalyticsEvent("contact_click", {
-                                  contact_method: "call",
+                                  contact_method: "phone",
                                   placement: "contacts_modal",
                                   contact_role: c.role,
                                 })

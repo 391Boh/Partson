@@ -1,5 +1,6 @@
-
+import Link from "next/link";
 import type { RelatedProductCardItem } from "app/lib/product-related";
+import { buildProductPath } from "app/lib/product-url";
 import type { RegisterAnalog } from "app/lib/product-register-analogs";
 
 // People search parts by number: the maker's article, a cross-reference code,
@@ -87,27 +88,53 @@ export default function ProductCrossReferences({
   for (const code of crossReferenceCodes) addNumber(code, "");
   for (const item of analogItems) addNumber(item.article, item.producer || "");
   const shownNumbers = numbers.slice(0, MAX_NUMBERS);
+  // A number we sell links to its product page: a plain, followed link
+  // crawlers can use (the catalog search is disallowed in robots.txt).
+  const ownProducts = new Map<string, RelatedProductCardItem>();
+  for (const item of analogItems) {
+    const key = compactCode(item.article).toLowerCase();
+    if (key && !ownProducts.has(key)) ownProducts.set(key, item);
+  }
   if (shownNumbers.length === 0 && spellings.length === 0) return null;
 
-  // Search pages are noindex,follow; nofollow keeps crawlers on product URLs.
+  // Numbers we don't sell open the catalog search (noindex, disallowed in
+  // robots.txt): nofollow keeps crawlers on product URLs.
   return (
     <div className="product-analog-numbers">
       {shownNumbers.length ? (
         <div className="product-analog-numbers-row">
           <p className="product-analog-numbers-label">Аналоги та крос-номери</p>
           <ul className="product-analog-code-list">
-            {shownNumbers.map(({ number, brand }) => (
-              <li key={number}>
-                <a
-                  href={`/katalog?search=${encodeURIComponent(number)}&filter=all`}
-                  rel="nofollow"
-                  title={`Шукати ${number} у каталозі`}
-                >
+            {shownNumbers.map(({ number, brand }) => {
+              const label = (
+                <>
                   {brand ? <span className="product-analog-code-brand">{brand}</span> : null}
                   {number}
-                </a>
-              </li>
-            ))}
+                </>
+              );
+              const own = ownProducts.get(compactCode(number).toLowerCase());
+              return (
+                <li key={number}>
+                  {own ? (
+                    <Link
+                      href={buildProductPath({ code: own.code, article: own.article, name: own.name, producer: own.producer })}
+                      prefetch={false}
+                      title={`${own.producer ? `${own.producer} ` : ""}${own.article} — ціна й наявність`}
+                    >
+                      {label}
+                    </Link>
+                  ) : (
+                    <a
+                      href={`/katalog?search=${encodeURIComponent(number)}&filter=all`}
+                      rel="nofollow"
+                      title={`Шукати ${number} у каталозі`}
+                    >
+                      {label}
+                    </a>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </div>
       ) : null}

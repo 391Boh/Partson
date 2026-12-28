@@ -30,7 +30,7 @@ export async function generateImageMetadata({
       id: "card",
       size,
       contentType,
-      alt: resolved ? `${resolved.pageHeading} — PartsON, Львів` : "PartsON — магазин автозапчастин у Львові",
+      alt: resolved?.seoTitle ?? "PartsON — магазин автозапчастин у Львові",
     },
   ];
 }

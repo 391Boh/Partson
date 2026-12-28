@@ -8,7 +8,7 @@ process.env.NEXT_PUBLIC_SITE_URL = "https://partson.shop";
 process.env.SITE_CONTENT_LAST_MODIFIED = "2099-01-01";
 delete process.env.NEXT_PUBLIC_SITE_CONTENT_LAST_MODIFIED;
 const { getConfiguredSitemapLastModified } = load("../app/lib/sitemap-dates.ts");
-const { informationSections, getInformationHeroPhoto } = load("../app/inform/section-config.ts");
+const { informationSections, getInformationMetadata, getInformationHeroPhoto } = load("../app/inform/section-config.ts");
 const { directorySeoImage } = load("../app/lib/directory-seo-image.ts");
 const { getInformationSitemapEntries, getOtherPagesSitemapEntries } = load("../app/lib/sitemap-sections.ts");
 const information = await getInformationSitemapEntries();
@@ -19,7 +19,17 @@ assert.equal(firstImage("/auto"), directorySeoImage("auto").url);
 assert.match(firstImage("/"), /^\/storefront\/photos\//);
 assert.match(firstImage("/partnership"), /^\/images\/partnership-/);
 assert.equal(pages.find(page => page.path === "/nove-nadkhodzhennya").images.length, 3);
-for (const { key } of informationSections) {
+const titles = new Set(), descriptions = new Set();
+for (const { key, seoDescription } of informationSections) {
+  const metadata = getInformationMetadata(key);
+  assert.equal(metadata.alternates.canonical, `/inform/${key}`);
+  assert.equal(metadata.openGraph.url, metadata.alternates.canonical);
+  assert.equal(metadata.description, seoDescription);
+  assert.ok(metadata.description.length <= 160 && metadata.description.endsWith("."));
+  assert.ok(metadata.title.absolute.length <= 60);
+  assert.ok(!titles.has(metadata.title.absolute) && !descriptions.has(metadata.description), key);
+  titles.add(metadata.title.absolute);
+  descriptions.add(metadata.description);
   const page = information.find(item => item.path === `/inform/${key}`);
   assert.equal(page.images[0].loc, getInformationHeroPhoto(key).src);
 }

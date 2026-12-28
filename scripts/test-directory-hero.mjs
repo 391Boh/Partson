@@ -2,23 +2,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { build, stop } from 'esbuild';
-import { buildCriticalCss } from './build-critical-css.mjs';
 const { chromium } = await import(process.argv[2] || './test-browser.mjs');
 const require = createRequire(import.meta.url);
 const css = readFileSync('public/styles/dev-site.css', 'utf8');
-assert(buildCriticalCss(css, 'directory').css.includes('.directory-loading-list'));
 const fixture = await build({
   stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
     import React,{useState} from 'react';import{createRoot}from'react-dom/client';
     import Hero from './app/components/CatalogHubHero';
     import Bar from './app/components/DirectoryControlBarClient';
-    import Loading from './app/components/CatalogDirectoryLoading';
     import{CarFront}from'lucide-react';
     const names={auto:'Підбір автозапчастин за маркою і моделлю авто',groups:'Категорії автозапчастин',manufacturers:'Виробники автозапчастин'};
     const items=Array.from({length:32},(_,i)=>({key:String(i),href:'/auto/test-'+i,label:'Марка '+i,logo:true,
       image:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="30" height="30"/%3E'}));
     function App(){const[current,setCurrent]=useState('auto');window.navigateDirectory=next=>{history.pushState({},'', '/'+next);setCurrent(next)};
-      return <main className="site-main"><Bar section={current} items={location.search.includes('loading')?[]:items}/>{location.search.includes('loading')?<Loading current={current}/>:<div className="catalog-directory-page"><div className="catalog-hub-stage"><Hero current={current} title={names[current]} description="Оберіть розділ, знайдіть потрібні товари та перевірте сумісність перед замовленням." badge="" icon={CarFront}/></div></div>}</main>;
+      return <main className="site-main"><Bar section={current} items={items}/>{<div className="catalog-directory-page"><div className="catalog-hub-stage"><Hero current={current} title={names[current]} description="Оберіть розділ, знайдіть потрібні товари та перевірте сумісність перед замовленням." badge="" icon={CarFront}/></div></div>}</main>;
     }createRoot(document.getElementById('root')).render(<App/>);
   ` }, bundle: true, write: false, platform: 'browser', jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' },
@@ -95,13 +92,8 @@ try {
     assert(await first.evaluate(el => el === document.activeElement));
     await page.keyboard.press('ArrowRight');
     assert(await rail.getByRole('link').nth(1).evaluate(el => el === document.activeElement));
-    await page.goto('http://directory.test/auto?loading');
-    await page.locator('[aria-busy="true"]').waitFor();
-    assert.equal(await page.locator('main').count(), 1, 'The loading boundary keeps a single main landmark');
-    assert.equal(await page.getByRole('status').textContent(), 'Завантаження автомобілів');
-    assert.equal(await page.locator('.dir-bar__section').count(), 3, 'Shared navigation remains usable during loading');
     assert.deepEqual(errors, []);
-    console.log(`PASS directory hero ${width}px: shared control bar, three sections, focus, targets, mask, reduced motion and one main during loading`);
+    console.log(`PASS directory hero ${width}px: shared control bar, three sections, focus, targets, mask, reduced motion and one main`);
     await page.close();
   }
 } finally { await browser.close(); stop(); }

@@ -74,7 +74,7 @@ export default function InformationMotion({ children, className }: { children: R
         spy?.disconnect();
         const line = Math.round(Math.max(144, window.innerHeight * 0.28));
         spy = new IntersectionObserver(() => {
-          const active = sections.filter(section => section.getBoundingClientRect().top <= line + 1).at(-1);
+          const active = sections.filter(section => section.getBoundingClientRect().top <= line + 2).at(-1);
           markCurrent(active?.id ?? sections[0]?.id ?? "");
         }, { rootMargin: `-${line}px 0px ${line + 2 - window.innerHeight}px 0px` });
         sections.forEach(section => spy?.observe(section));

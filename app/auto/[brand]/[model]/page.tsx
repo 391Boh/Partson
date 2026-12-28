@@ -204,7 +204,9 @@ const buildModelTitle = (brand: string, model: string, facts: ModelSeoFacts) => 
 
 const buildModelGroupsDescription = (brand: string, model: string, facts: ModelSeoFacts) => {
   const years = formatModelYears(facts.years);
-  const note = [generationCode(brand, model), years].filter(Boolean).join(", ");
+  // The description has room for the name people type ("Golf 6"), which
+  // the title leaves out to keep the years.
+  const note = [marketModelAlias(brand, model), years].filter(Boolean).join(", ");
   const car = `${formatCarBrandWithCyrillic(brand)} ${displayModel(model)}${note ? ` (${note})` : ""}`;
   if (facts.products === 0) {
     return `Запчастини для ${car}: підбір деталей за моделлю та VIN, оригінали й аналоги з цінами в каталозі PartsON. Доставка по Україні, самовивіз у Львові.`;
