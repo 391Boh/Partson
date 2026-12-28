@@ -7,6 +7,7 @@ import {
   toPriceUah,
 } from "app/lib/catalog-server";
 import { buildProductPhotoPath } from "app/lib/product-image-variant-path";
+import { resolveMerchantFeedImages } from "app/lib/merchant-feed-images";
 import {
   getAllProductSitemapEntries,
   type ProductSitemapEntry,
@@ -485,8 +486,10 @@ const toGoogleMerchantFeedItem = (
   // image the policy prohibits and risks item- or account-level
   // disapprovals. Drop them from the ads feed instead; that same fallback
   // is still a reasonable on-site browsing compromise (used elsewhere via
-  // getProductImagePath), just not fit for an ads feed.
-  if (entry.hasPhoto !== true) return null;
+  // getProductImagePath), just not fit for an ads feed. A product whose
+  // only photos are its own gallery uploads stays in (see
+  // resolveMerchantFeedImages).
+  if (entry.hasPhoto !== true && !galleryImages.get(code)?.length) return null;
 
   const supplierOrder = !(entry.quantity > 0) && supplierCodes.has(code);
 
@@ -502,7 +505,13 @@ const toGoogleMerchantFeedItem = (
   };
   // Same stable URL as the product's JSON-LD, og:image and image sitemap, so
   // Merchant Center and Search see one URL per photo.
-  const imagePath = buildProductPhotoPath(productInput);
+  const images = resolveMerchantFeedImages({
+    siteUrl,
+    hasCatalogPhoto: entry.hasPhoto === true,
+    catalogPhotoPath: buildProductPhotoPath(productInput),
+    gallery: galleryImages.get(code),
+  });
+  if (!images) return null;
 
   // Brand + article first: buyers on Shopping search by exactly that
   // ("bosch 0986424815"), and Google's own matching against its GTIN/MPN
@@ -518,13 +527,8 @@ const toGoogleMerchantFeedItem = (
     title,
     description: buildProductDescription({ ...entry, producer }, supplierOrder),
     link: `${siteUrl}${buildProductPath(productInput)}`,
-    imageLink: `${siteUrl}${imagePath}`,
-    additionalImageLinks: (galleryImages.get(code) ?? [])
-      .map((url) =>
-        url.startsWith("/") ? `${siteUrl}${url}` : /^https:\/\//i.test(url) ? url : ""
-      )
-      .filter(Boolean)
-      .slice(0, 10),
+    imageLink: images.imageLink,
+    additionalImageLinks: images.additionalImageLinks,
     // Supplier stock ships within SUPPLIER_HANDLING_DAYS (declared in this
     // item's shipping); vehicle parts off the shelf are ordered from
     // distributors (backorder); see offer-availability.ts.
@@ -643,8 +647,11 @@ export const getGoogleMerchantFeedSnapshot = async (options?: {
   ]);
   if (euroRate == null) throw new Error("Cannot publish Merchant prices without a confirmed exchange rate");
   // The cron job also refreshes the organic sitemap. Only photographed
-  // products can enter Merchant pricing, XML and availability processing.
-  const entries = catalogEntries.filter(entry => entry.hasPhoto === true);
+  // products (1C photo or own gallery uploads) can enter Merchant pricing,
+  // XML and availability processing.
+  const entries = catalogEntries.filter(
+    entry => entry.hasPhoto === true || Boolean(galleryImages.get((entry.code || "").trim())?.length)
+  );
 
   const maxItems =
     typeof requestedMaxItems === "number" &&

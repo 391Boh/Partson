@@ -96,16 +96,17 @@ assert(api.isSearchArticleAllowed(variant, "   "), "Browsing keeps all articles"
 assert(api.isSearchArticleAllowed({ article: "09.9772-11" }, "09977211"), "Other separators stay searchable");
 assert(api.isSearchArticleAllowed({}, "фільтр"), "Products without an article stay searchable");
 
-assert.deepEqual(codes(await collect("OP570")), ["0100", "0102", "0103"]);
-assert.equal((await search("OP570")).totalCount, 3, "Upstream totals must be recomputed after filtering");
-assert.deepEqual(codes(await collect("OP570", { searchFilter: "article" })), ["0100", "0102"]);
-assert.deepEqual(codes(await collect("щз570")), ["0100", "0102", "0103"]);
+// OP570 is neither OP570OF nor a list naming only OP570/1 (0103).
+assert.deepEqual(codes(await collect("OP570")), ["0100"]);
+assert.equal((await search("OP570")).totalCount, 1, "Upstream totals must be recomputed after filtering");
+assert.deepEqual(codes(await collect("OP570", { searchFilter: "article" })), ["0100"]);
+assert.deepEqual(codes(await collect("щз570")), ["0100"]);
 assert.equal((await search("щз570")).correctedQuery, "op570");
 for (const [searchFilter, query] of Object.entries({ all: "фільтр", name: "фільтр", producer: "FILTRON", description: "Golf", code: "0000" })) {
   withoutSlashes(await collect(query, { searchFilter }));
 }
-assert.deepEqual(codes(await collect("OP570", { sortOrder: "asc" })), ["0102", "0103", "0100"]);
-assert.deepEqual(codes(await collect("OP570", { sortOrder: "desc" })), ["0100", "0103", "0102"]);
+assert.deepEqual(codes(await collect("OP570", { sortOrder: "asc" })), ["0100"]);
+assert.deepEqual(codes(await collect("OP570", { sortOrder: "desc" })), ["0100"]);
 const exactCodes = ["0000", "0200", "0201"];
 const withAnalogs = [...exactCodes, "0101", "0103"];
 assert.deepEqual(codes(await collect("OP570/1")), withAnalogs);
@@ -187,15 +188,15 @@ for (const rank of [false, true]) {
   for (let page = 0; page < 10; page++) {
     const result = await api.searchCatalogIndex("OP570", { filter: "all", limit: 2, rank, offset, afterCode });
     assert(result);
-    assert.equal(result.totalCount, 4, "Only the eligible analog contributes to the count");
+    assert.equal(result.totalCount, 2, "Only the eligible analog contributes to the count");
     withoutSlashes(result.items);
     found.push(...result.items);
     if (!result.hasMore) break;
     offset += result.items.length;
     afterCode = result.items.at(-1).code;
   }
-  assert.equal(new Set(codes(found)).size, 4);
-  assert.deepEqual(codes(found).sort(), ["0100", "0101", "0102", "0103"]);
+  assert.equal(new Set(codes(found)).size, 2);
+  assert.deepEqual(codes(found).sort(), ["0100", "0101"]);
   if (rank) assert.equal(found[0].article, "OP570", "Exact articles lead quick suggestions");
 }
 const facets = await api.searchCatalogIndex("фільтр", { filter: "all", limit: 16, rank: true });
@@ -220,7 +221,7 @@ for (const extra of [{}, { sortOrder: "asc" }, { producer: "FILTRON" }, { group:
   withoutSlashes(result.items);
   assert.equal(result.totalCount, result.items.length);
 }
-assert.deepEqual(codes((await listing("OP570")).items), ["0100", "0102", "0103", "0101"]);
+assert.deepEqual(codes((await listing("OP570")).items), ["0100", "0101"]);
 assert.deepEqual(codes((await listing("OP570/1")).items), withAnalogs);
 assert.deepEqual(codes((await listing("ap149/1", { producer: "MAHLE" })).items), ["0301"]);
 assert.deepEqual(codes((await listing("REG123/1")).items), ["0301", "0302"]);
@@ -318,5 +319,145 @@ const promo = await post({ promoOnly: true, searchQuery: "OP570", limit: 100 });
 withoutSlashes(promo.items);
 assert.equal(promo.totalCount, 1);
 assert.equal((await post({ promoOnly: true, searchQuery: "", limit: 100 })).totalCount, 2);
+
+
+// ── Production regression, 28.12: the 18 products partson.shop returned for
+// "AP149" (names verbatim). None has the article AP149 or AP1491; they only
+// list fractional FILTRON numbers. Every result must be explained by the
+// exact number typed — never by a part of AP149/1 or a compaction to AP1491.
+const real = [
+  ["00-00001770", "B2W030PR", "JC PREMIUM", "Фільтр JC PREMIUM B2W030PR (AP149/3)"],
+  ["00-00001878", "B2S006PR", "JC PREMIUM", "Фільтр JC PREMIUM B2S006PR (LX1080/ AP149/4)"],
+  ["00-00001883", "AF1612", "ALPHA", "Фільтр повітряний OCTAVIA GOLF IV (AP149/1/LX1835/AF1612/LX684/RF1554FSWB/1J0129620/8L0133837B)"],
+  ["00-00001947", "LX684", "MAHLE", "Фільтр MAHLE LX684 (AP149/1)"],
+  ["00-00003137", "LX684.", "KNECHT", "Фільтр KNECHT LX684 (AP149/1)"],
+  ["00-00003565", "B2W031PR", "JC PREMIUM", "Фільтр JC PREMIUM B2W031PR (AP149/2-2X)"],
+  ["00-00004083", "WH100", "WUNDER", "Фільтр WUNDER WH100 (AP149/1)"],
+  ["00-00005082", "WA6773", "WIX", "Фільтр повітряний TOURAN 02- (AP149/6/B2W033PR/LX1455/A1152/WA6773/ADV182266)"],
+  ["00-00005186", "B2W033PR", "JC PREMIUM", "Фільтр повітряний TOURAN 02- (AP149/6/B2W033PR/LX1455/A1152/WA6773/ADV182266)"],
+  ["00-00005285", "LX2093", "KNECHT", "Фільтр KNECHT LX2093 (AP149/10)"],
+  ["00-00005303", "AF1635", "ALPHA", "Фільтр повітряний FABIA GOLF 99-(AP149/3/LX977D/036129620D/A1131/WA6688/AF1635)"],
+  ["00-00005887", "AF1818", "ALPHA", "Фільтр ALPHA  AF1818 (LX2093/ AP149/10)"],
+  ["00-00005945", "103056", "SOLGY", "Фільтр SOLGY 103056 (AP149/3/ LX977D)"],
+  ["00-00006321", "AF1613", "ALPHA", "Фільтр повітряний POLO FABIA 01-(LX1080/ AP149/4/AF1613/A1135/03E129620/WA6762/C3093/1/VAL585113)"],
+  ["00-00006695", "103042", "SOLGY", "Фільтр SOLGY 103042 (AP149/5/ LX684/ AP149/1)"],
+  ["00-00007609", "AF1846", "ALPHA", "Фільтр ALPHA  AF1846 (LX925/S/ AP149/2-2X)"],
+  ["РТ-00000925", "RF1554FSWB", "GOODREM", "Фільтр повітряний OCTAVIA GOLF IV (AP149/1/LX1835/AF1612/LX684/RF1554FSWB/1J0129620/8L0133837B)"],
+  ["РТ-00001046", "AF1830", "ALPHA", "Фільтр повітряний GOLF TOURAN 03- (AF1830/ AP149/7 /WA9473/LX1643/A1216/03C129620 )"],
+  // Synthetic controls: a real AP1491 and an unrelated filter.
+  ["ZZ-AP1491", "AP1491", "TEST", "Фільтр TEST AP1491 (ZX9001)"],
+  ["ZZ-ZX9001", "ZX9001", "TEST", "Фільтр TEST ZX9001"],
+  ["ZZ-OTHER", "OC90", "KNECHT", "Фільтр KNECHT OC90 (WL7129)"],
+].map(([code, article, producer, name]) => ({ ...product(code, article, name, producer), Описание: `Аналоги: ${name.match(/\((.*)\)/)?.[1] ?? ""}` }));
+const realGroups = [
+  { n: ["AP149/1", "LX684", "WH100", "AF1612"], c: ["00-00001947"] },
+  { n: ["AP149/10", "LX2093", "AF1818"], c: ["00-00005285"] },
+  { n: ["AP149/3", "LX977D", "103056"], c: ["00-00005945"] },
+];
+const realApi = loadCatalogSearch(async (_, { body }) => {
+  if (body.Дія === "НомериДляПошуку") return { status: 200, text: JSON.stringify({ success: true, groups: realGroups }) };
+  // 1C's own lookup is fuzzy: it returns every row and the pipeline must decide.
+  const rows = real.filter((p) => !body.ПослеКода || p.Код > body.ПослеКода);
+  const items = rows.slice(0, body.Лимит);
+  const more = rows.length > items.length;
+  return { status: 200, text: JSON.stringify({ success: true, items, total_count: real.length, has_more: more, next_cursor: more ? items.at(-1).Код : "" }) };
+});
+// Independent oracle: the number through which an item may answer `query`.
+const key = (value) => value.toUpperCase().replace(/[\s.]+/g, "");
+const listed = (name) => (name.match(/\(([^)]*)\)/)?.[1] ?? "").split(/\s*\/\s*(?=[A-Z0-9]{4,}|[A-Z]+\d)/i).map(key);
+const reasons = (query) => {
+  const q = key(query);
+  const byCode = new Map(real.map((p) => [p.Код, p]));
+  const exact = real.filter((p) => key(p.НомерПоКаталогу) === q || listed(p.Наименование).includes(q));
+  const why = new Map(exact.map((p) => [p.Код, key(p.НомерПоКаталогу) === q ? `article ${q}` : `lists ${q}`]));
+  for (const source of exact) {
+    for (const other of byCode.values()) {
+      if (why.has(other.Код)) continue;
+      const linked = listed(source.Наименование).includes(key(other.НомерПоКаталогу)) ||
+        listed(other.Наименование).includes(key(source.НомерПоКаталогу)) ||
+        realGroups.some((g) => g.n.map(key).includes(q) && (g.c.includes(other.Код) || g.n.map(key).includes(key(other.НомерПоКаталогу))));
+      if (linked) why.set(other.Код, `analog of ${source.НомерПоКаталогу}`);
+    }
+  }
+  return why;
+};
+const expectations = {
+  "AP149": [], "ap 149": [], "AP1491": ["ZZ-AP1491", "ZZ-ZX9001"], "AP14/91": [], "AP149/01": [], "AP149/2": [],
+  "AP149/1": ["00-00001883", "00-00001947", "00-00003137", "00-00004083", "00-00006695", "РТ-00000925"],
+  " ap149/1 ": ["00-00001883", "00-00001947", "00-00003137", "00-00004083", "00-00006695", "РТ-00000925"],
+  "AP149/10": ["00-00005285", "00-00005887"],
+  "AP149/2-2X": ["00-00003565", "00-00007609"],
+  // WH100 shares the register group of LX684.
+  "LX684": ["00-00001883", "00-00001947", "00-00003137", "00-00004083", "00-00006695", "РТ-00000925"],
+};
+const realListing = (searchQuery, extra = {}) => realApi.listCatalogFromSnapshot({
+  searchQuery, searchFilter: "all", group: "", subcategory: "", producer: "",
+  selectedCategories: [], expandHierarchy: false, vehicle: null, sortOrder: "none", nameSort: "none",
+  pricedOnly: false, withPhoto: false, inStock: false, priceFrom: null, priceTo: null, offset: 0, limit: 100, ...extra,
+});
+const realLive = async (searchQuery, searchFilter = "all") => {
+  const found = [];
+  let cursor = "";
+  for (let page = 1; page < 30; page++) {
+    const result = await realApi.fetchCatalogProductsByQuery({ searchQuery, searchFilter, page, limit: 5, cursor,
+      forceAllgoodsSource: true, includePriceEnrichment: false, retries: 0 });
+    found.push(...result.items);
+    if (!result.hasMore) return found;
+    cursor = result.nextCursor;
+  }
+  assert.fail("live search did not terminate");
+};
+await realApi.searchCatalogIndex("warm", { filter: "all", limit: 1 });
+for (const [query, expected] of Object.entries(expectations)) {
+  const sources = {
+    index: (await realApi.searchCatalogIndex(query, { filter: "all", limit: 100 }))?.items,
+    suggestions: (await realApi.searchCatalogIndex(query, { filter: "all", limit: 100, rank: true }))?.items,
+    articleFilter: (await realApi.searchCatalogIndex(query, { filter: "article", limit: 100 }))?.items,
+    listing: (await realListing(query))?.items,
+    live: await realLive(query),
+  };
+  const why = reasons(query);
+  for (const [source, items] of Object.entries(sources)) {
+    // A miss in the warm index falls through to the live path (null).
+    if (items == null) continue;
+    const got = codes(items);
+    for (const code of got) assert(why.has(code), `${source} "${query}" returned ${code} through no exact number`);
+    if (source === "live" && expected.length > 0 && !hasSlash(query)) {
+      // The live path has no analog index: exact matches only.
+      assert.deepEqual(got.filter((c) => why.get(c)?.startsWith("analog")), [], `${source} ${query}`);
+      continue;
+    }
+    if (source === "live" && hasSlash(query)) { assert(got.every((c) => expected.includes(c)), `${source} ${query}`); continue; }
+    if (source === "listing") {
+      // The listing reads name lists only, not the 1C register.
+      assert(got.every((c) => expected.includes(c)), `${source} ${query}`);
+      assert(expected.filter((c) => !why.get(c)?.startsWith("analog")).every((c) => got.includes(c)), `${source} ${query}`);
+      continue;
+    }
+    assert.deepEqual([...got].sort(), [...expected].sort(), `${source} "${query}"`);
+  }
+}
+function hasSlash(query) { return /[/\\]/.test(query); }
+assert.equal((await realApi.searchCatalogIndex("AP149", { filter: "all", limit: 10 })), null, "No exact AP149: the index defers to 1C, which also finds nothing");
+assert.deepEqual(codes(await realLive("AP149")), []);
+assert.deepEqual(codes(await realLive("AP149", "name")), []);
+assert.deepEqual(codes(await realLive("AP149", "description")), []);
+assert.deepEqual(codes(await realLive("AP1491", "name")), ["ZZ-AP1491"]);
+// The cross-number register must not answer a non-slash query through a fractional number.
+assert(!realApi.matchesCrossNumbers(["ap149/1", "lx684"], "AP149"));
+assert(!realApi.matchesCrossNumbers(["ap149/1", "lx684"], "AP1491"));
+assert(realApi.matchesCrossNumbers(["ap149/1", "lx684"], "lx 684"));
+// The tokenizer: a slash is an article suffix or a list separator.
+assert.deepEqual([...realApi.codeWords("(AP149/1/WH100)")], ["ap149/1", "", "wh100", ""]);
+assert.deepEqual([...realApi.codeWords("(AP149/5/ LX684/ AP149/1)")], ["ap149/5", "", "lx684", "", "ap149/1", ""]);
+assert.deepEqual([...realApi.codeWords("(LX925/S/ AP149/2-2X)")], ["lx925/s", "", "ap149/22x", ""]);
+assert.deepEqual([...realApi.codeWords("Фільтр IMP 220735 (C3093/1/VAL585113)")], ["imp", "220735", "", "c3093/1", "", "val585113", ""]);
+assert(realApi.listsCode(realApi.codeWords("Фільтр IMP 220735"), "imp220735"));
+assert(!realApi.listsCode(realApi.codeWords("(AP 149 / 1)"), "ap149"));
+assert(!realApi.listsCode(realApi.codeWords("(AP 149 / 1)"), "ap1491"));
+assert(realApi.listsCode(realApi.codeWords("(AP 149 / 1)"), "ap149/1"));
+assert(!realApi.listsCode(realApi.codeWords("(AP149/10)"), "ap149/1"));
+assert(!realApi.listsCode(realApi.codeWords("(AP149/1)"), "ap149/01"));
+console.log("Production AP149 regression passed: AP149, AP1491, AP149/1, /10, /01, /2, /2-2X across index, suggestions, listing and live 1C path.");
 
 console.log("Search slash rules passed: all fields, fuzzy batches, totals, cursor pages, sorts, layout/spelling, analogs, facets, ranked suggestions, legacy source and empty-query browsing.");

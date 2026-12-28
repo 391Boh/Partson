@@ -60,6 +60,7 @@ const feed = load('app/lib/google-merchant-feed.ts', {
   'server-only': {}, 'app/lib/catalog-server': catalog,
   'app/lib/product-identifiers': load('app/lib/product-identifiers.ts', {}),
   'app/lib/product-image-variant-path': { buildProductPhotoPath: ({ code }) => `/product-image/${code}/photo/${code}.webp` },
+  'app/lib/merchant-feed-images': load('app/lib/merchant-feed-images.ts', { './product-image-constants': load('app/lib/product-image-constants.ts', {}) }),
   'app/lib/product-sitemap': { getAllProductSitemapEntries: async () => entries },
   'app/lib/catalog-label-format': { fixCatalogSpelling: value => value, formatCatalogLabel: value => value },
   'app/lib/product-seo-copy': { buildFitmentSummary: () => '' },

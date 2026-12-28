@@ -14,12 +14,14 @@ export type AnalogIndex<T extends AnalogIndexProduct> = {
 // A code named by this many lists is generic, not one part.
 const MAX_ANALOG_GROUP_SIZE = 40;
 
+// Punctuation and spaces are cosmetic, the article slash is not: AP149/1,
+// AP1491 and AP14/91 are three different parts, never one analog group.
 export const compactAnalogKey = (value: string | null | undefined) =>
-  (value || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+  (value || "").toUpperCase().replace(/[^0-9A-Z/\\]/g, "");
 
 // Real part numbers carry a digit and a few characters; "A", "12" or a
 // size never link two parts.
-const isLinkingKey = (key: string) => key.length >= 4 && /\d/.test(key);
+const isLinkingKey = (key: string) => key.replace(/[/\\]/g, "").length >= 4 && /\d/.test(key);
 
 // For a slash query only whitespace and case are cosmetic. The ordinary
 // compact index would join AP149/1 with AP1491 and AP14/91.

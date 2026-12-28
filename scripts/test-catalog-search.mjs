@@ -65,14 +65,15 @@ async function collect(query, extra = {}) {
   assert.fail("Pagination did not terminate");
 }
 
-assert.deepEqual(await collect("OC90"), ["001", "002", "003", "004"]);
-assert.deepEqual(await collect("OC90", { searchFilter: "article" }), ["001", "003"]);
+// OC90OF is another article: a query with letters names one whole code.
+assert.deepEqual(await collect("OC90"), ["001", "002", "004"]);
+assert.deepEqual(await collect("OC90", { searchFilter: "article" }), ["001"]);
 assert.deepEqual(await collect("OC90", { searchFilter: "name" }), ["001", "002"]);
 assert.deepEqual(await collect("BOSCH"), ["002", "005"]);
 assert.deepEqual(await collect("Golf 4"), ["005"]);
-assert.deepEqual(await collect("OC90", { sortOrder: "asc" }), ["002", "001", "003", "004"]);
-assert.deepEqual(await collect("OC90", { sortOrder: "desc" }), ["003", "001", "002", "004"]);
-assert.deepEqual(await collect("щс90"), ["001", "002", "003", "004"]);
+assert.deepEqual(await collect("OC90", { sortOrder: "asc" }), ["002", "001", "004"]);
+assert.deepEqual(await collect("OC90", { sortOrder: "desc" }), ["001", "002", "004"]);
+assert.deepEqual(await collect("щс90"), ["001", "002", "004"]);
 assert.equal((await search("щс90")).correctedQuery, "oc90");
 assert.deepEqual(await collect("фшдвддunlikely"), []);
 assert.deepEqual(await collect("filtr"), ["001", "002", "003", "005"]);
@@ -178,7 +179,8 @@ products = [
   product("007", "Деталь", "FE309701"),
 ];
 const numericCodes = ["001", "002", "003", "006", "007"];
-assert.deepEqual(await collect("fe30970"), ["001", "002", "003", "007"]);
+// FE309701 is another article: the full number with letters matches whole.
+assert.deepEqual(await collect("fe30970"), ["001", "002", "003"]);
 assert.deepEqual(await collect("30970"), numericCodes);
 assert.deepEqual(await collect("3097"), numericCodes);
 assert.deepEqual(await collect("30970", { searchFilter: "article" }), ["001", "006", "007"]);

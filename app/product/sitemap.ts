@@ -59,8 +59,10 @@ export default async function sitemap(props: {
   try {
     entries = await getPricedProductEntriesBySitemapId(id);
   } catch (error) {
+    // Rethrow: an outage must not be cached as an empty file for an hour.
+    // ISR keeps serving the last good version of this partition instead.
     console.error(`Failed to build product sitemap for id "${id}"`, error);
-    return [];
+    throw error;
   }
 
   const [euroRate, galleryImages] = await Promise.all([

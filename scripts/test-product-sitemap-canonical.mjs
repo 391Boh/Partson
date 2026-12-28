@@ -11,7 +11,7 @@ let entries = [product("A", "A1"), product("B", "B1"), product("C", "C1"), produ
 entries[0].gtin = "4006381333931";
 let now = 1_000_000;
 let reads = 0;
-const env = { PRODUCT_SITEMAP_MAX_ITEMS: "2" };
+const env = { PRODUCT_SITEMAP_MAX_ITEMS: "2", PRODUCT_SITEMAP_PARTITIONS: "2" };
 let scans = 0;
 const catalog = {
   fetchCatalogProductsByQuery: async options => {
@@ -42,9 +42,8 @@ const batches = await Promise.all(ids.map(({ id }) => api.getPricedProductEntrie
 const canonical = batches.flat().map(buildProductPath);
 assert.equal(canonical.length, 3);
 assert.equal(new Set(canonical).size, canonical.length, "Canonical duplicates are removed across chunks");
-assert.equal(batches[0].length, 2);
-assert.equal(batches[0][0].gtin, entries[0].gtin, "Keep barcodes for the Product schema on snapshot reads");
-assert.equal(batches[1].length, 1);
+assert.equal(batches.flat().find(item => item.code === "A").gtin, entries[0].gtin, "Keep barcodes for the Product schema on snapshot reads");
+assert(!batches.flat().some(item => item.code === "DUPLICATE-A"), "The first record owns a shared canonical URL");
 assert.equal((await api.getAllProductSitemapEntries()).length, 4, "Sitemap deduplication does not mutate the source snapshot");
 const warmReads = reads;
 await api.getPricedProductSitemapIds();

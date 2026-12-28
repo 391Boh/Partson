@@ -46,9 +46,11 @@ const field = (product, query) => ["name", "article", "code", "description"].som
 assert(!field(listed, "712"), "a number inside another code is not a match");
 assert(!field(listed, "W 712"), "letters and digits from different codes are not a match");
 assert(field(listed, "LMI26712") && field(listed, "lmi 26712"), "a listed code, spaced or not");
-assert(field(filter, "W712"), "plain references remain searchable");
+assert(!field(filter, "W712") && !field(filter, "W71275"), "a part or compaction of W712/75 is not a match");
+assert(field(filter, "LS370") && field(filter, "OC405/3") === false, "plain listed codes stay searchable; slash queries use the article");
 assert(!field(filter, "W 712/75") && !field(filter, "OP570/1"), "a slash requires the actual article");
-assert(field(filter, "фільтр OP570"), "a word plus a code");
+assert(field(filter, "фільтр LS370"), "a word plus a code");
+assert(!field(filter, "фільтр OP570"), "OP570 is not OP570/1");
 assert(!field(filter, "фільтр OP5709"), "every code token must be listed");
 assert(s.matchesSearchField(item("00-00002551", "x"), "2551", "code"), "the end of the 1C code");
 assert(!s.matchesSearchField(item("00-00007120", "x"), "712", "code"), "not a number inside the 1C code");

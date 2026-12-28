@@ -108,8 +108,8 @@ const shouldUseProductSitemapSnapshot = () =>
 
 let productSitemapEntryBatchesMemory: ProductSitemapEntry[][] | null = null;
 let productSitemapEntryBatchesPromise: Promise<ProductSitemapEntry[][]> | null = null;
-let pricedProductSitemapEntryBatchesMemory: ProductSitemapEntry[][] | null = null;
-let pricedProductSitemapEntryBatchesPromise: Promise<ProductSitemapEntry[][]> | null = null;
+let pricedProductSitemapEntryBatchesMemory: PricedProductSitemapGeneration | null = null;
+let pricedProductSitemapEntryBatchesPromise: Promise<PricedProductSitemapGeneration> | null = null;
 let snapshotCacheCheckedAt = 0;
 const expireSnapshotCaches = () => {
   if (!shouldUseProductSitemapSnapshot() || Date.now() - snapshotCacheCheckedAt < 300_000) return;
@@ -622,25 +622,84 @@ const chunkProductSitemapEntries = (entries: ProductSitemapEntry[]) => {
   return batches;
 };
 
-const chunkCanonicalProductSitemapEntries = (entries: ProductSitemapEntry[]) => {
-  const seen = new Set<string>();
-  // Different 1C records can share one canonical page (same name/article).
-  // Deduplicate before splitting: otherwise the same URL can land in two XML
-  // files. Keep the full source snapshot for exact-code lookups and exports.
-  return chunkProductSitemapEntries(entries.filter((entry) => {
-    const path = buildProductPath(entry);
-    if (seen.has(path)) return false;
-    seen.add(path);
-    return true;
-  }));
+// The priced product sitemap is split by a stable hash of each canonical URL,
+// not by array position. Every child XML is ISR-cached on its own (and can be
+// rendered by another PM2 process, or an hour apart), so with positional
+// chunks one insert/delete before a boundary shifted it: 28.12.2026 the same
+// URL closed /product/sitemap/5.xml and opened 6.xml while another product
+// fell between the two. A URL's partition now depends only on the URL and the
+// partition count, so files cut from different snapshot generations can
+// never list a URL twice or drop one both generations contain; a new or
+// removed product only touches its own file.
+const PRODUCT_SITEMAP_PARTITIONS = Math.min(
+  1000,
+  parsePositiveInt(process.env.PRODUCT_SITEMAP_PARTITIONS, 16)
+);
+// The sitemaps.org per-file limit. 16 partitions hold ~800k URLs.
+const SITEMAP_URL_LIMIT = 50_000;
+
+type PricedProductSitemapGeneration = {
+  /** Canonical-deduplicated entries in source order (first record owns a URL). */
+  entries: ProductSitemapEntry[];
+  /** PRODUCT_SITEMAP_PARTITIONS lists, each sorted by URL. */
+  partitions: ProductSitemapEntry[][];
 };
+
+// FNV-1a over UTF-16 code units: identical in every process and release.
+export const getProductSitemapPartitionIndex = (
+  productPath: string,
+  partitionCount = PRODUCT_SITEMAP_PARTITIONS
+) => {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < productPath.length; index += 1) {
+    hash ^= productPath.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash % Math.max(1, partitionCount);
+};
+
+const buildPricedProductSitemapGeneration = (
+  sourceEntries: ProductSitemapEntry[]
+): PricedProductSitemapGeneration => {
+  const seen = new Set<string>();
+  const entries: ProductSitemapEntry[] = [];
+  const keyed: Array<{ path: string; entry: ProductSitemapEntry }>[] = Array.from(
+    { length: PRODUCT_SITEMAP_PARTITIONS },
+    () => []
+  );
+  // Different 1C records can share one canonical page (same name/article).
+  // Deduplicate before partitioning, keeping the first record like the route
+  // resolver and Merchant feed do. The full source snapshot stays intact for
+  // exact-code lookups and exports.
+  for (const entry of sourceEntries) {
+    const path = buildProductPath(entry);
+    if (seen.has(path)) continue;
+    seen.add(path);
+    entries.push(entry);
+    keyed[getProductSitemapPartitionIndex(path)].push({ path, entry });
+  }
+  const partitions = keyed.map((items, index) => {
+    if (items.length > SITEMAP_URL_LIMIT) {
+      console.error(
+        `Product sitemap partition ${index} has ${items.length} URLs (limit ${SITEMAP_URL_LIMIT}); raise PRODUCT_SITEMAP_PARTITIONS`
+      );
+    }
+    // Deterministic order inside a file, independent of the source order.
+    return items
+      .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
+      .map((item) => item.entry);
+  });
+  return { entries, partitions };
+};
+
+const EMPTY_PRICED_GENERATION: PricedProductSitemapGeneration = { entries: [], partitions: [] };
 
 const getPricedProductSitemapEntryBatchesSafe = async () => {
   expireSnapshotCaches();
   if (shouldBypassProductSitemapCache()) {
     const allEntries = (await buildProductSitemapEntryBatches()).flat();
     const enrichedEntries = await enrichProductSitemapEntriesWithPrices(allEntries);
-    return chunkCanonicalProductSitemapEntries(
+    return buildPricedProductSitemapGeneration(
       enrichedEntries.filter(isIndexableProduct)
     );
   }
@@ -664,10 +723,10 @@ const getPricedProductSitemapEntryBatchesSafe = async () => {
           const allSnapshotEntries = await readProductSitemapEntriesSnapshot();
           return allSnapshotEntries.filter(isIndexableProduct);
         })
-        .then((entries) => chunkCanonicalProductSitemapEntries(entries))
-        .then((batches) => {
-          pricedProductSitemapEntryBatchesMemory = batches;
-          return batches;
+        .then((entries) => buildPricedProductSitemapGeneration(entries))
+        .then((generation) => {
+          pricedProductSitemapEntryBatchesMemory = generation;
+          return generation;
         })
         .finally(() => {
           pricedProductSitemapEntryBatchesPromise = null;
@@ -677,7 +736,7 @@ const getPricedProductSitemapEntryBatchesSafe = async () => {
       return await pricedProductSitemapEntryBatchesPromise;
     } catch (error) {
       logProductSitemapFailure("Failed to resolve priced product sitemap batches", error);
-      return [] as ProductSitemapEntry[][];
+      return EMPTY_PRICED_GENERATION;
     }
   }
 
@@ -694,11 +753,11 @@ const getPricedProductSitemapEntryBatchesSafe = async () => {
       enrichProductSitemapEntriesWithPrices(batches.flat())
     )
     .then((entries) =>
-      chunkCanonicalProductSitemapEntries(entries.filter(isIndexableProduct))
+      buildPricedProductSitemapGeneration(entries.filter(isIndexableProduct))
     )
-    .then((batches) => {
-      pricedProductSitemapEntryBatchesMemory = batches;
-      return batches;
+    .then((generation) => {
+      pricedProductSitemapEntryBatchesMemory = generation;
+      return generation;
     })
     .finally(() => {
       pricedProductSitemapEntryBatchesPromise = null;
@@ -708,7 +767,7 @@ const getPricedProductSitemapEntryBatchesSafe = async () => {
     return await pricedProductSitemapEntryBatchesPromise;
   } catch (error) {
     logProductSitemapFailure("Failed to resolve priced product sitemap batches", error);
-    return [] as ProductSitemapEntry[][];
+    return EMPTY_PRICED_GENERATION;
   }
 };
 
@@ -734,10 +793,8 @@ export const getAllProductSitemapEntries = async (options?: { includeSearchOnly?
     : publicEntries;
 };
 
-export const getAllPricedProductSitemapEntries = async () => {
-  const batches = await getPricedProductSitemapEntryBatchesSafe();
-  return batches.flat();
-};
+export const getAllPricedProductSitemapEntries = async () =>
+  (await getPricedProductSitemapEntryBatchesSafe()).entries;
 
 export const getAllProductSitemapSnapshotEntries = async () =>
   readProductSitemapEntriesSnapshot();
@@ -751,20 +808,22 @@ export const getProductSnapshotFitment = async (code: string) => {
   return (await snapshotFitmentByCode).get((code || "").trim().toLowerCase()) || "";
 };
 
+// A fixed id list (one per partition) whenever the catalog snapshot has
+// products, so the index never disagrees with its children about which files
+// exist; [] only while no snapshot is available (the index answers 503).
 export const getPricedProductSitemapIds = async () => {
-  const batches = await getPricedProductSitemapEntryBatchesSafe();
-
-  return batches.map((_, index) => ({
-    id: String(index),
-  }));
+  const { entries, partitions } = await getPricedProductSitemapEntryBatchesSafe();
+  if (!entries.length) return [];
+  return partitions.map((_, index) => ({ id: String(index) }));
 };
 
 export const getPricedProductEntriesBySitemapId = async (id: string) => {
-  const numericId = Number.parseInt(id, 10);
-
-  if (!Number.isFinite(numericId) || numericId < 0) {
-    return [];
-  }
-
-  return (await getPricedProductSitemapEntryBatchesSafe())[numericId] ?? [];
+  if (!/^\d+$/.test(id)) return [];
+  const numericId = Number(id);
+  const { entries, partitions } = await getPricedProductSitemapEntryBatchesSafe();
+  if (numericId >= PRODUCT_SITEMAP_PARTITIONS) return [];
+  // An empty partition is valid, an empty catalog is an outage: fail so ISR
+  // keeps serving the last good file instead of caching an empty one.
+  if (!entries.length) throw new Error("Product sitemap snapshot unavailable");
+  return partitions[numericId] ?? [];
 };

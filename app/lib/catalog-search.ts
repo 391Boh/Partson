@@ -89,48 +89,104 @@ const isCodeQuery = (value: string) => {
   return key.length >= 3 && /\d/.test(key) && !/\p{Script=Cyrillic}/u.test(value);
 };
 
-// The codes a name or description lists, as compact prefixes to test: each
-// word or "/"-piece joined with the next few ("OC405/3/OP570/1" holds
-// "OP5701"; "IMP 220735" holds "IMP220735").
+// A part number is compared whole. Case, spaces, dots, hyphens and
+// underscores are cosmetic ("LX684." = "LX 684"); a slash is part of the
+// article: AP149/1 is neither AP149 nor AP1491.
+const codeKey = (value: string) => value.toLowerCase().replace(/[\s._-]+/g, "");
+const isFractionalKey = (key: string) => /[/\\]/.test(key);
+
+// After a slash, a short piece or a FILTRON pair suffix continues the
+// article ("AP149/1", "LX925/S", "AP149/2-2X"); anything longer starts the
+// next code of a list ("AP149/1/WH100"). Same rule as parseAnalogCodesFromName.
+const continuesArticle = (token: string) => token.length <= 3 || /^\d{1,2}-\dX$/i.test(token);
+
+// The code words of a name, description or register number: each word's
+// codeKey, a fractional article kept as one word ("ap149/1"), and "" where
+// a code can never continue (a list separator, a bracket, a Cyrillic word).
 const CYRILLIC_WORD = /^\p{Script=Cyrillic}+$/u;
-const codeRunsCache = new WeakMap<object, Partial<Record<SearchField, { text: string; runs: string[] }>>>();
-const codeRuns = (item: SearchItem, field: SearchField, value: string) => {
-  const byField = codeRunsCache.get(item) ?? {};
+const CODE_CHUNKS = /[()[\]{},;:|]+/;
+export function codeWords(value: string): string[] {
+  const words: string[] = [];
+  const close = () => { if (words.length && words[words.length - 1] !== "") words.push(""); };
+  for (const chunk of value.split(CODE_CHUNKS)) {
+    const tokens = chunk.match(/[/\\]|[^\s/\\]+/g) ?? [];
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (token === "/" || token === "\\") {
+        const next = tokens[i + 1];
+        const last = words[words.length - 1];
+        if (last && next && next !== "/" && next !== "\\" && continuesArticle(next)) {
+          words[words.length - 1] = `${last}${token}${codeKey(next)}`;
+          i += 1;
+        } else close();
+        continue;
+      }
+      const key = codeKey(token);
+      if (!key) continue;
+      if (CYRILLIC_WORD.test(key)) close();
+      else words.push(key);
+    }
+    close();
+  }
+  return words;
+}
+
+const codeWordsCache = new WeakMap<object, Partial<Record<SearchField, { text: string; words: string[] }>>>();
+const cachedCodeWords = (item: SearchItem, field: SearchField, value: string) => {
+  const byField = codeWordsCache.get(item) ?? {};
   const cached = byField[field];
-  if (cached?.text === value) return cached.runs;
-  const pieces = value.split(/[\s()[\]{},;:/\\|]+/).map(compact).filter(Boolean);
-  // A run that starts with an all-Cyrillic word can never answer a code query
-  // (isCodeQuery: no Cyrillic, so startsWith fails, and a numeric key that
-  // matches after withoutLetterPrefix also matches the run that starts at the
-  // number itself). Skipping them keeps descriptions — mostly Ukrainian words,
-  // 3.9M characters across the catalog — from holding ~40 MB of runs.
-  const runs: string[] = [];
-  pieces.forEach((piece, index) => {
-    if (CYRILLIC_WORD.test(piece)) return;
-    runs.push(pieces.slice(index, index + 4).join(""));
-  });
-  byField[field] = { text: value, runs };
-  codeRunsCache.set(item, byField);
-  return runs;
+  if (cached?.text === value) return cached.words;
+  const words = codeWords(value);
+  byField[field] = { text: value, words };
+  codeWordsCache.set(item, byField);
+  return words;
 };
 
 const isNumericCodeQuery = (key: string) => /^\d{3,}$/.test(key);
 const withoutLetterPrefix = (value: string) => value.replace(/^\p{L}+/u, "");
-// Also accept the number after a letter prefix: "30970" finds FE30970,
-// while "712" still cannot match inside LMI26712's numeric portion.
-const matchesCodePrefix = (value: string, key: string) =>
-  value.startsWith(key) || (isNumericCodeQuery(key) && withoutLetterPrefix(value).startsWith(key));
-const listsCode = (runs: string[], key: string) => runs.some((run) => matchesCodePrefix(run, key));
+// A numeric query may be the start of a number, also after a letter prefix:
+// "30970" finds FE30970, while "712" still cannot match inside LMI26712's
+// numeric portion. A query with letters names one article: AP149 is not
+// AP1491, OP570 is not OP570OF.
+// A word without digits ("golf") is text and may start an article.
+const matchesCodeKey = (value: string, key: string) =>
+  value === key ||
+  (!/\d/.test(key) && value.startsWith(key)) ||
+  (isNumericCodeQuery(key) && (value.startsWith(key) || withoutLetterPrefix(value).startsWith(key)));
+
+// Whether the code words hold `key` as a whole code: one word or a few
+// adjacent ones ("IMP 220735"), never across a list separator. A fractional
+// article answers only the same fractional key — never AP149 or AP1491.
+export function listsCode(words: readonly string[], key: string): boolean {
+  if (!key) return false;
+  const fractionalKey = isFractionalKey(key);
+  const numeric = isNumericCodeQuery(key);
+  for (let start = 0; start < words.length; start++) {
+    let joined = "";
+    for (let end = start; end < words.length && end < start + 4; end++) {
+      const word = words[end];
+      if (!word) break;
+      joined += word;
+      if (isFractionalKey(word)) {
+        if (fractionalKey && joined === key) return true;
+        break;
+      }
+      if (!fractionalKey && matchesCodeKey(joined, key)) return true;
+      if (joined.length >= key.length && (!numeric || withoutLetterPrefix(joined).length >= key.length)) break;
+    }
+  }
+  return false;
+}
 
 // Analog and original (OE) numbers a product is listed under in the 1C
-// analog register, compacted like search keys. A part number typed in full
-// or by its first 4+ characters finds the product ("WK853" → WK 853/3 X).
-export const compactSearchCode = (value: string) => compact(value);
+// analog register, as code keys. The typed number must be one of them —
+// a fractional one is matched only by a slash query (findSlashArticleAnalogs).
+export const compactSearchCode = (value: string) => codeKey(value);
 export const matchesCrossNumbers = (numbers: readonly string[] | undefined, query: string) => {
   if (!numbers || numbers.length === 0 || hasArticleSlash(query)) return false;
-  const key = compact(query);
+  const key = codeKey(query);
   if (key.length < 4 || !/\d/.test(key) || /[а-яіїєґ]/i.test(key)) return false;
-  return numbers.some((number) => matchesCodePrefix(number, key));
+  return numbers.some((number) => !isFractionalKey(number) && matchesCodeKey(number, key));
 };
 
 // One search walks the whole snapshot (~16k products × 5 fields), and a
@@ -161,6 +217,7 @@ const normalizedField = (item: SearchItem, field: SearchField): FieldText => {
 // distinct query instead of once per product and field.
 type ParsedQuery = {
   key: string;
+  codeKey: string;
   listsCodesOnly: boolean;
   tokens: Array<{ token: string; compact: string; isCode: boolean }>;
 };
@@ -170,6 +227,7 @@ const parseQuery = (query: string): ParsedQuery => {
   if (cached) return cached;
   const parsed: ParsedQuery = {
     key: compact(query),
+    codeKey: codeKey(normalizeSearchQuery(query)),
     listsCodesOnly: isCodeQuery(query) && normalizeSearchQuery(query).split(" ").every((token) => /\d/.test(token) || token.length <= 3),
     tokens: normalizeSearchQuery(query).toLowerCase().split(" ").map((token) => ({ token, compact: compact(token), isCode: isCodeQuery(token) })),
   };
@@ -189,19 +247,19 @@ export function matchesSearchField(item: SearchItem, query: string, field: Searc
     return code.startsWith(key) || code.endsWith(key);
   }
   if (field === "article") {
-    // Prefix (including the number after letters), or a longer piece
+    // The whole article, or for a number its start or a longer piece
     // ("633276" of KYB633276); a short number inside digits is noise.
     const article = normalizedField(item, "article").compact;
-    return matchesCodePrefix(article, key) || (key.length >= 6 && /\d/.test(key) && article.includes(key));
+    return matchesCodeKey(article, key) || (key.length >= 6 && /^\d+$/.test(key) && article.includes(key));
   }
   const { value, compact: compactValue } = normalizedField(item, field);
   const codes = field === "name" || field === "description";
   if (codes && parsed.listsCodesOnly) {
-    return listsCode(codeRuns(item, field, value), key);
+    return listsCode(cachedCodeWords(item, field, value), parsed.codeKey);
   }
   return parsed.tokens.every(({ token, compact: compactToken, isCode }) =>
     codes && isCode
-      ? listsCode(codeRuns(item, field, value), compactToken)
+      ? listsCode(cachedCodeWords(item, field, value), codeKey(token))
       : value.includes(token) || compactValue.includes(compactToken)
   );
 }
@@ -409,7 +467,7 @@ export function scoreSearchMatch(item: RankableItem, query: string): number {
   let score = 0;
   if (article === whole || code === whole) score += 1000;
   else if (isNumericCodeQuery(whole) && withoutLetterPrefix(article) === whole) score += 900;
-  else if (whole.length >= 3 && (matchesCodePrefix(article, whole) || code.startsWith(whole))) score += 400;
+  else if (whole.length >= 3 && (matchesCodeKey(article, whole) || code.startsWith(whole))) score += 400;
   // A word also counts by its stem and е/о → і form ("свічки" ~ "Свіча",
   // "ремен" ~ "Ремінь"), as stemVariants searches.
   const forms = tokens.map((token) => {

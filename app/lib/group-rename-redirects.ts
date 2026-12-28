@@ -114,10 +114,28 @@ const findGroupPathBySlug = (dataset: ProductTreeDataset, slug: string) => {
   return null;
 };
 
+// Every current group page a slug names, to tell a unique match from an
+// ambiguous one.
+const findGroupPathsBySlug = (dataset: ProductTreeDataset, slug: string) => {
+  const paths = new Set<string>();
+  const matches = (label: string, nodeSlug: string, legacySlug?: string) =>
+    nodeSlug === slug || legacySlug === slug || buildPlainSeoSlug(label) === slug || buildSeoSlug(label) === slug;
+  for (const group of dataset.groups) {
+    if (matches(group.label, group.slug, group.legacySlug)) paths.add(`/groups/${encodeURIComponent(group.slug)}`);
+    for (const subgroup of group.subgroups) {
+      if (matches(subgroup.label, subgroup.slug, subgroup.legacySlug)) paths.add(buildGroupItemPath(group.slug, subgroup.slug));
+      for (const child of subgroup.children) {
+        if (matches(child.label, child.slug, child.legacySlug)) paths.add(buildGroupItemPath(group.slug, child.slug));
+      }
+    }
+  }
+  return [...paths];
+};
+
 // For a /groups URL that 404s: the current URL of the group it named before
 // it was renamed (admin panel or STATIC_GROUP_RENAMES) or moved to another
 // section. Most specific segment first; follows rename chains.
-export const resolveRenamedGroupRedirect = async (slugs: string[]): Promise<string | null> => {
+export const resolveRenamedGroupRedirect = async (slugs: string[], allowSuffix = true): Promise<string | null> => {
   const [loaded, dataset] = await Promise.all([
     loadGroupRenames().catch(() => [] as GroupRename[]),
     getProductTreeDataset().catch(() => null),
@@ -125,9 +143,8 @@ export const resolveRenamedGroupRedirect = async (slugs: string[]): Promise<stri
   if (!dataset) return null;
   const renames = [...loaded, ...STATIC_GROUP_RENAMES];
 
-  for (const slug of [...slugs].reverse()) {
-    const target = slug.trim().toLowerCase();
-    if (!target) continue;
+  const ordered = [...slugs].map((slug) => slug.trim().toLowerCase()).filter(Boolean).reverse();
+  for (const [index, target] of ordered.entries()) {
     const rename = renames.find((entry) => slugsOf(entry.from, entry.parentName).includes(target));
     if (rename) {
       let name = rename.to;
@@ -142,6 +159,18 @@ export const resolveRenamedGroupRedirect = async (slugs: string[]): Promise<stri
     // Moved to another section under the same name.
     const moved = findGroupPathBySlug(dataset, target);
     if (moved) return moved;
+    // allocateUniqueSlug gives the second group with the same name "-2", the
+    // third "-3". Once the collision is gone that URL 404s. Redirect it only
+    // when the base names exactly one current group (directly or through a
+    // rename) — before falling back to the parent; a suffix that may belong
+    // to a real name or to several groups stays a 404.
+    const suffixed = index === 0 && allowSuffix ? target.match(/^(.+)-([2-9]|[1-9]\d)$/) : null;
+    if (suffixed) {
+      const candidates = findGroupPathsBySlug(dataset, suffixed[1]);
+      if (candidates.length > 1) return null;
+      const path = candidates[0] ?? await resolveRenamedGroupRedirect([suffixed[1]], false);
+      if (path) return path;
+    }
   }
   return null;
 };
