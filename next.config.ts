@@ -273,6 +273,12 @@ const nextConfig: NextConfig = {
       // The last matching header wins. Leave private routes, APIs and assets
       // with the default policy even if new routes are added in the future.
       ...heatmapPageSources.map((source) => ({ source, headers: heatmapPageHeaders })),
+      // Admin "Зміна" panel scans barcodes with the phone camera; every other
+      // page keeps camera=().
+      {
+        source: "/admin/zmina",
+        headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" }],
+      },
       // Override CORP last, only on public social images. Third-party previews
       // embed them with <img>. Keep same-site on HTML, private APIs and scripts.
       ...[

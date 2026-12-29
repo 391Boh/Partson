@@ -68,6 +68,7 @@
   "dependencies": {
     "@sentry/nextjs": "^10.78.0",
     "@tailwindcss/postcss": "^4.1.7",
+    "barcode-detector": "3.2.6",
     "body-parser": "^2.4.0",
     "cors": "^2.8.5",
     "express": "^5.1.0",

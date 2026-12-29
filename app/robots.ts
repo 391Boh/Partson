@@ -11,7 +11,7 @@ export default function robots(): MetadataRoute.Robots {
     allow: ["/", "/api/blog/og-image/"],
     // Catalog search results are noindex and each one is a full-catalog
     // search; crawlers walked ~14.5k of them on 10.12.2026 alone.
-    disallow: ["/api/", "/__health", "/*?search=", "/*&search="],
+    disallow: ["/api/", "/admin/", "/__health", "/*?search=", "/*&search="],
   };
   // AI training crawlers don't need product photos (ClaudeBot fetched ~9k
   // /product-image/ URLs in a morning, many of them cold misses) and accept
