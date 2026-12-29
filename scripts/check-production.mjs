@@ -782,7 +782,9 @@ async function checkBrowser(productUrls) {
         const page = await context.newPage();
         const row = { device: device.name, path: target, consoleErrors: [], pageErrors: [], failedRequests: [], httpErrors: [], status: null, loadMs: null, horizontalOverflow: null };
         page.on("console", (message) => {
-          if (message.type() === "error") row.consoleErrors.push(message.text().slice(0, 300));
+          // The audit itself blocks analytics and ad pixels: those show up
+          // as ERR_BLOCKED_BY_CLIENT and are not errors of the site.
+          if (message.type() === "error" && !/ERR_BLOCKED_BY_CLIENT/.test(message.text())) row.consoleErrors.push(message.text().slice(0, 300));
         });
         page.on("pageerror", (error) => row.pageErrors.push(String(error.message || error).slice(0, 300)));
         page.on("requestfailed", (req) => {
