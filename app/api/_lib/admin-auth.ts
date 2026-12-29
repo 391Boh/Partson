@@ -10,7 +10,8 @@ const ENV_ADMIN_EMAILS = new Set(
     .filter(Boolean)
 );
 
-export type AdminIdentity = { uid: string; email: string };
+/** `name`: the account's display name (Google sign-in), else the email's local part. */
+export type AdminIdentity = { uid: string; email: string; name: string };
 
 // Mirrors partnerStatusCache in partner-auth.ts: an admin whose role comes
 // from the Firestore users/{uid} doc (not the env allowlist) used to pay a
@@ -43,13 +44,14 @@ export const verifyAdminRequest = async (
     const uid = decoded.uid;
     const email = (decoded.email || "").toLowerCase();
     if (!uid) return null;
+    const name = (typeof decoded.name === "string" && decoded.name.trim()) || email.split("@")[0] || "адмін";
 
-    if (email && ENV_ADMIN_EMAILS.has(email)) return { uid, email };
+    if (email && ENV_ADMIN_EMAILS.has(email)) return { uid, email, name };
 
     const now = Date.now();
     const cached = adminRoleCache.get(uid);
     if (cached && cached.expiresAt > now) {
-      return cached.isAdmin ? { uid, email } : null;
+      return cached.isAdmin ? { uid, email, name } : null;
     }
 
     const userDoc = await getFirebaseAdminDb().collection("users").doc(uid).get();
@@ -62,7 +64,7 @@ export const verifyAdminRequest = async (
     }
     adminRoleCache.set(uid, { isAdmin, expiresAt: now + ADMIN_ROLE_CACHE_TTL_MS });
 
-    return isAdmin ? { uid, email } : null;
+    return isAdmin ? { uid, email, name } : null;
   } catch {
     return null;
   }

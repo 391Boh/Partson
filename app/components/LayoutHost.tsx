@@ -13,7 +13,7 @@ import ScrollPerformanceGuard from "./ScrollPerformanceGuard";
 import NavigationProgress from "./NavigationProgress";
 import PageTransition from "./PageTransition";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChartNoAxesCombined, ChevronUp, FolderTree, MessageCircle, Plus, Shield } from "lucide-react";
+import { ChartNoAxesCombined, ChevronUp, FolderTree, MessageCircle, Plus, ScanBarcode, Shield } from "lucide-react";
 import {
   CATALOG_PAGE_CACHE_VERSION,
   CATALOG_PRODUCTS_CACHE_KEY,
@@ -1138,6 +1138,21 @@ export default function LayoutHost({ children }: LayoutHostProps) {
             <ScrollToTopButton sentinelRef={scrollTopSentinelRef} />
 
             <div className="flex flex-col items-center gap-2 sm:gap-3">
+              {isAdmin && !isAdminPanelOpen && !pathname.startsWith("/admin/zmina") && (
+                <a
+                  href="/admin/zmina"
+                  onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                    event.preventDefault();
+                    router.push("/admin/zmina");
+                  }}
+                  aria-label="Зміна: продаж, прихід, списання, штрихкоди"
+                  title="Зміна: продаж, прихід, списання, штрихкоди"
+                  className="admin-shift-trigger"
+                >
+                  <ScanBarcode size={23} strokeWidth={2.2} aria-hidden="true" />
+                </a>
+              )}
               {isAdmin && !isAdminPanelOpen && (
                 <button
                   type="button"

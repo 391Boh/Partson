@@ -18,6 +18,10 @@ import { resolvePublicProductPriceEuro } from "app/lib/public-product-price";
 // Prices are the partson.shop UAH prices, computed here on the server (the
 // «Ціна» catalog in EUR × the confirmed PrivatBank rate, rounded like the site);
 // the phone never supplies a price. 1C's own shop prices are empty.
+// Stock receipts (Оприходування) and write-offs (Списання товарів) are posted at
+// once (ЗмінаРух); ЗмінаШтрихкод attaches a scanned barcode to a product;
+// ЗмінаОперації lists every panel document. The admin's name is the first part
+// of the comment after the marker, so 1C shows who did what.
 
 const ONEC_EDIT_ENDPOINT = (process.env.ONEC_PRODUCT_UPDATE_ENDPOINT || "edit").trim();
 
@@ -41,7 +45,14 @@ export type ShiftProduct = {
 
 export type ShiftInvoiceLine = { code: string; name: string; quantity: number; price: number; sum: number };
 
+export type ShiftOperationKind = "sale" | "in" | "out";
+
 export type ShiftInvoice = {
+  kind: ShiftOperationKind;
+  /** Who made it: the first comment part after the marker. */
+  admin: string;
+  /** The rest of the comment (note, write-off reason, payment). */
+  note: string;
   id: string;
   number: string;
   date: string;
@@ -102,16 +113,17 @@ const runShiftAction = async (action: string, params: Raw, options: { timeoutMs?
   throw new ShiftError(message || "1С повернула помилку", 422);
 };
 
-type SitePrice = { price: number; promoPrice: number | null };
+type SitePrice = { price: number; promoPrice: number | null; costPrice: number | null };
 
-/** The UAH prices partson.shop shows: regular public price and the promo price. */
-const getSitePrices = async (codes: string[]): Promise<Map<string, SitePrice>> => {
+/** The UAH prices partson.shop shows: regular public price and the promo price;
+ *  with `cost`, also the purchase price (stock receipts and write-offs). */
+const getSitePrices = async (codes: string[], options: { cost?: boolean } = {}): Promise<Map<string, SitePrice>> => {
   const unique = [...new Set(codes.map((code) => code.trim()).filter(Boolean))];
   const result = new Map<string, SitePrice>();
   if (unique.length === 0) return result;
   const [rate, details] = await Promise.all([
     fetchConfirmedEuroRate(),
-    fetchCatalogPriceDetailsByLookupKeys(unique, { includeCostPrices: false, timeoutMs: 8_000 }),
+    fetchCatalogPriceDetailsByLookupKeys(unique, { includeCostPrices: options.cost === true, timeoutMs: 8_000 }),
   ]);
   if (rate == null) throw new ShiftError("Немає підтвердженого курсу євро ПриватБанку, спробуйте за хвилину", 503);
   for (const code of unique) {
@@ -119,9 +131,11 @@ const getSitePrices = async (codes: string[]): Promise<Map<string, SitePrice>> =
     const regular = toPriceUah(resolvePublicProductPriceEuro({ code, priceEuro: details.prices[key] ?? null }), rate);
     const promoEuro = details.promoPrices[key];
     const promo = toPriceUah(typeof promoEuro === "number" ? promoEuro : null, rate);
+    const costEuro = details.costPrices[key];
     result.set(code, {
       price: regular ?? 0,
       promoPrice: promo != null && regular != null && promo < regular ? promo : null,
+      costPrice: toPriceUah(typeof costEuro === "number" ? costEuro : null, rate),
     });
   }
   return result;
@@ -146,7 +160,20 @@ const describeProducts = async (items: Raw[]) => {
   return items.map((item) => toProduct(item, prices)).filter((item) => item.code);
 };
 
+const MARKER = "PartsON Зміна";
+const KINDS: Record<string, ShiftOperationKind> = { Продаж: "sale", Прихід: "in", Списання: "out" };
+
+/** "PartsON Зміна <key> · Олена · note · PAX RRN …" → admin "Олена", note "note · PAX RRN …". */
+export const splitShiftComment = (comment: string) => {
+  const text = comment.startsWith(MARKER) ? comment.slice(MARKER.length).trim().replace(/^\S+/, "").trim() : comment.trim();
+  const parts = text.replace(/^·\s*/, "").split(" · ").map((part) => part.trim()).filter(Boolean);
+  if (parts.length === 0 || parts[0].startsWith("Причина:") || parts[0].startsWith("PAX")) return { admin: "", note: parts.join(" · ") };
+  return { admin: parts[0], note: parts.slice(1).join(" · ") };
+};
+
 const toInvoice = (item: Raw): ShiftInvoice => ({
+  kind: KINDS[str(item["Вид"])] ?? "sale",
+  ...splitShiftComment(str(item["Коментар"])),
   id: str(item["Ід"]),
   number: str(item["Номер"]),
   date: str(item["Дата"]),
@@ -232,9 +259,16 @@ export const listShiftInvoices = async (days: number): Promise<ShiftInvoice[]> =
   return list(result.items).map(toInvoice);
 };
 
-/** «Оплачено»: posts the invoice in 1C, which writes the stock off. */
-export const postShiftInvoice = async (id: string): Promise<ShiftInvoice> => {
-  const result = await runShiftAction("ЗмінаПровести", { Ід: id }, { timeoutMs: 45_000 });
+/** All panel documents (sales, receipts, write-offs), newest first. */
+export const listShiftOperations = async (days: number): Promise<ShiftInvoice[]> => {
+  const result = await runShiftAction("ЗмінаОперації", { Днів: days }, { timeoutMs: 30_000 });
+  return list(result.items).map(toInvoice);
+};
+
+/** «Оплачено»: posts the invoice in 1C, which writes the stock off. `payment`
+ *  (terminal RRN and approval code) is appended to the 1C comment. */
+export const postShiftInvoice = async (id: string, payment?: string): Promise<ShiftInvoice> => {
+  const result = await runShiftAction("ЗмінаПровести", { Ід: id, ...(payment ? { Оплата: payment } : {}) }, { timeoutMs: 45_000 });
   if (!result.invoice || typeof result.invoice !== "object") throw new ShiftError("1С не повернула накладну");
   return toInvoice(result.invoice as Raw);
 };
@@ -243,4 +277,36 @@ export const cancelShiftInvoice = async (id: string): Promise<ShiftInvoice> => {
   const result = await runShiftAction("ЗмінаСкасувати", { Ід: id });
   if (!result.invoice || typeof result.invoice !== "object") throw new ShiftError("1С не повернула накладну");
   return toInvoice(result.invoice as Raw);
+};
+
+/** Receipt (Оприходування) or write-off (Списання товарів), posted at once.
+ *  Lines are priced at the purchase price, or the regular price without one. */
+export const moveShiftStock = async (
+  kind: "in" | "out",
+  lines: ShiftDraftLine[],
+  options: { key: string; comment?: string; reason?: string }
+): Promise<{ invoice: ShiftInvoice; repeated: boolean }> => {
+  const prices = await getSitePrices(lines.map((line) => line.code), { cost: true });
+  const result = await runShiftAction(
+    "ЗмінаРух",
+    {
+      Вид: kind === "in" ? "Прихід" : "Списання",
+      Ключ: options.key,
+      ...(options.comment ? { Коментар: options.comment } : {}),
+      ...(options.reason ? { Причина: options.reason } : {}),
+      Рядки: lines.map((line) => {
+        const price = prices.get(line.code);
+        return { Код: line.code, Кількість: line.quantity, Ціна: price?.costPrice || price?.price || 0 };
+      }),
+    },
+    { timeoutMs: 45_000 }
+  );
+  if (!result.invoice || typeof result.invoice !== "object") throw new ShiftError("1С не повернула документ");
+  return { invoice: toInvoice(result.invoice as Raw), repeated: result.repeated === true };
+};
+
+/** Attaches a barcode to a product; refuses one that belongs to another product. */
+export const attachShiftBarcode = async (code: string, barcode: string): Promise<{ existed: boolean }> => {
+  const result = await runShiftAction("ЗмінаШтрихкод", { Код: code, Штрихкод: barcode });
+  return { existed: result.existed === true };
 };

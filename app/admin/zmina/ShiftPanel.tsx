@@ -1,86 +1,64 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode, type SyntheticEvent } from "react";
 import {
   Ban,
-  Camera,
-  CameraOff,
+  Barcode,
   CheckCircle2,
-  Flashlight,
+  CreditCard,
+  Link2,
   Loader2,
   Minus,
+  PackageMinus,
+  PackagePlus,
   Plus,
   RefreshCw,
-  ScanBarcode,
   Search,
   Send,
+  ShoppingCart,
   Trash2,
   TriangleAlert,
+  UserRound,
 } from "lucide-react";
 
-import { getAdminIdToken } from "app/lib/get-admin-token";
-import { cameraSupported, getBarcodeDetector, hasTorch, openRearCamera, setTorch } from "./barcode-scanner";
+import { PaymentCard, TerminalPanel, TerminalPill, useTerminalStatus } from "./ShiftPayment";
+import { ShiftScanner, useHardwareScanner } from "./ShiftScanner";
+import {
+  api,
+  emptyDraft,
+  errorText,
+  formatCount,
+  formatTime,
+  formatUah,
+  readDraft,
+  saveDraft,
+  vibrate,
+  type Draft,
+  type DraftLine,
+  type Mode,
+  type Operation,
+  type OperationKind,
+  type Product,
+  type Settings,
+} from "./shift-client";
 
-type Product = { code: string; name: string; article: string; producer: string; price: number; promoPrice: number | null; stock: number };
-type InvoiceLine = { code: string; name: string; quantity: number; price: number; sum: number };
-type Invoice = {
-  id: string;
-  number: string;
-  date: string;
-  posted: boolean;
-  cancelled: boolean;
-  sum: number;
-  lines: InvoiceLine[];
-};
-type Settings = { customer: string; customerExists: boolean; warehouse: string; shop: string; organization: string; invoices60d: number; source: string; ready: boolean };
-type DraftLine = { code: string; name: string; article: string; quantity: number; price: number; promoPrice: number | null; stock: number };
-type Draft = { key: string; lines: DraftLine[]; comment: string; promo: boolean };
+const MODES: { id: Mode; label: string; icon: ReactNode }[] = [
+  { id: "sale", label: "Продаж", icon: <ShoppingCart className="h-4 w-4" aria-hidden /> },
+  { id: "in", label: "Прихід", icon: <PackagePlus className="h-4 w-4" aria-hidden /> },
+  { id: "out", label: "Списання", icon: <PackageMinus className="h-4 w-4" aria-hidden /> },
+  { id: "barcode", label: "Штрихкод", icon: <Barcode className="h-4 w-4" aria-hidden /> },
+];
 
-const DRAFT_STORAGE_KEY = "partson:shift-draft:v1";
-const SCAN_REPEAT_MS = 2500;
-
-const money = new Intl.NumberFormat("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const formatUah = (value: number) => `${money.format(value)} ₴`;
-const formatTime = (iso: string) => {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
-};
-const newKey = () =>
-  typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-const emptyDraft = (): Draft => ({ key: newKey(), lines: [], comment: "", promo: true });
-
-const readDraft = (): Draft => {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || "null") as Draft | null;
-    if (parsed && typeof parsed.key === "string" && Array.isArray(parsed.lines)) return { ...parsed, promo: parsed.promo !== false };
-  } catch {
-    /* fall through */
-  }
-  return emptyDraft();
+const WRITE_OFF_REASONS = ["Брак", "Пошкодження", "Втрата", "Повернення постачальнику", "Інвентаризація"];
+const KIND_LABEL: Record<OperationKind, string> = { sale: "Продаж", in: "Прихід", out: "Списання" };
+const KIND_ICON: Record<OperationKind, ReactNode> = {
+  sale: <ShoppingCart className="h-4 w-4" aria-hidden />,
+  in: <PackagePlus className="h-4 w-4" aria-hidden />,
+  out: <PackageMinus className="h-4 w-4" aria-hidden />,
 };
 
-class ApiError extends Error {}
-
-const api = async <T,>(path: string, init?: { method?: string; body?: unknown }): Promise<T> => {
-  const token = await getAdminIdToken();
-  if (!token) throw new ApiError("Увійдіть в обліковий запис адміністратора");
-  const response = await fetch(path, {
-    method: init?.method ?? "GET",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
-    },
-    body: init?.body ? JSON.stringify(init.body) : undefined,
-    cache: "no-store",
-  });
-  const data = (await response.json().catch(() => null)) as (T & { ok?: boolean; error?: string }) | null;
-  if (!data) throw new ApiError("Сервер не відповів, спробуйте ще раз");
-  if (!response.ok && !(data as { problems?: unknown }).problems) throw new ApiError(data.error || "Помилка запиту");
-  return data;
-};
+type Notice = { tone: "ok" | "warn" | "error"; text: string; action?: { label: string; run: () => void } } | null;
 
 function useIsAdmin() {
   const [state, setState] = useState<"unknown" | "yes" | "no">("unknown");
@@ -127,74 +105,105 @@ export default function ShiftPanel() {
   return <ShiftWorkspace />;
 }
 
+const isDraftMode = (mode: Mode): mode is OperationKind => mode !== "barcode";
+
 function ShiftWorkspace() {
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
-  const [draftReady, setDraftReady] = useState(false);
+  const [mode, setMode] = useState<Mode>("sale");
+  const [drafts, setDrafts] = useState<Record<OperationKind, Draft>>({ sale: emptyDraft(), in: emptyDraft(), out: emptyDraft() });
+  const [draftsReady, setDraftsReady] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Product[] | null>(null);
   const [resultsNote, setResultsNote] = useState("");
   const [searching, setSearching] = useState(false);
-  const [notice, setNotice] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
-  const [preview, setPreview] = useState<{ sum: number; problems: string[]; prices: Map<string, number> } | null>(null);
-  const [previewing, setPreviewing] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState<Invoice | null>(null);
-  const [invoices, setInvoices] = useState<Invoice[] | null>(null);
-  const [invoicesError, setInvoicesError] = useState("");
+  const [notice, setNotice] = useState<Notice>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [adminName, setAdminName] = useState("");
+  const [operations, setOperations] = useState<Operation[] | null>(null);
+  const [operationsError, setOperationsError] = useState("");
+  const [journalFilter, setJournalFilter] = useState<OperationKind | "all">("all");
+  const [sent, setSent] = useState<Operation | null>(null);
+  const [showTerminal, setShowTerminal] = useState(false);
   const [busyId, setBusyId] = useState("");
+  const [barcode, setBarcode] = useState("");
+  const [barcodeOwners, setBarcodeOwners] = useState<Product[] | null>(null);
+  const terminal = useTerminalStatus();
 
   useEffect(() => {
-    setDraft(readDraft());
-    setDraftReady(true);
+    setDrafts({ sale: readDraft("sale"), in: readDraft("in"), out: readDraft("out") });
+    setDraftsReady(true);
   }, []);
   useEffect(() => {
-    if (!draftReady) return;
-    try {
-      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
-    } catch {
-      /* private mode: the draft lives in memory only */
-    }
-  }, [draft, draftReady]);
+    if (!draftsReady) return;
+    (Object.keys(drafts) as OperationKind[]).forEach((kind) => saveDraft(kind, drafts[kind]));
+  }, [drafts, draftsReady]);
 
-  const loadInvoices = useCallback(async () => {
-    setInvoicesError("");
+  const loadOperations = useCallback(async () => {
+    setOperationsError("");
     try {
-      const data = await api<{ items: Invoice[] }>("/api/admin/shift?view=invoices&days=1");
-      setInvoices(data.items);
+      const data = await api<{ items: Operation[] }>("/api/admin/shift?view=operations&days=1");
+      setOperations(data.items);
     } catch (error) {
-      setInvoicesError(error instanceof Error ? error.message : "Не вдалося завантажити накладні");
+      setOperationsError(errorText(error, "Не вдалося завантажити операції"));
     }
   }, []);
   useEffect(() => {
-    void loadInvoices();
-    api<{ settings: Settings }>("/api/admin/shift?view=settings")
-      .then((data) => setSettings(data.settings))
+    void loadOperations();
+    api<{ settings: Settings; admin?: string }>("/api/admin/shift?view=settings")
+      .then((data) => {
+        setSettings(data.settings);
+        setAdminName(data.admin ?? "");
+      })
       .catch(() => setSettings(null));
-  }, [loadInvoices]);
+  }, [loadOperations]);
 
-  const addProduct = useCallback((product: Product) => {
-    setSent(null);
-    setDraft((current) => {
-      const existing = current.lines.find((line) => line.code === product.code);
-      const lines = existing
-        ? current.lines.map((line) => (line.code === product.code ? { ...line, quantity: line.quantity + 1 } : line))
-        : [
-            ...current.lines,
-            {
-              code: product.code,
-              name: product.name,
-              article: product.article,
-              quantity: 1,
-              price: product.price,
-              promoPrice: product.promoPrice,
-              stock: product.stock,
-            },
-          ];
-      return { ...current, lines };
-    });
-    setNotice({ tone: product.price > 0 ? "ok" : "warn", text: product.price > 0 ? `Додано: ${product.name}` : `Додано без ціни на сайті: ${product.name}` });
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate?.(40);
+  const kind: OperationKind = isDraftMode(mode) ? mode : "sale";
+  const draft = drafts[kind];
+  const setDraft = useCallback(
+    (target: OperationKind, update: (current: Draft) => Draft) =>
+      setDrafts((current) => ({ ...current, [target]: update(current[target]) })),
+    []
+  );
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    setResults(null);
+    setResultsNote("");
+    setNotice(null);
+  };
+
+  const addProduct = useCallback(
+    (product: Product, target: OperationKind) => {
+      if (target === "sale") setSent(null);
+      setDraft(target, (current) => {
+        const existing = current.lines.find((line) => line.code === product.code);
+        const lines: DraftLine[] = existing
+          ? current.lines.map((line) => (line.code === product.code ? { ...line, quantity: line.quantity + 1 } : line))
+          : [
+              ...current.lines,
+              { code: product.code, name: product.name, article: product.article, quantity: 1, price: product.price, promoPrice: product.promoPrice, stock: product.stock },
+            ];
+        return { ...current, lines };
+      });
+      const warn = target === "sale" ? product.price <= 0 : target === "out" ? product.stock <= 0 : false;
+      setNotice({
+        tone: warn ? "warn" : "ok",
+        text: warn
+          ? target === "sale" ? `Додано без ціни на сайті: ${product.name}` : `Додано, але на складі 0: ${product.name}`
+          : `Додано: ${product.name}`,
+      });
+      vibrate();
+    },
+    [setDraft]
+  );
+
+  const startBarcodeLink = useCallback((value: string) => {
+    setMode("barcode");
+    setBarcode(value);
+    setBarcodeOwners([]);
+    setQuery("");
+    setResults(null);
+    setResultsNote("");
+    setNotice({ tone: "ok", text: "Тепер знайдіть товар за артикулом або кодом і натисніть «Прив'язати»" });
   }, []);
 
   const find = useCallback(
@@ -204,50 +213,78 @@ function ShiftWorkspace() {
       setSearching(true);
       setNotice(null);
       try {
-        const data = await api<{ items: Product[]; source: "1c" | "search" }>(
-          `/api/admin/shift?view=find&q=${encodeURIComponent(trimmed)}`
-        );
-        if (fromScan && data.source === "1c" && data.items.length === 1) {
-          addProduct(data.items[0]);
+        const data = await api<{ items: Product[]; source: "1c" | "search" }>(`/api/admin/shift?view=find&q=${encodeURIComponent(trimmed)}`);
+        if (fromScan && isDraftMode(mode) && data.source === "1c" && data.items.length === 1) {
+          addProduct(data.items[0], mode);
           setResults(null);
           setResultsNote("");
-        } else {
-          setResults(data.items);
-          setResultsNote(
-            data.items.length === 0
-              ? `За «${trimmed}» нічого не знайдено`
-              : data.source === "search"
-                ? `Точного збігу в 1С немає. Схожі товари за «${trimmed}»:`
-                : `Знайдено за «${trimmed}»:`
-          );
+          setQuery("");
+          return;
+        }
+        setResults(data.items);
+        setResultsNote(
+          data.items.length === 0
+            ? `За «${trimmed}» нічого не знайдено`
+            : data.source === "search"
+              ? `Точного збігу в 1С немає. Схожі товари за «${trimmed}»:`
+              : `Знайдено за «${trimmed}»:`
+        );
+        if (fromScan && data.source !== "1c" && isDraftMode(mode)) {
+          setNotice({
+            tone: "warn",
+            text: `Штрихкод ${trimmed} не прив'язаний до товару`,
+            action: { label: "Прив'язати", run: () => startBarcodeLink(trimmed) },
+          });
         }
       } catch (error) {
-        setNotice({ tone: "error", text: error instanceof Error ? error.message : "Пошук не вдався" });
+        setNotice({ tone: "error", text: errorText(error, "Пошук не вдався") });
       } finally {
         setSearching(false);
       }
     },
-    [addProduct]
+    [addProduct, mode, startBarcodeLink]
   );
+
+  const lookupBarcode = useCallback(async (value: string) => {
+    setBarcode(value);
+    setBarcodeOwners(null);
+    try {
+      const data = await api<{ items: Product[]; source: "1c" | "search" }>(`/api/admin/shift?view=find&q=${encodeURIComponent(value)}`);
+      setBarcodeOwners(data.source === "1c" ? data.items : []);
+    } catch {
+      setBarcodeOwners([]);
+    }
+  }, []);
+
+  const onScan = useCallback(
+    (value: string) => {
+      const trimmed = value.trim();
+      if (!trimmed) return;
+      vibrate(30);
+      if (mode === "barcode" && !barcode) {
+        void lookupBarcode(trimmed);
+        return;
+      }
+      setQuery(trimmed);
+      void find(trimmed, true);
+    },
+    [barcode, find, lookupBarcode, mode]
+  );
+  useHardwareScanner(onScan);
 
   const onSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
     void find(query, false);
   };
 
-  const onScan = useCallback(
-    (value: string) => {
-      setQuery(value);
-      void find(value, true);
-    },
-    [find]
-  );
-
-  // The server prices the invoice (partson.shop prices) and 1C totals it, so the
-  // total shown is the one written to 1C and entered on the terminal.
-  const lineSignature = `${draft.promo ? "p" : "r"}|` + draft.lines.map((line) => `${line.code}:${line.quantity}`).join("|");
+  // Sale preview: the server prices the invoice (partson.shop prices) and 1C
+  // totals it, so the total shown is the one written to 1C and sent to the PAX.
+  const saleDraft = drafts.sale;
+  const [preview, setPreview] = useState<{ sum: number; problems: string[]; prices: Map<string, number> } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const saleSignature = `${saleDraft.promo ? "p" : "r"}|` + saleDraft.lines.map((line) => `${line.code}:${line.quantity}`).join("|");
   useEffect(() => {
-    if (!draftReady || draft.lines.length === 0) {
+    if (!draftsReady || saleDraft.lines.length === 0) {
       setPreview(null);
       return;
     }
@@ -255,15 +292,15 @@ function ShiftWorkspace() {
     const timer = window.setTimeout(async () => {
       setPreviewing(true);
       try {
-        const data = await api<{ invoice?: Invoice; problems?: string[] }>("/api/admin/shift", {
+        const data = await api<{ invoice?: Operation; problems?: string[] }>("/api/admin/shift", {
           method: "POST",
-          body: { op: "preview", promo: draft.promo, lines: draft.lines.map(({ code, quantity }) => ({ code, quantity })) },
+          body: { op: "preview", promo: saleDraft.promo, lines: saleDraft.lines.map(({ code, quantity }) => ({ code, quantity })) },
         });
         if (cancelled) return;
         const prices = new Map((data.invoice?.lines ?? []).map((line) => [line.code, line.price]));
         setPreview({ sum: data.invoice?.sum ?? 0, problems: data.problems ?? [], prices });
       } catch (error) {
-        if (!cancelled) setPreview({ sum: 0, problems: [error instanceof Error ? error.message : "1С не порахувала накладну"], prices: new Map() });
+        if (!cancelled) setPreview({ sum: 0, problems: [errorText(error, "1С не порахувала накладну")], prices: new Map() });
       } finally {
         if (!cancelled) setPreviewing(false);
       }
@@ -273,464 +310,540 @@ function ShiftWorkspace() {
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lineSignature, draftReady]);
+  }, [saleSignature, draftsReady]);
 
-  const changeQuantity = (code: string, delta: number) =>
-    setDraft((current) => ({
+  const setQuantity = (code: string, quantity: number) =>
+    setDraft(kind, (current) => ({
       ...current,
-      lines: current.lines
-        .map((line) => (line.code === code ? { ...line, quantity: Math.max(0, Math.min(1000, line.quantity + delta)) } : line))
-        .filter((line) => line.quantity > 0),
+      lines: current.lines.map((line) => (line.code === code ? { ...line, quantity: Math.max(1, Math.min(kind === "sale" ? 1000 : 10000, quantity)) } : line)),
     }));
-  const removeLine = (code: string) =>
-    setDraft((current) => ({ ...current, lines: current.lines.filter((line) => line.code !== code) }));
+  const removeLine = (code: string) => setDraft(kind, (current) => ({ ...current, lines: current.lines.filter((line) => line.code !== code) }));
 
-  const send = async () => {
-    if (draft.lines.length === 0 || sending) return;
-    setSending(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => setConfirming(false), [mode, draft.lines.length]);
+
+  const submitSale = async () => {
+    if (saleDraft.lines.length === 0 || submitting) return;
+    setSubmitting(true);
     setNotice(null);
     try {
-      const data = await api<{ ok: boolean; invoice?: Invoice; problems?: string[]; written?: boolean; error?: string }>(
-        "/api/admin/shift",
-        {
-          method: "POST",
-          body: {
-            op: "write",
-            key: draft.key,
-            comment: draft.comment,
-            promo: draft.promo,
-            lines: draft.lines.map(({ code, quantity }) => ({ code, quantity })),
-          },
-        }
-      );
+      const data = await api<{ ok: boolean; invoice?: Operation; problems?: string[]; written?: boolean; error?: string }>("/api/admin/shift", {
+        method: "POST",
+        body: {
+          op: "write",
+          key: saleDraft.key,
+          comment: saleDraft.comment,
+          promo: saleDraft.promo,
+          lines: saleDraft.lines.map(({ code, quantity }) => ({ code, quantity })),
+        },
+      });
       if (!data.written || !data.invoice) {
         setNotice({ tone: "error", text: (data.problems ?? []).join("; ") || data.error || "Накладну не записано" });
         return;
       }
       setSent(data.invoice);
-      setDraft(emptyDraft());
+      setDraft("sale", () => emptyDraft());
       setResults(null);
       setQuery("");
-      void loadInvoices();
+      void loadOperations();
     } catch (error) {
       // The same key is resent on retry, so 1C never makes the invoice twice.
-      setNotice({ tone: "error", text: error instanceof Error ? error.message : "Накладну не записано, спробуйте ще раз" });
+      setNotice({ tone: "error", text: errorText(error, "Накладну не записано, спробуйте ще раз") });
     } finally {
-      setSending(false);
+      setSubmitting(false);
     }
   };
 
-  const changeInvoice = async (invoice: Invoice, op: "post" | "cancel") => {
-    setBusyId(invoice.id);
+  const submitMove = async (target: "in" | "out") => {
+    const current = drafts[target];
+    if (current.lines.length === 0 || submitting) return;
+    setSubmitting(true);
     setNotice(null);
     try {
-      const data = await api<{ invoice: Invoice }>("/api/admin/shift", { method: "POST", body: { op, id: invoice.id } });
-      if (sent?.id === invoice.id) setSent(op === "post" ? data.invoice : null);
-      if (op === "post") setNotice({ tone: "ok", text: `Накладну № ${invoice.number} проведено, залишки списано` });
-      await loadInvoices();
-    } catch (error) {
-      setNotice({
-        tone: "error",
-        text: error instanceof Error ? error.message : op === "post" ? "Не вдалося провести накладну" : "Не вдалося скасувати накладну",
+      const data = await api<{ invoice: Operation; repeated: boolean }>("/api/admin/shift", {
+        method: "POST",
+        body: {
+          op: "move",
+          kind: target,
+          key: current.key,
+          reason: current.reason,
+          comment: current.comment,
+          lines: current.lines.map(({ code, quantity }) => ({ code, quantity })),
+        },
       });
+      const count = current.lines.reduce((sum, line) => sum + line.quantity, 0);
+      setNotice({
+        tone: "ok",
+        text: `${target === "in" ? "Оприходовано" : "Списано"} ${formatCount(count)} · документ № ${data.invoice.number} проведено в 1С`,
+      });
+      vibrate([60, 40, 60]);
+      setDraft(target, () => emptyDraft());
+      setResults(null);
+      setQuery("");
+      setConfirming(false);
+      void loadOperations();
+    } catch (error) {
+      setNotice({ tone: "error", text: errorText(error, "Документ не проведено, спробуйте ще раз") });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const attachBarcode = async (product: Product) => {
+    if (!barcode) return;
+    setBusyId(product.code);
+    setNotice(null);
+    try {
+      const data = await api<{ existed: boolean }>("/api/admin/shift", { method: "POST", body: { op: "barcode", code: product.code, barcode } });
+      setNotice({
+        tone: "ok",
+        text: data.existed ? `Штрихкод ${barcode} уже належить цьому товару` : `Штрихкод ${barcode} прив'язано: ${product.name}`,
+      });
+      vibrate([60, 40, 60]);
+      setBarcode("");
+      setBarcodeOwners(null);
+      setResults(null);
+      setQuery("");
+    } catch (error) {
+      setNotice({ tone: "error", text: errorText(error, "Не вдалося прив'язати штрихкод") });
     } finally {
       setBusyId("");
     }
   };
 
-  const unitPrice = (line: DraftLine) => (draft.promo && line.promoPrice ? line.promoPrice : line.price);
-  const localSum = draft.lines.reduce((sum, line) => sum + unitPrice(line) * line.quantity, 0);
-  const hasPromo = draft.lines.some((line) => line.promoPrice);
-  const total = preview && preview.problems.length === 0 ? preview.sum : localSum;
-  const canSend = draft.lines.length > 0 && !sending && !previewing && Boolean(preview) && preview!.problems.length === 0;
+  const cancelInvoice = async (invoice: Operation) => {
+    setBusyId(invoice.id);
+    setNotice(null);
+    try {
+      await api("/api/admin/shift", { method: "POST", body: { op: "cancel", id: invoice.id } });
+      if (sent?.id === invoice.id) setSent(null);
+      await loadOperations();
+    } catch (error) {
+      setNotice({ tone: "error", text: errorText(error, "Не вдалося скасувати накладну") });
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const unitPrice = (line: DraftLine) => (saleDraft.promo && line.promoPrice ? line.promoPrice : line.price);
+  const localSum = saleDraft.lines.reduce((sum, line) => sum + unitPrice(line) * line.quantity, 0);
+  const saleTotal = preview && preview.problems.length === 0 ? preview.sum : localSum;
+  const canSell = saleDraft.lines.length > 0 && !submitting && !previewing && Boolean(preview) && preview!.problems.length === 0;
+  const pieces = draft.lines.reduce((sum, line) => sum + line.quantity, 0);
+  const overStock = kind === "out" ? draft.lines.filter((line) => line.quantity > line.stock) : [];
+  const journal = useMemo(
+    () => (operations ?? []).filter((operation) => journalFilter === "all" || operation.kind === journalFilter),
+    [operations, journalFilter]
+  );
+
+  const hint =
+    mode === "barcode"
+      ? barcode ? "Тепер знайдіть товар, до якого прив'язати код" : "Відскануйте новий штрихкод з упаковки"
+      : "Камера телефону, ручний сканер або код вручну";
 
   return (
     <main className="shift-page">
-      <header className="flex items-center justify-between gap-3">
+      <header className="shift-header">
         <div className="min-w-0">
           <h1 className="shift-title">Зміна</h1>
-          <p className="shift-muted">Скануйте товар, збирайте накладну й оформлюйте її в 1С</p>
+          <p className="shift-muted flex items-center gap-1.5">
+            <UserRound className="h-3.5 w-3.5 flex-none" aria-hidden />
+            <span className="truncate">{adminName || "Адміністратор"}{settings?.warehouse ? ` · склад ${settings.warehouse}` : ""}</span>
+          </p>
         </div>
-        <ScanBarcode className="h-7 w-7 flex-none text-sky-300" aria-hidden />
+        <TerminalPill status={terminal.status} expanded={showTerminal} onClick={() => setShowTerminal((open) => !open)} />
       </header>
 
-      <Scanner onScan={onScan} />
+      <nav className="shift-tabs" aria-label="Режим">
+        {MODES.map((item) => {
+          const count = isDraftMode(item.id) ? drafts[item.id].lines.length : 0;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className="shift-tab"
+              aria-pressed={mode === item.id}
+              data-kind={item.id}
+              onClick={() => switchMode(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+              {count > 0 ? <span className="shift-tab-count">{count}</span> : null}
+            </button>
+          );
+        })}
+      </nav>
 
-      <form onSubmit={onSubmit} className="flex gap-2" role="search">
-        <label htmlFor="shift-query" className="sr-only">Штрихкод, код або артикул</label>
-        <input
-          id="shift-query"
-          className="shift-input min-w-0 flex-1"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Штрихкод, код або артикул"
-          autoComplete="off"
-          autoCapitalize="characters"
-          enterKeyHint="search"
-          inputMode="text"
-          maxLength={100}
-        />
-        <button type="submit" className="shift-button" disabled={searching || query.trim().length < 2} aria-label="Знайти">
-          {searching ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Search className="h-5 w-5" aria-hidden />}
-        </button>
-      </form>
+      <div className="shift-layout">
+        <div className="shift-column">
+          <ShiftScanner onScan={onScan} hint={hint} />
 
-      {notice ? (
-        <p role="status" className={`shift-notice shift-notice-${notice.tone}`}>
-          {notice.tone === "ok" ? <CheckCircle2 className="h-4 w-4 flex-none" aria-hidden /> : <TriangleAlert className="h-4 w-4 flex-none" aria-hidden />}
-          <span>{notice.text}</span>
-        </p>
-      ) : null}
-
-      {results ? (
-        <section aria-label="Результати пошуку" className="shift-card">
-          <p className="shift-muted">{resultsNote}</p>
-          {results.length > 0 ? (
-            <ul className="mt-2 divide-y divide-white/8">
-              {results.map((product) => (
-                <li key={product.code} className="flex items-center gap-3 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold leading-snug text-white">{product.name}</p>
-                    <p className="shift-muted mt-0.5">
-                      {[product.article, product.producer, `код ${product.code}`].filter(Boolean).join(" · ")}
+          {mode === "barcode" ? (
+            <section className="shift-card" aria-labelledby="shift-barcode-title" data-kind="barcode">
+              <h2 id="shift-barcode-title" className="shift-section-title">Прив&apos;язка штрихкоду</h2>
+              {barcode ? (
+                <>
+                  <p className="shift-barcode-value">{barcode}</p>
+                  {barcodeOwners === null ? (
+                    <p className="shift-muted"><Loader2 className="inline h-3.5 w-3.5 animate-spin" aria-hidden /> Перевіряємо в 1С…</p>
+                  ) : barcodeOwners.length > 0 ? (
+                    <p className="shift-notice shift-notice-warn mt-1">
+                      <TriangleAlert className="h-4 w-4 flex-none" aria-hidden />
+                      <span>У 1С за цим кодом уже є: {barcodeOwners.map((owner) => owner.name).join("; ")}</span>
                     </p>
-                    <p className="mt-1 text-sm tabular-nums">
-                      <span className={product.price > 0 ? "font-semibold text-white" : "text-amber-200"}>
-                        {product.price > 0 ? formatUah(product.price) : "Немає ціни на сайті"}
-                      </span>
-                      {product.promoPrice ? <span className="ml-2 text-sky-200">акція {formatUah(product.promoPrice)}</span> : null}
-                      <span className={product.stock > 0 ? "ml-2 text-emerald-200" : "ml-2 text-slate-400"}>
-                        {product.stock > 0 ? `${product.stock} шт. на складі` : "Немає на складі"}
-                      </span>
-                    </p>
-                  </div>
-                  <button type="button" className="shift-button" onClick={() => addProduct(product)} aria-label={`Додати ${product.name}`}>
-                    <Plus className="h-5 w-5" aria-hidden />
+                  ) : (
+                    <p className="shift-muted">Код вільний. Знайдіть товар нижче й натисніть «Прив&apos;язати».</p>
+                  )}
+                  <button type="button" className="shift-link" onClick={() => { setBarcode(""); setBarcodeOwners(null); }}>
+                    Сканувати інший код
                   </button>
-                </li>
-              ))}
-            </ul>
+                </>
+              ) : (
+                <p className="shift-muted mt-1">Відскануйте штрихкод з упаковки. Потім знайдіть товар за артикулом — і код запам&apos;ятається в 1С.</p>
+              )}
+            </section>
           ) : null}
-        </section>
-      ) : null}
 
-      {sent ? (
-        <section className="shift-card shift-sent" aria-live="polite">
-          <p className="flex items-center gap-2 text-sm font-semibold text-emerald-100">
-            <CheckCircle2 className="h-5 w-5 flex-none" aria-hidden /> Накладна № {sent.number} створена в 1С
-          </p>
-          <p className="mt-2 text-emerald-50/80 text-xs">Сума до оплати на терміналі</p>
-          <p className="shift-pay-sum">{formatUah(sent.sum)}</p>
-          {sent.posted ? (
-            <p className="mt-2 text-sm text-emerald-50/90">Оплату підтверджено, накладну проведено.</p>
-          ) : (
-            <>
-              <p className="mt-2 text-sm leading-relaxed text-emerald-50/90">
-                Введіть цю суму на терміналі PAX ПриватБанку. Коли оплата пройде, натисніть «Оплачено» — накладна проведеться в 1С і спише залишки.
-              </p>
-              <button
-                type="button"
-                className="shift-button shift-button-primary mt-3 w-full"
-                onClick={() => void changeInvoice(sent, "post")}
-                disabled={busyId === sent.id}
-              >
-                {busyId === sent.id ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <CheckCircle2 className="h-5 w-5" aria-hidden />}
-                Оплачено
-              </button>
-            </>
-          )}
-        </section>
-      ) : null}
+          <form onSubmit={onSubmit} className="flex gap-2" role="search">
+            <label htmlFor="shift-query" className="sr-only">Штрихкод, код або артикул</label>
+            <input
+              id="shift-query"
+              className="shift-input min-w-0 flex-1"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={mode === "barcode" && barcode ? "Артикул або код товару" : "Штрихкод, код або артикул"}
+              autoComplete="off"
+              autoCapitalize="characters"
+              enterKeyHint="search"
+              inputMode="text"
+              maxLength={100}
+            />
+            <button type="submit" className="shift-button" disabled={searching || query.trim().length < 2} aria-label="Знайти">
+              {searching ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Search className="h-5 w-5" aria-hidden />}
+            </button>
+          </form>
 
-      <section aria-labelledby="shift-draft-title" className="shift-card">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 id="shift-draft-title" className="text-sm font-semibold text-white">Накладна</h2>
-          {draft.lines.length > 0 ? (
-            <button type="button" className="shift-link" onClick={() => setDraft(emptyDraft())}>Очистити</button>
+          {notice ? (
+            <div role="status" className={`shift-notice shift-notice-${notice.tone}`}>
+              {notice.tone === "ok" ? <CheckCircle2 className="h-4 w-4 flex-none" aria-hidden /> : <TriangleAlert className="h-4 w-4 flex-none" aria-hidden />}
+              <span className="flex-1">{notice.text}</span>
+              {notice.action ? (
+                <button type="button" className="shift-notice-action" onClick={notice.action.run}>{notice.action.label}</button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {results ? (
+            <section aria-label="Результати пошуку" className="shift-card">
+              <p className="shift-muted">{resultsNote}</p>
+              {results.length > 0 ? (
+                <ul className="shift-list mt-1">
+                  {results.map((product) => (
+                    <li key={product.code} className="flex items-center gap-3 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="shift-line-name">{product.name}</p>
+                        <p className="shift-muted mt-0.5">{[product.article, product.producer, `код ${product.code}`].filter(Boolean).join(" · ")}</p>
+                        <p className="mt-1 text-sm tabular-nums">
+                          <span className={product.price > 0 ? "font-semibold text-white" : "text-amber-200"}>
+                            {product.price > 0 ? formatUah(product.price) : "Немає ціни на сайті"}
+                          </span>
+                          {product.promoPrice ? <span className="ml-2 whitespace-nowrap text-sky-200">акція {formatUah(product.promoPrice)}</span> : null}
+                          <span className={product.stock > 0 ? "ml-2 whitespace-nowrap text-emerald-200" : "ml-2 whitespace-nowrap text-slate-400"}>
+                            {product.stock > 0 ? `${formatCount(product.stock)} на складі` : "Немає на складі"}
+                          </span>
+                        </p>
+                      </div>
+                      {mode === "barcode" ? (
+                        <button
+                          type="button"
+                          className="shift-button shift-button-primary"
+                          onClick={() => void attachBarcode(product)}
+                          disabled={!barcode || busyId === product.code}
+                          aria-label={`Прив'язати штрихкод до ${product.name}`}
+                        >
+                          {busyId === product.code ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Link2 className="h-4 w-4" aria-hidden />}
+                          <span className="hidden sm:inline">Прив&apos;язати</span>
+                        </button>
+                      ) : (
+                        <button type="button" className="shift-button" onClick={() => addProduct(product, kind)} aria-label={`Додати ${product.name}`}>
+                          <Plus className="h-5 w-5" aria-hidden />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </section>
+          ) : null}
+
+          {isDraftMode(mode) ? (
+            <section aria-labelledby="shift-draft-title" className="shift-card shift-draft" data-kind={kind}>
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 id="shift-draft-title" className="shift-section-title">
+                  {kind === "sale" ? "Накладна продажу" : kind === "in" ? "Прихід на склад" : "Списання зі складу"}
+                </h2>
+                {draft.lines.length > 0 ? (
+                  <button type="button" className="shift-link" onClick={() => setDraft(kind, () => emptyDraft())}>Очистити</button>
+                ) : null}
+              </div>
+              {draft.lines.length === 0 ? (
+                <p className="shift-empty">
+                  {kind === "sale"
+                    ? "Відскануйте товар, який купують"
+                    : kind === "in"
+                      ? "Скануйте товари, що надійшли: кожен скан додає 1 шт."
+                      : "Скануйте товари, які треба списати"}
+                </p>
+              ) : (
+                <ul className="shift-list mt-1">
+                  {draft.lines.map((line) => {
+                    const price = kind === "sale" ? (preview?.prices.get(line.code) ?? unitPrice(line)) : 0;
+                    return (
+                      <li key={line.code} className="py-2.5">
+                        <div className="flex items-start gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="shift-line-name">{line.name}</p>
+                            <p className="shift-muted mt-0.5">{[line.article, `код ${line.code}`].filter(Boolean).join(" · ")}</p>
+                          </div>
+                          <button type="button" className="shift-icon-button" onClick={() => removeLine(line.code)} aria-label={`Прибрати ${line.name}`}>
+                            <Trash2 className="h-4 w-4" aria-hidden />
+                          </button>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between gap-3">
+                          <div className="shift-stepper" role="group" aria-label={`Кількість ${line.name}`}>
+                            <button type="button" className="shift-icon-button" onClick={() => setQuantity(line.code, line.quantity - 1)} disabled={line.quantity <= 1} aria-label="Менше">
+                              <Minus className="h-4 w-4" aria-hidden />
+                            </button>
+                            <input
+                              className="shift-qty"
+                              type="number"
+                              inputMode="numeric"
+                              min={1}
+                              value={line.quantity}
+                              data-no-scan
+                              aria-label="Кількість"
+                              onChange={(event) => {
+                                const value = Math.round(Number(event.target.value));
+                                if (Number.isFinite(value) && value > 0) setQuantity(line.code, value);
+                              }}
+                            />
+                            <button type="button" className="shift-icon-button" onClick={() => setQuantity(line.code, line.quantity + 1)} aria-label="Більше">
+                              <Plus className="h-4 w-4" aria-hidden />
+                            </button>
+                          </div>
+                          <p className="text-right text-sm tabular-nums">
+                            {kind === "sale" ? (
+                              <>
+                                <span className="block font-semibold text-white">{price > 0 ? formatUah(price * line.quantity) : "—"}</span>
+                                {line.quantity > 1 && price > 0 ? <span className="shift-muted">{formatUah(price)} / шт.</span> : null}
+                              </>
+                            ) : (
+                              <span className="shift-muted block">на складі {formatCount(line.stock)}</span>
+                            )}
+                            {kind !== "in" && line.stock < line.quantity ? (
+                              <span className="block text-xs text-amber-200">Більше, ніж на складі</span>
+                            ) : null}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {draft.lines.length > 0 ? (
+                <div className="shift-draft-foot">
+                  {kind === "sale" && saleDraft.lines.some((line) => line.promoPrice) ? (
+                    <label className="shift-toggle">
+                      <input type="checkbox" checked={saleDraft.promo} onChange={(event) => setDraft("sale", (current) => ({ ...current, promo: event.target.checked }))} />
+                      <span>Акційні ціни (ціна партнера, де є акція)</span>
+                    </label>
+                  ) : null}
+
+                  {kind === "out" ? (
+                    <fieldset className="shift-reasons">
+                      <legend className="shift-muted">Причина списання</legend>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {WRITE_OFF_REASONS.map((reason) => (
+                          <button
+                            key={reason}
+                            type="button"
+                            className="shift-reason"
+                            aria-pressed={draft.reason === reason}
+                            onClick={() => setDraft("out", (current) => ({ ...current, reason }))}
+                          >
+                            {reason}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        className="shift-input mt-2 w-full"
+                        value={WRITE_OFF_REASONS.includes(draft.reason) ? "" : draft.reason}
+                        maxLength={120}
+                        data-no-scan
+                        onChange={(event) => setDraft("out", (current) => ({ ...current, reason: event.target.value }))}
+                        placeholder="Або напишіть свою причину"
+                        aria-label="Своя причина списання"
+                      />
+                    </fieldset>
+                  ) : null}
+
+                  <label htmlFor="shift-comment" className="shift-muted block">
+                    {kind === "sale" ? "Коментар до накладної (необов'язково)" : "Коментар (необов'язково)"}
+                  </label>
+                  <input
+                    id="shift-comment"
+                    className="shift-input w-full"
+                    value={draft.comment}
+                    maxLength={160}
+                    data-no-scan
+                    onChange={(event) => setDraft(kind, (current) => ({ ...current, comment: event.target.value }))}
+                    placeholder={kind === "sale" ? "Наприклад, ім'я покупця" : kind === "in" ? "Наприклад, від кого надійшло" : "Подробиці"}
+                  />
+
+                  {kind === "sale" && settings && !settings.ready ? (
+                    <p className="shift-notice shift-notice-warn">1С не визначила склад для накладної — перевірте останні реалізації в 1С</p>
+                  ) : null}
+                  {kind === "sale" && preview && preview.problems.length > 0 ? (
+                    <ul className="shift-notice shift-notice-warn block space-y-1">
+                      {preview.problems.map((problem) => <li key={problem}>{problem}</li>)}
+                    </ul>
+                  ) : null}
+                  {overStock.length > 0 ? (
+                    <p className="shift-notice shift-notice-warn">1С не спише більше, ніж є на складі: {overStock.map((line) => line.name).join("; ")}</p>
+                  ) : null}
+
+                  {kind === "sale" ? (
+                    <div className="shift-total">
+                      <div>
+                        <p className="shift-muted">Разом · {formatCount(pieces)}</p>
+                        <p className="shift-total-sum">
+                          {previewing ? <Loader2 className="inline h-5 w-5 animate-spin" aria-label="Рахуємо" /> : formatUah(saleTotal)}
+                        </p>
+                      </div>
+                      <button type="button" className="shift-button shift-button-primary" onClick={() => void submitSale()} disabled={!canSell}>
+                        {submitting ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Send className="h-5 w-5" aria-hidden />}
+                        Створити накладну
+                      </button>
+                    </div>
+                  ) : confirming ? (
+                    <div className="shift-confirm">
+                      <p className="text-sm text-amber-50">
+                        {kind === "in" ? "Оприходувати" : "Списати"} {formatCount(pieces)} ({draft.lines.length} поз.)
+                        {kind === "out" ? ` · причина: ${draft.reason}` : ""}? Документ одразу проведеться в 1С.
+                      </p>
+                      <div className="mt-2 flex gap-2">
+                        <button type="button" className="shift-button shift-button-primary flex-1" onClick={() => void submitMove(kind)} disabled={submitting}>
+                          {submitting ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <CheckCircle2 className="h-5 w-5" aria-hidden />}
+                          Так, {kind === "in" ? "оприходувати" : "списати"}
+                        </button>
+                        <button type="button" className="shift-button" onClick={() => setConfirming(false)} disabled={submitting}>Ні</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className={`shift-button shift-button-lg w-full ${kind === "in" ? "shift-button-in" : "shift-button-out"}`}
+                      onClick={() => setConfirming(true)}
+                      disabled={submitting || (kind === "out" && !draft.reason.trim()) || overStock.length > 0}
+                    >
+                      {kind === "in" ? <PackagePlus className="h-5 w-5" aria-hidden /> : <PackageMinus className="h-5 w-5" aria-hidden />}
+                      {kind === "in" ? "Оприходувати" : "Списати"} · {formatCount(pieces)}
+                    </button>
+                  )}
+                  {kind === "out" && !draft.reason.trim() ? <p className="shift-muted text-center">Оберіть причину списання</p> : null}
+                </div>
+              ) : null}
+            </section>
           ) : null}
         </div>
-        {draft.lines.length === 0 ? (
-          <p className="shift-muted py-4 text-center">Відскануйте штрихкод або знайдіть товар за артикулом</p>
-        ) : (
-          <ul className="mt-2 divide-y divide-white/8">
-            {draft.lines.map((line) => {
-              const price = preview?.prices.get(line.code) ?? unitPrice(line);
-              return (
-                <li key={line.code} className="py-2.5">
-                  <div className="flex items-start gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold leading-snug text-white">{line.name}</p>
-                      <p className="shift-muted mt-0.5">{[line.article, `код ${line.code}`].filter(Boolean).join(" · ")}</p>
-                    </div>
-                    <button type="button" className="shift-icon-button" onClick={() => removeLine(line.code)} aria-label={`Прибрати ${line.name}`}>
-                      <Trash2 className="h-4 w-4" aria-hidden />
-                    </button>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-1" role="group" aria-label={`Кількість ${line.name}`}>
-                      <button type="button" className="shift-icon-button" onClick={() => changeQuantity(line.code, -1)} aria-label="Менше">
-                        <Minus className="h-4 w-4" aria-hidden />
-                      </button>
-                      <span className="w-9 text-center text-base font-semibold tabular-nums text-white" aria-live="polite">{line.quantity}</span>
-                      <button type="button" className="shift-icon-button" onClick={() => changeQuantity(line.code, 1)} aria-label="Більше">
-                        <Plus className="h-4 w-4" aria-hidden />
-                      </button>
-                    </div>
-                    <p className="text-right text-sm tabular-nums">
-                      <span className="block font-semibold text-white">{price > 0 ? formatUah(price * line.quantity) : "—"}</span>
-                      {line.quantity > 1 && price > 0 ? <span className="shift-muted">{formatUah(price)} / шт.</span> : null}
-                      {line.stock < line.quantity ? <span className="block text-xs text-amber-200">На складі {line.stock} шт.</span> : null}
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
 
-        {draft.lines.length > 0 ? (
-          <>
-            {hasPromo ? (
-              <label className="shift-toggle mt-3">
-                <input
-                  type="checkbox"
-                  checked={draft.promo}
-                  onChange={(event) => setDraft((current) => ({ ...current, promo: event.target.checked }))}
-                />
-                <span>Акційні ціни (ціна партнера, де є акція)</span>
-              </label>
-            ) : null}
-            <label htmlFor="shift-comment" className="shift-muted mt-3 block">Коментар до накладної (необов&apos;язково)</label>
-            <input
-              id="shift-comment"
-              className="shift-input mt-1 w-full"
-              value={draft.comment}
-              maxLength={160}
-              onChange={(event) => setDraft((current) => ({ ...current, comment: event.target.value }))}
-              placeholder="Наприклад, ім'я покупця"
+        <div className="shift-column">
+          {sent ? (
+            <PaymentCard
+              key={sent.id}
+              invoice={sent}
+              terminal={terminal.status}
+              onChanged={() => void loadOperations()}
+              onClose={() => setSent(null)}
+              onTerminalChanged={() => void terminal.refresh()}
             />
-            {settings ? (
-              <p className={settings.ready ? "shift-muted mt-3" : "shift-notice shift-notice-warn mt-3"}>
-                {settings.ready
-                  ? `Покупець: ${settings.customer}${settings.customerExists ? "" : " (створиться з першою накладною)"} · склад ${settings.warehouse}`
-                  : "1С не визначила покупця чи склад для накладної — перевірте останні реалізації в 1С"}
-              </p>
-            ) : null}
-            {preview && preview.problems.length > 0 ? (
-              <ul className="shift-notice shift-notice-warn mt-3 block space-y-1">
-                {preview.problems.map((problem) => <li key={problem}>{problem}</li>)}
-              </ul>
-            ) : null}
-            <div className="mt-4 flex items-center justify-between gap-3">
-              <div>
-                <p className="shift-muted">Разом за цінами сайту</p>
-                <p className="text-2xl font-bold tabular-nums text-white">
-                  {previewing ? <Loader2 className="inline h-5 w-5 animate-spin" aria-label="Рахуємо" /> : formatUah(total)}
-                </p>
-              </div>
-              <button type="button" className="shift-button shift-button-primary" onClick={send} disabled={!canSend}>
-                {sending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Send className="h-5 w-5" aria-hidden />}
-                Створити накладну
+          ) : null}
+
+          {showTerminal ? <TerminalPanel status={terminal.status} onChanged={() => void terminal.refresh()} /> : null}
+
+          <section aria-labelledby="shift-journal-title" className="shift-card">
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="shift-journal-title" className="shift-section-title">Операції за сьогодні</h2>
+              <button type="button" className="shift-icon-button" onClick={() => void loadOperations()} aria-label="Оновити операції">
+                <RefreshCw className="h-4 w-4" aria-hidden />
               </button>
             </div>
-          </>
-        ) : null}
-      </section>
-
-      <section aria-labelledby="shift-invoices-title" className="shift-card">
-        <div className="flex items-center justify-between gap-2">
-          <h2 id="shift-invoices-title" className="text-sm font-semibold text-white">Накладні за сьогодні</h2>
-          <button type="button" className="shift-icon-button" onClick={() => void loadInvoices()} aria-label="Оновити накладні">
-            <RefreshCw className="h-4 w-4" aria-hidden />
-          </button>
+            <div className="shift-filter mt-2" role="group" aria-label="Показати">
+              {(["all", "sale", "in", "out"] as const).map((filter) => (
+                <button key={filter} type="button" aria-pressed={journalFilter === filter} onClick={() => setJournalFilter(filter)}>
+                  {filter === "all" ? "Усі" : KIND_LABEL[filter]}
+                </button>
+              ))}
+            </div>
+            {operationsError ? <p className="shift-notice shift-notice-error mt-2">{operationsError}</p> : null}
+            {operations === null && !operationsError ? (
+              <p className="shift-muted py-3 text-center"><Loader2 className="inline h-4 w-4 animate-spin" aria-hidden /> Завантажуємо…</p>
+            ) : null}
+            {operations && journal.length === 0 ? <p className="shift-empty">Сьогодні таких операцій ще немає</p> : null}
+            {journal.length > 0 ? (
+              <ul className="shift-list mt-1">
+                {journal.map((operation) => (
+                  <li key={operation.id} className="shift-op" data-kind={operation.kind}>
+                    <span className="shift-op-icon" aria-hidden>{KIND_ICON[operation.kind]}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="shift-op-title">
+                        <span className="whitespace-nowrap"><span className="sr-only">{KIND_LABEL[operation.kind]} </span>№ {operation.number}</span>
+                        <StatusChip operation={operation} />
+                        <span className="shift-op-sum">{operation.kind === "sale" ? formatUah(operation.sum) : formatCount(operation.lines.reduce((sum, line) => sum + line.quantity, 0))}</span>
+                      </p>
+                      <p className="shift-muted truncate">
+                        {formatTime(operation.date)} · {operation.admin || "—"}
+                        {operation.note ? ` · ${operation.note}` : ""}
+                      </p>
+                    </div>
+                    {operation.kind === "sale" && !operation.posted && !operation.cancelled ? (
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          className="shift-icon-button shift-icon-button-ok"
+                          onClick={() => { setSent(operation); setShowTerminal(false); }}
+                          aria-label={`Оплатити накладну № ${operation.number}`}
+                          title="Оплатити: на PAX або вручну"
+                        >
+                          <CreditCard className="h-4 w-4" aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          className="shift-icon-button"
+                          onClick={() => void cancelInvoice(operation)}
+                          disabled={busyId === operation.id}
+                          aria-label={`Скасувати накладну № ${operation.number}`}
+                          title="Скасувати непроведену накладну"
+                        >
+                          {busyId === operation.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Ban className="h-4 w-4" aria-hidden />}
+                        </button>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
         </div>
-        {invoicesError ? <p className="shift-notice shift-notice-error mt-2">{invoicesError}</p> : null}
-        {invoices === null && !invoicesError ? (
-          <p className="shift-muted py-3 text-center"><Loader2 className="inline h-4 w-4 animate-spin" aria-hidden /> Завантажуємо…</p>
-        ) : null}
-        {invoices && invoices.length === 0 ? <p className="shift-muted py-3 text-center">Сьогодні накладних із панелі ще немає</p> : null}
-        {invoices && invoices.length > 0 ? (
-          <ul className="mt-2 divide-y divide-white/8">
-            {invoices.map((invoice) => (
-              <li key={invoice.id} className="flex items-center gap-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold tabular-nums text-white">
-                    № {invoice.number} · {formatUah(invoice.sum)}
-                  </p>
-                  <p className="shift-muted mt-0.5">
-                    {formatTime(invoice.date)} · {invoice.lines.length} {invoice.lines.length === 1 ? "позиція" : "позицій"}
-                  </p>
-                </div>
-                <StatusChip invoice={invoice} />
-                {!invoice.posted && !invoice.cancelled ? (
-                  <>
-                    <button
-                      type="button"
-                      className="shift-icon-button shift-icon-button-ok"
-                      onClick={() => void changeInvoice(invoice, "post")}
-                      disabled={busyId === invoice.id}
-                      aria-label={`Оплачено: провести накладну № ${invoice.number}`}
-                      title="Оплачено — провести"
-                    >
-                      {busyId === invoice.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}
-                    </button>
-                    <button
-                      type="button"
-                      className="shift-icon-button"
-                      onClick={() => void changeInvoice(invoice, "cancel")}
-                      disabled={busyId === invoice.id}
-                      aria-label={`Скасувати накладну № ${invoice.number}`}
-                      title="Скасувати непроведену накладну"
-                    >
-                      <Ban className="h-4 w-4" aria-hidden />
-                    </button>
-                  </>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </section>
+      </div>
     </main>
   );
 }
 
-function StatusChip({ invoice }: { invoice: Invoice }) {
-  if (invoice.cancelled) return <span className="shift-chip shift-chip-muted">Скасовано</span>;
-  if (invoice.posted) return <span className="shift-chip shift-chip-ok">Проведено</span>;
+function StatusChip({ operation }: { operation: Operation }) {
+  if (operation.cancelled) return <span className="shift-chip shift-chip-muted">Скасовано</span>;
+  if (operation.posted) return <span className="shift-chip shift-chip-ok">{operation.kind === "sale" ? "Оплачено" : "Проведено"}</span>;
   return <span className="shift-chip shift-chip-wait">Чекає оплати</span>;
-}
-
-function Scanner({ onScan }: { onScan: (value: string) => void }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const lastRef = useRef<{ value: string; at: number }>({ value: "", at: 0 });
-  const onScanRef = useRef(onScan);
-  const [active, setActive] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const [error, setError] = useState("");
-  const [torch, setTorchState] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    onScanRef.current = onScan;
-  }, [onScan]);
-
-  const stop = useCallback(() => {
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    if (videoRef.current) videoRef.current.srcObject = null;
-    setActive(false);
-    setTorchState(null);
-  }, []);
-
-  const start = useCallback(async () => {
-    setError("");
-    if (!cameraSupported()) {
-      setError("Камера недоступна в цьому браузері. Введіть код вручну.");
-      return;
-    }
-    setStarting(true);
-    try {
-      const [stream] = await Promise.all([openRearCamera(), getBarcodeDetector()]);
-      streamRef.current = stream;
-      const video = videoRef.current;
-      if (video) {
-        video.srcObject = stream;
-        await video.play().catch(() => undefined);
-      }
-      setTorchState(hasTorch(stream) ? false : null);
-      setActive(true);
-    } catch (cause) {
-      stop();
-      const name = cause instanceof DOMException ? cause.name : "";
-      setError(
-        name === "NotAllowedError"
-          ? "Доступ до камери заборонено. Дозвольте камеру для partson.shop у налаштуваннях браузера."
-          : name === "NotFoundError"
-            ? "Камеру не знайдено. Введіть код вручну."
-            : "Не вдалося запустити сканер. Введіть код вручну."
-      );
-    } finally {
-      setStarting(false);
-    }
-  }, [stop]);
-
-  // Detection loop: ~6 frames a second is plenty for a held-still label and
-  // keeps the phone cool. Stops with the camera and while the tab is hidden.
-  useEffect(() => {
-    if (!active) return;
-    let stopped = false;
-    let timer = 0;
-    const tick = async () => {
-      if (stopped) return;
-      const video = videoRef.current;
-      if (video && video.readyState >= 2 && !document.hidden) {
-        try {
-          const detector = await getBarcodeDetector();
-          const codes = await detector.detect(video);
-          const value = codes.find((code) => code.rawValue.trim())?.rawValue.trim();
-          const now = Date.now();
-          if (value && (value !== lastRef.current.value || now - lastRef.current.at > SCAN_REPEAT_MS)) {
-            lastRef.current = { value, at: now };
-            onScanRef.current(value);
-          }
-        } catch {
-          /* a frame that failed to decode */
-        }
-      }
-      timer = window.setTimeout(tick, 160);
-    };
-    void tick();
-    const onHidden = () => {
-      if (document.hidden) stop();
-    };
-    document.addEventListener("visibilitychange", onHidden);
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onHidden);
-    };
-  }, [active, stop]);
-
-  useEffect(() => stop, [stop]);
-
-  const toggleTorch = async () => {
-    if (!streamRef.current || torch === null) return;
-    const next = !torch;
-    if (await setTorch(streamRef.current, next).catch(() => false)) setTorchState(next);
-  };
-
-  return (
-    <section aria-label="Сканер штрихкодів" className="shift-scanner">
-      <video
-        ref={videoRef}
-        className="shift-video"
-        hidden={!active}
-        muted
-        playsInline
-        aria-label="Зображення з камери"
-      />
-      {active ? <span className="shift-reticle" aria-hidden /> : null}
-      {!active ? (
-        <div className="flex flex-col items-center gap-3 px-4 py-7 text-center">
-          <button type="button" className="shift-button shift-button-primary" onClick={() => void start()} disabled={starting}>
-            {starting ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Camera className="h-5 w-5" aria-hidden />}
-            Сканувати камерою
-          </button>
-          {error ? <p className="text-sm text-amber-200">{error}</p> : <p className="shift-muted">Штрихкод або QR-код з етикетки</p>}
-        </div>
-      ) : (
-        <div className="shift-scanner-bar">
-          {torch !== null ? (
-            <button type="button" className="shift-icon-button" onClick={() => void toggleTorch()} aria-pressed={torch} aria-label="Ліхтарик">
-              <Flashlight className="h-4 w-4" aria-hidden />
-            </button>
-          ) : null}
-          <button type="button" className="shift-icon-button" onClick={stop} aria-label="Вимкнути камеру">
-            <CameraOff className="h-4 w-4" aria-hidden />
-          </button>
-        </div>
-      )}
-    </section>
-  );
 }
