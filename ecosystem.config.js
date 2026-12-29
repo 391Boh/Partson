@@ -48,7 +48,13 @@ module.exports = {
         // twice (V8 OOM abort), so leave room for that peak. 4 GB RAM since
         // 2026-12-19 (1C/Apache ~2.1 GB, MySQL ~0.2 GB): 896 MB heap also
         // holds the search/fitment parse caches without GC pressure.
-        NODE_OPTIONS: '--max-old-space-size=896 --max-semi-space-size=16'
+        NODE_OPTIONS: '--max-old-space-size=896 --max-semi-space-size=16',
+        // 29.12: RSS 1151 MB at 720 MB heap — ~430 MB of anonymous memory
+        // outside V8 across 14 threads (sharp/libvips, fetch). glibc gives
+        // each thread its own malloc arena and rarely returns freed pages;
+        // two arenas keep that overhead from pushing RSS past
+        // max_memory_restart.
+        MALLOC_ARENA_MAX: '2'
       }
     },
     {

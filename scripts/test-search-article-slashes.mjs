@@ -353,6 +353,9 @@ const realGroups = [
   { n: ["AP149/1", "LX684", "WH100", "AF1612"], c: ["00-00001947"] },
   { n: ["AP149/10", "LX2093", "AF1818"], c: ["00-00005285"] },
   { n: ["AP149/3", "LX977D", "103056"], c: ["00-00005945"] },
+  // 1C splits "(AP149/2-2X)" into AP149 and 2-2X (no pair-suffix rule).
+  { n: ["B2W031PR", "AP149", "2-2X"], c: ["00-00003565"] },
+  { n: ["AF1846", "LX925/S", "AP149", "2-2X"], c: ["00-00007609"] },
 ];
 const realApi = loadCatalogSearch(async (_, { body }) => {
   if (body.Дія === "НомериДляПошуку") return { status: 200, text: JSON.stringify({ success: true, groups: realGroups }) };
@@ -438,7 +441,7 @@ for (const [query, expected] of Object.entries(expectations)) {
   }
 }
 function hasSlash(query) { return /[/\\]/.test(query); }
-assert.equal((await realApi.searchCatalogIndex("AP149", { filter: "all", limit: 10 })), null, "No exact AP149: the index defers to 1C, which also finds nothing");
+assert.equal((await realApi.searchCatalogIndex("AP149", { filter: "all", limit: 10 }))?.totalCount, 0, "A fresh snapshot answers the miss itself");
 assert.deepEqual(codes(await realLive("AP149")), []);
 assert.deepEqual(codes(await realLive("AP149", "name")), []);
 assert.deepEqual(codes(await realLive("AP149", "description")), []);

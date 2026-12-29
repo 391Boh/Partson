@@ -4028,6 +4028,19 @@ const getRegisterNumberGroups = (): RegisterNumberGroup[] | null => {
   return registerNumbersState.groups;
 };
 
+// 1C's РозібратиАртикулиАналогів has no FILTRON pair-suffix rule: it stores
+// "(AP149/2-2X)" as the numbers AP149 and 2-2X. Neither is a part number of
+// that group — AP149 would answer a search for AP149 with AP149/2-2X
+// products. A group number is such a split when one of its products names
+// it only as the base of a fractional article ("AP149/…") in its own list.
+const PAIR_SUFFIX = /^\d{1,2}-?\dx$/i;
+export const withoutSplitArticles = (numbers: string[], names: string[]) => {
+  const listed = names.flatMap((name) => parseAnalogCodesFromName(name).map(compactSearchCode));
+  const bases = new Set(listed.filter((code) => /[/\\]/.test(code)).map((code) => code.split(/[/\\]/, 1)[0]));
+  const whole = new Set(listed);
+  return numbers.filter((number) => !PAIR_SUFFIX.test(number) && !(bases.has(number) && !whole.has(number)));
+};
+
 // Product code → compacted register numbers, rebuilt when the snapshot or
 // the register groups change. A group reaches a product through the codes
 // 1C linked to it and through any product whose own article is in it.
@@ -4050,20 +4063,22 @@ const getRegisterNumbersByCode = (snapshot: FullCatalogSnapshot): Map<string, st
     if (list) list.push(product.code);
     else codesByArticle.set(key, [product.code]);
   }
+  const byCode = new Map(snapshot.products.map((product) => [product.code, product]));
   const sets = new Map<string, Set<string>>();
   for (const group of groups) {
-    const numbers = group.numbers.map(compactSearchCode).filter((number) => number.length >= 4);
+    let numbers = group.numbers.map(compactSearchCode).filter((number) => number.length >= 4);
     const owners = new Set(group.codes);
     for (const number of numbers) for (const code of codesByArticle.get(number) ?? []) owners.add(code);
+    numbers = withoutSplitArticles(numbers, [...owners].map((code) => byCode.get(code)?.name || ""));
     for (const code of owners) {
       const set = sets.get(code) ?? new Set<string>();
       for (const number of numbers) set.add(number);
       sets.set(code, set);
     }
   }
-  const byCode = new Map([...sets].map(([code, set]) => [code, [...set]]));
-  registerNumbersIndexes.set(snapshot.products, { groups, byCode });
-  return byCode;
+  const numbersByCode = new Map([...sets].map(([code, set]) => [code, [...set]]));
+  registerNumbersIndexes.set(snapshot.products, { groups, byCode: numbersByCode });
+  return numbersByCode;
 };
 
 // Analog groups of the warm snapshot, rebuilt only when the snapshot changes.
@@ -4243,10 +4258,12 @@ export const searchCatalogIndex = async (
     if (altMatches.length > 0) return respond(altMatches, alternative, alternative);
   }
 
-  // Nothing in the snapshot. A stale one can predate the product, and an
-  // article/code may belong to one created on another server since the last
-  // scan — let the live 1C path answer those instead of a hard "not found".
-  if (stale || /\d/.test(trimmedQuery)) return null;
+  // Nothing in the snapshot. A stale one can predate the product — let the
+  // live 1C path answer then. A fresh one already holds the products created
+  // here (snapshot inserts) and rescans every 30 minutes, so its miss is the
+  // answer: a live 1C text scan for an unknown article took 60 s or failed
+  // ("AP1491", 29.12) and could only re-add the fuzzy matches rejected here.
+  if (stale) return null;
 
   return { items: [], totalCount: 0 };
 };
