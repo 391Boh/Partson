@@ -8,7 +8,8 @@ import { isPublicCatalogProduct } from "./public-catalog-product";
 import { getProductTreeDataset } from "app/lib/product-tree";
 import { buildAnalogIndex, compactAnalogKey, findAnalogsOfMatches, findSlashArticleAnalogs, type AnalogIndex } from "app/lib/catalog-analog-index";
 import { parseAnalogCodesFromName } from "app/lib/product-url";
-import { canExpandSearchAnalogs, matchSlashArticles, hasArticleSlash, searchFieldsForQuery, buildSearchVocabulary, compareProductNames, correctSearchSpelling, decodeSearchCursor, encodeSearchCursor, compactSearchCode, isSearchArticleAllowed, layoutAlternatives, matchesCrossNumbers, matchesSearchField, rankSearchMatches, searchAlternatives, stemVariants, searchProductFields, WEAK_LITERAL_HITS, type SearchField, type SearchSortOrder } from "app/lib/catalog-search";
+import { processShared } from "app/lib/process-shared";
+import { canExpandSearchAnalogs, crossNumbersNamedBy, matchSlashArticles, hasArticleSlash, searchFieldsForQuery, buildSearchVocabulary, compareProductNames, correctSearchSpelling, decodeSearchCursor, encodeSearchCursor, compactSearchCode, isSearchArticleAllowed, layoutAlternatives, matchesSearchField, rankSearchMatches, searchAlternatives, searchPrefilter, stemVariants, searchProductFields, WEAK_LITERAL_HITS, type SearchField, type SearchSortOrder } from "app/lib/catalog-search";
 
 export interface CatalogProduct {
   gtin?: string;
@@ -3552,13 +3553,23 @@ const FULL_CATALOG_COLD_RETRY_AFTER_FAILURE_MS = 1000 * 20;
 // still gets an instant answer while a real rescan runs in the background —
 // nulling it out instead would force that next read to block on a full
 // ~20-sequential-1C-call scan.
-export function invalidateFullCatalogSnapshot() {
+//
+//
+// { patched: true }: the edit is already in the snapshot
+// (patchFullCatalogSnapshotProduct, addFullCatalogSnapshotProduct), so the
+// snapshot turns stale FULL_CATALOG_EDIT_RESCAN_DELAY_MS later, not at once.
+// An admin session saves product after product, and each save used to start
+// its own ~30-page rescan: five in a quarter of an hour on 2026-12-30, the
+// heap OOM at 12:33 among them. One rescan after the burst confirms them all.
+const FULL_CATALOG_EDIT_RESCAN_DELAY_MS = 45_000;
+export function invalidateFullCatalogSnapshot(options: { patched?: boolean } = {}) {
   fullCatalogState.generation += 1;
   if (!fullCatalogState.cache) return;
-  fullCatalogState.cache = {
-    ...fullCatalogState.cache,
-    fetchedAt: Date.now() - FULL_CATALOG_FRESH_TTL_MS - 1000,
-  };
+  const staleAt = options.patched
+    ? Date.now() - FULL_CATALOG_FRESH_TTL_MS + FULL_CATALOG_EDIT_RESCAN_DELAY_MS
+    : Date.now() - FULL_CATALOG_FRESH_TTL_MS - 1000;
+  if (fullCatalogState.cache.fetchedAt <= staleAt) return;
+  fullCatalogState.cache = { ...fullCatalogState.cache, fetchedAt: staleAt };
 }
 
 type SnapshotProductPatch = Partial<Omit<CatalogProduct, "code">>;
@@ -3670,8 +3681,23 @@ export function patchFullCatalogSnapshotProduct(code: string, patch: SnapshotPro
   };
 }
 
+// A product 1C returned unchanged since the last scan. Its object is kept:
+// the search, analog and fitment caches are keyed by product objects, so a
+// rescan that replaced all ~16k objects rebuilt every one of them while the
+// previous set stayed alive, and the heap peaked past its limit.
+const sameCatalogProduct = (a: CatalogProduct, b: CatalogProduct) => {
+  const keys = Object.keys(b) as Array<keyof CatalogProduct>;
+  if (Object.keys(a).length !== keys.length) return false;
+  return keys.every((key) => a[key] === b[key]);
+};
+
 const scanFullCatalogSnapshot = async (): Promise<FullCatalogSnapshot> => {
   const products: CatalogProduct[] = [];
+  const previousByKey = new Map<string, CatalogProduct>();
+  for (const product of fullCatalogState.cache?.products ?? []) {
+    const key = catalogItemKey(product);
+    if (key && !previousByKey.has(key)) previousByKey.set(key, product);
+  }
   const promoKeys = new Set<string>();
   const promoPercents = new Map<string, number>();
   const promoPrices = new Map<string, number>();
@@ -3719,11 +3745,12 @@ const scanFullCatalogSnapshot = async (): Promise<FullCatalogSnapshot> => {
       : [];
 
     for (const record of records) {
-      const product = normalizeProduct(record);
-      const key = catalogItemKey(product);
+      const scanned = normalizeProduct(record);
+      const key = catalogItemKey(scanned);
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      products.push(product);
+      const previous = previousByKey.get(key);
+      products.push(previous && sameCatalogProduct(previous, scanned) ? previous : scanned);
       rawFacets.set(key, {
         group: readFirstString(record, GROUP_FIELDS),
         subGroup: readFirstString(record, SUBGROUP_FIELDS),
@@ -3829,18 +3856,21 @@ export const getSnapshotProductsForExport = async (): Promise<Array<CatalogProdu
 // The 1C description of one product from the warm snapshot, or "" — never
 // waits for a scan. Product-page metadata reads the fitment line from it
 // without a separate 1C description call (that one streams in later).
-const snapshotDescriptionIndex = new WeakMap<FullCatalogSnapshot, Map<string, string>>();
+const snapshotDescriptionIndex = processShared(
+  "catalog-server:description-index",
+  () => new WeakMap<CatalogProduct[], Map<string, string>>()
+);
 export const peekSnapshotProductDescription = (code: string) => {
   const snapshot = fullCatalogState.cache;
   const key = (code || "").trim().toLowerCase();
   if (!snapshot || !key) return "";
-  let index = snapshotDescriptionIndex.get(snapshot);
+  let index = snapshotDescriptionIndex.get(snapshot.products);
   if (!index) {
     index = new Map();
     for (const product of snapshot.products) {
       if (product.code && product.description) index.set(product.code.trim().toLowerCase(), product.description);
     }
-    snapshotDescriptionIndex.set(snapshot, index);
+    snapshotDescriptionIndex.set(snapshot.products, index);
   }
   return index.get(key) || "";
 };
@@ -3960,14 +3990,17 @@ export type SearchFacets = { categories: SearchFacet[]; producers: Array<{ label
 // a rescan kept the previous ~25 MB catalog and its index alive until its
 // next call. Two or three stale catalogs plus a rescan in flight pushed the
 // heap past its 576 MB limit (V8 OOM abort, several times a day).
-const searchVocabularies = new WeakMap<FullCatalogSnapshot, Map<string, number>>();
+const searchVocabularies = processShared(
+  "catalog-server:search-vocabulary",
+  () => new WeakMap<CatalogProduct[], Map<string, number>>()
+);
 export const getSearchVocabulary = (): Map<string, number> | null => {
   const snapshot = fullCatalogState.cache;
   if (!snapshot) return null;
-  let words = searchVocabularies.get(snapshot);
+  let words = searchVocabularies.get(snapshot.products);
   if (!words) {
     words = buildSearchVocabulary(snapshot.products);
-    searchVocabularies.set(snapshot, words);
+    searchVocabularies.set(snapshot.products, words);
   }
   return words;
 };
@@ -4044,10 +4077,10 @@ export const withoutSplitArticles = (numbers: string[], names: string[]) => {
 // Product code → compacted register numbers, rebuilt when the snapshot or
 // the register groups change. A group reaches a product through the codes
 // 1C linked to it and through any product whose own article is in it.
-const registerNumbersIndexes = new WeakMap<
-  CatalogProduct[],
-  { groups: RegisterNumberGroup[]; byCode: Map<string, string[]> }
->();
+const registerNumbersIndexes = processShared(
+  "catalog-server:register-numbers-index",
+  () => new WeakMap<CatalogProduct[], { groups: RegisterNumberGroup[]; byCode: Map<string, string[]> }>()
+);
 const getRegisterNumbersByCode = (snapshot: FullCatalogSnapshot): Map<string, string[]> | null => {
   const groups = getRegisterNumberGroups();
   if (!groups) return null;
@@ -4081,8 +4114,75 @@ const getRegisterNumbersByCode = (snapshot: FullCatalogSnapshot): Map<string, st
   return numbersByCode;
 };
 
+// Register number → the product codes listed under it: a search looks the
+// typed number up once instead of testing every product's list.
+const registerCodesByNumber = processShared(
+  "catalog-server:register-codes-by-number",
+  () => new WeakMap<Map<string, string[]>, Map<string, string[]>>()
+);
+const getRegisterCodesByNumber = (numbersByCode: Map<string, string[]>) => {
+  let index = registerCodesByNumber.get(numbersByCode);
+  if (!index) {
+    index = new Map();
+    for (const [code, numbers] of numbersByCode) {
+      for (const number of numbers) {
+        const codes = index.get(number);
+        if (codes) codes.push(code);
+        else index.set(number, [code]);
+      }
+    }
+    registerCodesByNumber.set(numbersByCode, index);
+  }
+  return index;
+};
+const registerCodesNamedBy = (numbersByCode: Map<string, string[]>, query: string): Set<string> | null => {
+  const index = getRegisterCodesByNumber(numbersByCode);
+  const named = crossNumbersNamedBy(query, index);
+  if (!named || named.length === 0) return null;
+  return new Set(named.flatMap((number) => index.get(number) ?? []));
+};
+
+// Matches of one search pass, per snapshot products array: the quick-search
+// suggestions, the catalog page, its next pages and crawlers repeat the same
+// queries, and a query without hits runs up to eight passes (stems, layout,
+// transliteration, spelling). Entries hold product references only.
+const SEARCH_PASS_CACHE_LIMIT = 1500;
+const searchPassCache = processShared(
+  "catalog-server:search-passes",
+  () => new WeakMap<CatalogProduct[], { registerNumbers: Map<string, string[]> | null; passes: Map<string, CatalogProduct[]> }>()
+);
+const cachedSearchPass = (
+  products: CatalogProduct[],
+  registerNumbers: Map<string, string[]> | null,
+  key: string,
+  run: () => CatalogProduct[]
+) => {
+  let entry = searchPassCache.get(products);
+  // A newly loaded register changes what number searches find; a pass that
+  // reads no register (slash and single-field searches) keeps its own key.
+  if (!entry || (registerNumbers !== null && entry.registerNumbers !== registerNumbers)) {
+    entry = { registerNumbers, passes: new Map() };
+    searchPassCache.set(products, entry);
+  }
+  key = `${registerNumbers === null ? "-" : "r"}\u0000${key}`;
+  const cached = entry.passes.get(key);
+  if (cached) {
+    // Least recently used first: a hit moves to the end.
+    entry.passes.delete(key);
+    entry.passes.set(key, cached);
+    return cached;
+  }
+  const matches = run();
+  if (entry.passes.size >= SEARCH_PASS_CACHE_LIMIT) entry.passes.delete(entry.passes.keys().next().value!);
+  entry.passes.set(key, matches);
+  return matches;
+};
+
 // Analog groups of the warm snapshot, rebuilt only when the snapshot changes.
-const snapshotAnalogIndexes = new WeakMap<CatalogProduct[], AnalogIndex<CatalogProduct>>();
+const snapshotAnalogIndexes = processShared(
+  "catalog-server:analog-index",
+  () => new WeakMap<CatalogProduct[], AnalogIndex<CatalogProduct>>()
+);
 const getSnapshotAnalogIndex = (snapshot: FullCatalogSnapshot) => {
   let index = snapshotAnalogIndexes.get(snapshot.products);
   if (!index) {
@@ -4175,12 +4275,19 @@ export const searchCatalogIndex = async (
   // numbers for an article (or "all") search.
   const registerNumbers =
     !strictArticle && (options.filter === "all" || options.filter === "article") ? getRegisterNumbersByCode(snapshot) : null;
-  const matchAgainst = (searchQuery: string) => {
+  const matchAgainst = (searchQuery: string) =>
+    // A copy: callers sort and extend the list they get.
+    [...cachedSearchPass(snapshot.products, registerNumbers, `${fields.join(",")}\u0000${articleQuery}\u0000${searchQuery}`, () => scanMatches(searchQuery))];
+  const scanMatches = (searchQuery: string) => {
+    // Every field and the register numbers need the same article check:
+    // done once per product, not once per field.
+    const registerCodes = registerNumbers ? registerCodesNamedBy(registerNumbers, searchQuery) : null;
+    const possible = searchPrefilter(searchQuery, fields, articleQuery);
     const matches = snapshot.products.filter((product) =>
-      fields.some((field) => matchesSearchField(product, searchQuery, field, articleQuery)) ||
-      (registerNumbers !== null &&
-        isSearchArticleAllowed(product, articleQuery) &&
-        matchesCrossNumbers(registerNumbers.get(product.code), searchQuery))
+      isSearchArticleAllowed(product, articleQuery) &&
+      (((possible === null || possible(product)) &&
+        fields.some((field) => matchesSearchField(product, searchQuery, field, articleQuery, true))) ||
+        (registerCodes !== null && registerCodes.has(product.code)))
     );
     // Same tie-break searchProductFields itself falls back to when sortOrder
     // is "none" (alphabetical by code) — keeps result order identical
@@ -4459,19 +4566,22 @@ export const listCatalogFromSnapshot = async (
 // rewind invalidateFullCatalogSnapshot does) — cheap to keep around since a
 // price/promo batch for one visible page can call getSnapshotPriceLookup
 // several times.
-const snapshotProductIndexes = new WeakMap<FullCatalogSnapshot, Map<string, CatalogProduct>>();
+const snapshotProductIndexes = processShared(
+  "catalog-server:product-index",
+  () => new WeakMap<CatalogProduct[], Map<string, CatalogProduct>>()
+);
 
 const getSnapshotProductIndex = (): Map<string, CatalogProduct> | null => {
   const snapshot = fullCatalogState.cache;
   if (!snapshot) return null;
-  const cached = snapshotProductIndexes.get(snapshot);
+  const cached = snapshotProductIndexes.get(snapshot.products);
   if (cached) return cached;
   const byKey = new Map<string, CatalogProduct>();
   for (const product of snapshot.products) {
     const key = catalogItemKey(product);
     if (key && !byKey.has(key)) byKey.set(key, product);
   }
-  snapshotProductIndexes.set(snapshot, byKey);
+  snapshotProductIndexes.set(snapshot.products, byKey);
   return byKey;
 };
 

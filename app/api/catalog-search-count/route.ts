@@ -6,6 +6,7 @@ import {
   fetchCatalogProductsByQuery,
   isFullCatalogSnapshotFresh,
   listCatalogFromSnapshot,
+  searchCatalogIndex,
   type CatalogProduct,
   type CatalogSearchFilter,
 } from "app/lib/catalog-server";
@@ -145,6 +146,33 @@ const fetchSearchCount = async (
     priceTo,
     onlyInStock: inStock,
   };
+
+  // The same source as /api/catalog-page, so the counter equals the list: a
+  // plain search is answered by the search index, any other filter by the
+  // snapshot listing. Both are in memory; the counter used to ask 1C for
+  // every search (p50 1.4 s, p90 6.6 s on 30.12) while the list beside it
+  // came from the snapshot.
+  const withPhoto = params.get("withPhoto") === "1";
+  const plainSearch =
+    Boolean(searchQuery) && !queryOptions.vehicle && selectedCars.length === 0 && selectedCategories.length === 0 &&
+    !group && !subcategory && !producer && !expandHierarchy && !pricedOnly && !withPhoto &&
+    priceFrom === null && priceTo === null && !inStock;
+  if (plainSearch) {
+    const indexed = await searchCatalogIndex(searchQuery, { filter: searchFilter, articleQuery: searchQuery, limit: 1 }).catch(() => null);
+    if (indexed) return { totalCount: indexed.totalCount, exact: true };
+  } else if (!selectedCars.length || queryOptions.vehicle) {
+    const listing = await listCatalogFromSnapshot({
+      searchQuery, searchFilter, selectedCategories, expandHierarchy,
+      group: group ?? "", subcategory: subcategory ?? "", producer: producer ?? "",
+      vehicle: queryOptions.vehicle, pricedOnly, withPhoto,
+      inStock, priceFrom, priceTo, sortOrder: "none", nameSort: "none", offset: 0, limit: 1,
+    }).catch(() => null);
+    // The listing checks a search miss with 1C (a product added since the
+    // scan), and so does the counter below.
+    if (listing && (!searchQuery || listing.totalCount > 0)) {
+      return { totalCount: listing.totalCount, exact: true };
+    }
+  }
 
   // Count precisely the same products as the listing. A fuzzy 1C lookup
   // can include other suffixes or miss articles containing spaces.

@@ -182,7 +182,7 @@ export async function POST(request: NextRequest) {
   // these the reload after saving rendered the previous description first
   // and only the client's live re-check swapped it. Same approach (and the
   // same immediate expiry) as /api/product-update.
-  invalidateFullCatalogSnapshot();
+  invalidateFullCatalogSnapshot({ patched: Boolean(code) });
   if (code) {
     setProductEditOverride(code, { description });
     patchFullCatalogSnapshotProduct(code, { description });

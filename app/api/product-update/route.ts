@@ -476,7 +476,8 @@ export async function POST(request: NextRequest) {
   if (!bulk) {
     clearAllOneCCache();
     clearCatalogPageRouteCache();
-    invalidateFullCatalogSnapshot();
+    // The confirmed values are already patched into the snapshot above.
+    invalidateFullCatalogSnapshot({ patched: true });
   }
   // A price/name/stock edit doesn't change the photo; evicting it here only
   // forced the next catalog/product view through a fresh 1C image lookup.

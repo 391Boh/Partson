@@ -1,4 +1,5 @@
 import { normalizeEngineVolume } from './vehicle-values';
+import { processShared } from './process-shared';
 import { cleanCarModelForSearch } from './car-model-search';
 
 export type VehicleSelection = {
@@ -207,7 +208,7 @@ type FitmentGroup = { make: string | null; entries: string[]; ownTail: string; s
 // The fitment text parsed into ';' groups, per line. It depends only on the
 // description, while a catalog-wide fitment filter tests the same ~16k
 // descriptions for every car, so the parse is kept per description text.
-const parsedFitmentCache = new Map<string, FitmentGroup[][]>();
+const parsedFitmentCache = processShared('vehicle-fitment:parsed', () => new Map<string, FitmentGroup[][]>());
 const MAX_PARSED_FITMENT = 40_000;
 function parseFitmentLines(description: string): FitmentGroup[][] {
   const cached = parsedFitmentCache.get(description);

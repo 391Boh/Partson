@@ -1,6 +1,7 @@
 import { swapKeyboardLayout, swapKeyboardLayoutPerWord } from "./keyboard-layout";
 import { articleKey, findSlashArticleAnalogs } from "./catalog-analog-index";
 import { transliterateCyrillicToLatin, transliterateLatinToUkrainian } from "./transliterate";
+import { flatString, processShared } from "./process-shared";
 
 export const normalizeSearchQuery = (value: string) => value.replace(/\s+/g, " ").trim();
 const compact = (value: string) => value.toLowerCase().replace(/[\s./\\_-]+/g, "");
@@ -34,15 +35,23 @@ export type SearchItem = {
 };
 export type SearchField = "name" | "article" | "code" | "producer" | "description";
 
-export const hasArticleSlash = (value: string) => /[/\\]/.test(value);
+// Called for every product and field of a catalog-wide search: indexOf is
+// several times cheaper than the equivalent /[/\\]/ test.
+export const hasArticleSlash = (value: string) => value.indexOf("/") !== -1 || value.indexOf("\\") !== -1;
 
 // Ignore typography only. The position and number of slashes, suffixes,
 // leading zeros and other punctuation all belong to the article.
+// The query side is the same for every product of one search.
+let allowedQuery = { query: "", empty: true, slash: false, key: "" };
 export function isSearchArticleAllowed(item: { article?: string }, query: string): boolean {
-  if (!query.trim()) return true;
+  if (allowedQuery.query !== query) {
+    const slash = hasArticleSlash(query);
+    allowedQuery = { query, empty: !query.trim(), slash, key: slash ? articleKey(query) : "" };
+  }
+  if (allowedQuery.empty) return true;
   const article = item.article || "";
-  if (!hasArticleSlash(query)) return !hasArticleSlash(article);
-  return hasArticleSlash(article) && articleKey(article) === articleKey(query);
+  if (!allowedQuery.slash) return !hasArticleSlash(article);
+  return hasArticleSlash(article) && articleKey(article) === allowedQuery.key;
 }
 
 export function searchFieldsForQuery(filter: SearchField | "all", original: string): SearchField[] {
@@ -93,7 +102,7 @@ const isCodeQuery = (value: string) => {
 // underscores are cosmetic ("LX684." = "LX 684"); a slash is part of the
 // article: AP149/1 is neither AP149 nor AP1491.
 const codeKey = (value: string) => value.toLowerCase().replace(/[\s._-]+/g, "");
-const isFractionalKey = (key: string) => /[/\\]/.test(key);
+const isFractionalKey = (key: string) => hasArticleSlash(key);
 
 // After a slash, a short piece or a FILTRON pair suffix continues the
 // article ("AP149/1", "LX925/S", "AP149/2-2X"); anything longer starts the
@@ -131,7 +140,10 @@ export function codeWords(value: string): string[] {
   return words;
 }
 
-const codeWordsCache = new WeakMap<object, Partial<Record<SearchField, { text: string; words: string[] }>>>();
+const codeWordsCache = processShared(
+  "catalog-search:code-words",
+  () => new WeakMap<object, Partial<Record<SearchField, { text: string; words: string[] }>>>()
+);
 const cachedCodeWords = (item: SearchItem, field: SearchField, value: string) => {
   const byField = codeWordsCache.get(item) ?? {};
   const cached = byField[field];
@@ -149,10 +161,12 @@ const withoutLetterPrefix = (value: string) => value.replace(/^\p{L}+/u, "");
 // numeric portion. A query with letters names one article: AP149 is not
 // AP1491, OP570 is not OP570OF.
 // A word without digits ("golf") is text and may start an article.
+// Each branch needs `key` inside `value`, so a plain substring check rejects
+// almost every product before the pattern tests run.
 const matchesCodeKey = (value: string, key: string) =>
-  value === key ||
+  value.includes(key) && (value === key ||
   (!/\d/.test(key) && value.startsWith(key)) ||
-  (isNumericCodeQuery(key) && (value.startsWith(key) || withoutLetterPrefix(value).startsWith(key)));
+  (isNumericCodeQuery(key) && (value.startsWith(key) || withoutLetterPrefix(value).startsWith(key))));
 
 // Whether the code words hold `key` as a whole code: one word or a few
 // adjacent ones ("IMP 220735"), never across a list separator. A fractional
@@ -182,11 +196,36 @@ export function listsCode(words: readonly string[], key: string): boolean {
 // analog register, as code keys. The typed number must be one of them —
 // a fractional one is matched only by a slash query (findSlashArticleAnalogs).
 export const compactSearchCode = (value: string) => codeKey(value);
+// The query side is the same for every product of one search: kept for the
+// last query instead of recomputed per product.
+let crossQuery: { query: string; key: string | null } = { query: "", key: null };
+const crossNumberKey = (query: string) => {
+  if (crossQuery.query !== query) {
+    const key = codeKey(query);
+    const usable = !hasArticleSlash(query) && key.length >= 4 && /\d/.test(key) && !/[а-яіїєґ]/i.test(key);
+    crossQuery = { query, key: usable ? key : null };
+  }
+  return crossQuery.key;
+};
+/** The register numbers among `numbers` that a query names, by the same rule
+ *  as matchesCrossNumbers; null when the query names none (not a number).
+ *  For a lookup over the distinct numbers of the whole register at once. */
+export const crossNumbersNamedBy = (
+  query: string,
+  numbers: { get(number: string): unknown; keys(): Iterable<string> }
+): string[] | null => {
+  const key = crossNumberKey(query);
+  if (key === null) return null;
+  if (!isNumericCodeQuery(key)) return numbers.get(key) !== undefined && !isFractionalKey(key) ? [key] : [];
+  const named: string[] = [];
+  for (const number of numbers.keys()) if (matchesCodeKey(number, key) && !isFractionalKey(number)) named.push(number);
+  return named;
+};
 export const matchesCrossNumbers = (numbers: readonly string[] | undefined, query: string) => {
-  if (!numbers || numbers.length === 0 || hasArticleSlash(query)) return false;
-  const key = codeKey(query);
-  if (key.length < 4 || !/\d/.test(key) || /[а-яіїєґ]/i.test(key)) return false;
-  return numbers.some((number) => !isFractionalKey(number) && matchesCodeKey(number, key));
+  if (!numbers || numbers.length === 0) return false;
+  const key = crossNumberKey(query);
+  if (key === null) return false;
+  return numbers.some((number) => matchesCodeKey(number, key) && !isFractionalKey(number));
 };
 
 // One search walks the whole snapshot (~16k products × 5 fields), and a
@@ -195,7 +234,7 @@ export const matchesCrossNumbers = (numbers: readonly string[] | undefined, quer
 // each product keeps its normalized fields until the text changes; snapshot
 // products are replaced on rescan, which drops their entries with them.
 type FieldText = { raw: string; value: string; compact: string };
-const fieldTextCache = new WeakMap<object, Partial<Record<SearchField, FieldText>>>();
+const fieldTextCache = processShared("catalog-search:field-text", () => new WeakMap<object, Partial<Record<SearchField, FieldText>>>());
 const normalizedField = (item: SearchItem, field: SearchField): FieldText => {
   const raw = field === "code" || field === "article" ? item[field] : item[field] || "";
   const byField = fieldTextCache.get(item) ?? {};
@@ -203,10 +242,10 @@ const normalizedField = (item: SearchItem, field: SearchField): FieldText => {
   if (cached && cached.raw === raw) return cached;
   let entry: FieldText;
   if (field === "code" || field === "article") {
-    entry = { raw, value: raw, compact: compact(raw) };
+    entry = { raw, value: raw, compact: flatString(compact(raw)) };
   } else {
     const value = normalizeSearchQuery(field === "description" ? raw.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ") : raw).toLowerCase();
-    entry = { raw, value, compact: compact(value) };
+    entry = { raw, value: flatString(value), compact: flatString(compact(value)) };
   }
   byField[field] = entry;
   fieldTextCache.set(item, byField);
@@ -219,7 +258,7 @@ type ParsedQuery = {
   key: string;
   codeKey: string;
   listsCodesOnly: boolean;
-  tokens: Array<{ token: string; compact: string; isCode: boolean }>;
+  tokens: Array<{ token: string; compact: string; isCode: boolean; codeKey: string }>;
 };
 const parsedQueries = new Map<string, ParsedQuery>();
 const parseQuery = (query: string): ParsedQuery => {
@@ -229,15 +268,17 @@ const parseQuery = (query: string): ParsedQuery => {
     key: compact(query),
     codeKey: codeKey(normalizeSearchQuery(query)),
     listsCodesOnly: isCodeQuery(query) && normalizeSearchQuery(query).split(" ").every((token) => /\d/.test(token) || token.length <= 3),
-    tokens: normalizeSearchQuery(query).toLowerCase().split(" ").map((token) => ({ token, compact: compact(token), isCode: isCodeQuery(token) })),
+    tokens: normalizeSearchQuery(query).toLowerCase().split(" ").map((token) => ({ token, compact: compact(token), isCode: isCodeQuery(token), codeKey: codeKey(token) })),
   };
   if (parsedQueries.size >= 256) parsedQueries.clear();
   parsedQueries.set(query, parsed);
   return parsed;
 };
 
-export function matchesSearchField(item: SearchItem, query: string, field: SearchField, articleQuery = query): boolean {
-  if (!isSearchArticleAllowed(item, articleQuery)) return false;
+/** `articleAllowed`: the caller already checked isSearchArticleAllowed for
+ *  this item and articleQuery (it is the same for every field). */
+export function matchesSearchField(item: SearchItem, query: string, field: SearchField, articleQuery = query, articleAllowed = false): boolean {
+  if (!articleAllowed && !isSearchArticleAllowed(item, articleQuery)) return false;
   if (field === "article" && hasArticleSlash(articleQuery)) return true;
   const parsed = parseQuery(query);
   const key = parsed.key;
@@ -254,14 +295,47 @@ export function matchesSearchField(item: SearchItem, query: string, field: Searc
   }
   const { value, compact: compactValue } = normalizedField(item, field);
   const codes = field === "name" || field === "description";
+  // Code words are the field's code keys, joined only across spaces and
+  // slashes, which compact() drops too: a code the words list is always a
+  // piece of the compact text. Most products fail this substring check, and
+  // splitting their text into code words is skipped.
+  const listed = (key: string) =>
+    compactValue.includes(isFractionalKey(key) ? key.replace(/[/\\]/g, "") : key) &&
+    listsCode(cachedCodeWords(item, field, value), key);
   if (codes && parsed.listsCodesOnly) {
-    return listsCode(cachedCodeWords(item, field, value), parsed.codeKey);
+    return listed(parsed.codeKey);
   }
-  return parsed.tokens.every(({ token, compact: compactToken, isCode }) =>
+  return parsed.tokens.every(({ token, compact: compactToken, isCode, codeKey: tokenKey }) =>
     codes && isCode
-      ? listsCode(cachedCodeWords(item, field, value), codeKey(token))
+      ? listed(tokenKey)
       : value.includes(token) || compactValue.includes(compactToken)
   );
+}
+
+// A product can match a query in some field only if every query word, in
+// its compact form, is a piece of that field's compact text: the text path
+// tests the words themselves, the code and article paths the whole compact
+// query (which holds every word), and compact() only drops characters, so a
+// piece of the text stays a piece of its compact form. Testing that first
+// rejects almost the whole catalog with a few substring checks per product.
+// Null when no such check applies (a slash query matches the article field
+// by the article rule alone).
+export function searchPrefilter(query: string, fields: readonly SearchField[], articleQuery = query): ((item: SearchItem) => boolean) | null {
+  if (hasArticleSlash(articleQuery) && fields.includes("article")) return null;
+  const parsed = parseQuery(query);
+  if (!parsed.key) return null;
+  const words = [...new Set(parsed.tokens.map((token) => token.compact).filter(Boolean))].sort((a, b) => b.length - a.length);
+  if (words.length === 0) return null;
+  return (item) => {
+    for (const word of words) {
+      let found = false;
+      for (const field of fields) {
+        if (normalizedField(item, field).compact.includes(word)) { found = true; break; }
+      }
+      if (!found) return false;
+    }
+    return true;
+  };
 }
 
 export type SearchPage<T> = {

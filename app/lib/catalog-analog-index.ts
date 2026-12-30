@@ -1,4 +1,5 @@
 import { parseAnalogCodesFromName } from "app/lib/product-url";
+import { processShared } from "app/lib/process-shared";
 
 type AnalogIndexProduct = { code: string; article?: string; name?: string };
 
@@ -27,14 +28,46 @@ const isLinkingKey = (key: string) => key.replace(/[/\\]/g, "").length >= 4 && /
 // compact index would join AP149/1 with AP1491 and AP14/91.
 export const articleKey = (value: string) => value.replace(/\s+/g, "").toLowerCase();
 
-const statementCache = new WeakMap<AnalogIndexProduct, { name: string; keys: string[] }>();
-const listedArticles = (product: AnalogIndexProduct) => {
+type Statement = { name: string; keys: string[]; article: string; articleKey: string };
+const statementCache = processShared(
+  "catalog-analog-index:statements",
+  () => new WeakMap<AnalogIndexProduct, Statement>()
+);
+// The product's own article key and the article keys its name lists, kept
+// per product: a slash search reads both for the whole catalog.
+const statementOf = (product: AnalogIndexProduct): Statement => {
   const name = product.name || "";
+  const article = product.article || "";
   const cached = statementCache.get(product);
-  if (cached?.name === name) return cached.keys;
-  const keys = parseAnalogCodesFromName(name).map(articleKey);
-  statementCache.set(product, { name, keys });
-  return keys;
+  if (cached && cached.name === name && cached.article === article) return cached;
+  const keys = cached?.name === name ? cached.keys : parseAnalogCodesFromName(name).map(articleKey);
+  const statement = { name, keys, article, articleKey: articleKey(article) };
+  statementCache.set(product, statement);
+  return statement;
+};
+const listedArticles = (product: AnalogIndexProduct) => statementOf(product).keys;
+const productArticleKey = (product: AnalogIndexProduct) => statementOf(product).articleKey;
+
+// Register groups by the article keys of their numbers, per loaded register.
+type RegisterGroup = { numbers: string[]; codes: string[] };
+const registerGroupsByKey = processShared(
+  "catalog-analog-index:register-groups",
+  () => new WeakMap<readonly RegisterGroup[], Map<string, RegisterGroup[]>>()
+);
+const groupsNaming = (groups: readonly RegisterGroup[], key: string) => {
+  let index = registerGroupsByKey.get(groups);
+  if (!index) {
+    index = new Map();
+    for (const group of groups) {
+      for (const numberKey of new Set(group.numbers.map(articleKey))) {
+        const list = index.get(numberKey);
+        if (list) list.push(group);
+        else index.set(numberKey, [group]);
+      }
+    }
+    registerGroupsByKey.set(groups, index);
+  }
+  return index.get(key) ?? [];
 };
 
 // A list can carry several variants of the same article. Never return the
@@ -59,12 +92,12 @@ export function findSlashArticleAnalogs<T extends AnalogIndexProduct>(
   };
   for (const product of products) {
     const listed = listedArticles(product);
-    if (articleKey(product.article || "") !== key && !listed.includes(key)) continue;
+    if (productArticleKey(product) !== key && !listed.includes(key)) continue;
     owners.add(product.code);
     listed.forEach(addArticle);
   }
-  for (const group of groups ?? []) {
-    if (!group.numbers.some(number => articleKey(number) === key)) continue;
+  // Same groups, in register order, as testing every group's numbers.
+  for (const group of groups ? groupsNaming(groups, key) : []) {
     // The register may merge lists via a shared number. A group naming
     // both /1 and /10 cannot attribute its remaining members to either.
     const numbers = group.numbers.map(articleKey);
@@ -74,7 +107,7 @@ export function findSlashArticleAnalogs<T extends AnalogIndexProduct>(
   }
   const missing = new Set(articles);
   const analogs = products.filter(product => {
-    const article = articleKey(product.article || "");
+    const article = productArticleKey(product);
     missing.delete(article);
     return articles.has(article) || (owners.has(product.code) && distinctAnalog(article, key));
   });

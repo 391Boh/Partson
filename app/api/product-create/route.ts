@@ -289,7 +289,9 @@ export async function POST(request: NextRequest) {
 
   clearAllOneCCache();
   clearCatalogPageRouteCache();
-  invalidateFullCatalogSnapshot();
+  // Patched: the new product is added to the snapshot below; without it the
+  // snapshot is rescanned at once.
+  invalidateFullCatalogSnapshot({ patched: Boolean(newCode) });
   // Image caches are keyed by code and by article. A new product can reuse an
   // article seen before (a removed product, a cached "no photo", or a photo
   // cached under the wrong product), so start its image lookups clean — the
@@ -310,8 +312,9 @@ export async function POST(request: NextRequest) {
       .then((found) => {
         const product = found?.get(newCode.toLowerCase());
         if (product) addFullCatalogSnapshotProduct(product);
+        else invalidateFullCatalogSnapshot();
       })
-      .catch(() => undefined);
+      .catch(() => invalidateFullCatalogSnapshot());
   }
   try {
     revalidateTag("product-page-data", "max");

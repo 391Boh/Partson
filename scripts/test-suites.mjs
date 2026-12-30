@@ -5,7 +5,7 @@ export const suites = {
     "firebase-auth-initialization", "firebase-auth-dependencies", "route-prefetch", "home-stylesheet-startup", "manufacturer-counts-client", "manufacturer-search",
     "user-profile-store", "vin-request", "admin-notification-counts", "admin-notification-client", "admin-shift", "pax-bridge", "style-splitting", "build-snapshots", "new-arrivals-build-inputs", "recommendation-prices",
     "catalog-request-lifecycle", "catalog-prefetch-freshness", "catalog-photo-filter", "catalog-page-seo",
-    "catalog-name-sort", "catalog-priced-first", "catalog-analog-index",
+    "catalog-name-sort", "catalog-priced-first", "catalog-analog-index", "catalog-snapshot-memory",
     "search-relevance", "catalog-search", "search-article-slashes", "group-suffix-redirects", "search-suggestion-payload", "group-seo-freshness", "groups-discovery", "catalog-content-seo",
     "catalog-codes-batch", "catalog-count", "product-stock", "product-admin-mutations", "onec-write-outcome", "catalog-csv",
     "product-form-validation", "product-params", "vehicle-fitment", "vehicle-model-search", "fitment-editor-data", "auto-search-snapshot",
