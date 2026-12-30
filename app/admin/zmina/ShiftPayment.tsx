@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Ban,
+  Banknote,
   CheckCircle2,
   Copy,
   CreditCard,
@@ -274,6 +275,7 @@ export function PaymentCard({
     terminal?.active && terminal.active.invoiceId === invoice.id ? terminal.active : null
   );
   const [busy, setBusy] = useState<"" | "send" | "cancel" | "manual">("");
+  const [askManual, setAskManual] = useState(false);
   const [error, setError] = useState("");
   const [posted, setPosted] = useState(invoice.posted);
   const [confirmResend, setConfirmResend] = useState(false);
@@ -341,12 +343,14 @@ export function PaymentCard({
     }
   };
 
-  const manual = async () => {
+  /** Posted by hand; the payment form goes to the ПРРО receipt. */
+  const manual = async (payType: "cash" | "card") => {
     setBusy("manual");
     setError("");
     try {
-      await api<{ invoice: Operation }>("/api/admin/shift", { method: "POST", body: { op: "post", id: invoice.id } });
+      await api<{ invoice: Operation }>("/api/admin/shift", { method: "POST", body: { op: "post", id: invoice.id, payType } });
       setPosted(true);
+      setAskManual(false);
       vibrate([60, 40, 60]);
       onChanged();
     } catch (cause) {
@@ -380,7 +384,7 @@ export function PaymentCard({
       {payment?.status === "paid" || (posted && !payment) ? (
         <p className="shift-pay-text shift-tone-ok">
           <CheckCircle2 className="h-4 w-4" aria-hidden />
-          {payment ? `Оплачено${card}${payment.rrn ? ` · RRN ${payment.rrn}` : ""}. Накладну проведено, чек надруковано на PAX.` : "Накладну проведено, залишки списано."}
+          {payment ? `Оплачено${card}${payment.rrn ? ` · RRN ${payment.rrn}` : ""}. Накладну проведено, сліп надруковано на PAX.` : "Накладну проведено, залишки списано."}
         </p>
       ) : null}
       {payment && ["declined", "cancelled", "expired", "unknown", "paid_unposted"].includes(payment.status) ? (
@@ -399,13 +403,13 @@ export function PaymentCard({
               Скасувати оплату
             </button>
           ) : payment?.status === "paid_unposted" ? (
-            <button type="button" className="shift-button shift-button-primary w-full" onClick={() => void manual()} disabled={busy !== ""}>
+            <button type="button" className="shift-button shift-button-primary w-full" onClick={() => void manual("card")} disabled={busy !== ""}>
               {busy === "manual" ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <CheckCircle2 className="h-5 w-5" aria-hidden />}
               Провести накладну
             </button>
           ) : payment?.status === "unknown" && !confirmResend ? (
             <>
-              <button type="button" className="shift-button shift-button-primary w-full" onClick={() => void manual()} disabled={busy !== ""}>
+              <button type="button" className="shift-button shift-button-primary w-full" onClick={() => void manual("card")} disabled={busy !== ""}>
                 {busy === "manual" ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <CheckCircle2 className="h-5 w-5" aria-hidden />}
                 На PAX є чек — оплачено
               </button>
@@ -425,10 +429,25 @@ export function PaymentCard({
                 {payment ? "Надіслати на PAX ще раз" : "Надіслати суму на PAX"}
               </button>
               {!ready ? <p className="shift-muted text-center">{terminalLabel(terminal).text}. Можна ввести суму на PAX вручну.</p> : null}
-              <button type="button" className="shift-button w-full" onClick={() => void manual()} disabled={busy !== ""}>
-                {busy === "manual" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}
-                Оплачено вручну
-              </button>
+              {askManual ? (
+                <div className="shift-confirm" role="group" aria-label="Як оплатили">
+                  <p className="text-sm text-amber-50">Як покупець заплатив {formatUah(invoice.sum)}?</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <button type="button" className="shift-button" onClick={() => void manual("cash")} disabled={busy !== ""}>
+                      {busy === "manual" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Banknote className="h-4 w-4" aria-hidden />}
+                      Готівкою
+                    </button>
+                    <button type="button" className="shift-button" onClick={() => void manual("card")} disabled={busy !== ""}>
+                      <CreditCard className="h-4 w-4" aria-hidden /> Карткою
+                    </button>
+                  </div>
+                  <button type="button" className="shift-link mt-1" onClick={() => setAskManual(false)}>Назад</button>
+                </div>
+              ) : (
+                <button type="button" className="shift-button w-full" onClick={() => setAskManual(true)} disabled={busy !== ""}>
+                  <CheckCircle2 className="h-4 w-4" aria-hidden /> Оплачено без PAX (готівка або вручну)
+                </button>
+              )}
             </>
           )}
           {confirmResend ? (

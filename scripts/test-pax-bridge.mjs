@@ -56,6 +56,8 @@ const pax = net.createServer((socket) => {
         send({ method, step: 0, params: { code: "00", responseCode: "0000" }, error: false, errorDescription: "" });
       } else if (method === "ServiceMessage" && params.msgType === "identify") {
         send({ method, step: 0, params: { msgType: "identify", result: "true", vendor: "PAX", model: "A930" }, error: false, errorDescription: "" });
+      } else if (method === "ServiceMessage" && params.msgType === "getMerchantList") {
+        send({ method, step: 0, params: { msgType: "getMerchantList", 1: "ФОП ТЕСТ Оплата", 5: "ФОП ТЕСТ Повернення" }, error: false, errorDescription: "" });
       } else if (method === "ServiceMessage" && params.msgType === "getLastStatMsgCode") {
         send({ method, step: 0, params: { msgType: "getLastStatMsgCode", LastStatMsgCode: "0" }, error: false, errorDescription: "" });
       } else if (method === "ServiceMessage" && params.msgType === "interrupt") {
@@ -67,7 +69,7 @@ const pax = net.createServer((socket) => {
         }
       } else if (method === "Purchase") {
         assert.match(params.amount, /^\d+\.\d{2}$/);
-        assert.equal(params.merchantId, "0");
+        assert.equal(params.merchantId, "1", "the terminal has no merchant 0: its «Оплата» merchant");
         assert.match(params.ecrRequestId, /^[0-9A-Z]{8,50}$/);
         if (paxMode === "approve") {
           setTimeout(() => send({ method, step: 0, params: approvedParams(params.amount, params.ecrRequestId), error: false, errorDescription: "" }), 300);
@@ -81,6 +83,15 @@ const pax = net.createServer((socket) => {
         } else if (paxMode === "drop-unknown") {
           setTimeout(() => socket.destroy(), 200);
         }
+      } else if (method === "Refund") {
+        assert.match(params.amount, /^\d+\.\d{2}$/);
+        assert.equal(params.merchantId, "5", "refunds go to the terminal's «Повернення» merchant");
+        assert.equal(params.rrn, "601234567890");
+        send({ method, step: 0, params: { ...approvedParams(params.amount, params.ecrRequestId), rrn: "601234567999" }, error: false, errorDescription: "" });
+      } else if (method === "PrintHTML") {
+        assert.match(params.html, /^<html><body>.*<\/body><\/html>$/s);
+        printed.push(params.html);
+        send({ method, step: 0, params: { responseCode: "0000" }, error: false, errorDescription: "" });
       } else if (method === "GetReceiptInfo") {
         const found = receipts.get(params.ecrRequestId);
         if (found) send({ method, step: 0, params: found, error: false, errorDescription: "" });
@@ -92,6 +103,9 @@ const pax = net.createServer((socket) => {
 
 // ---- fake site --------------------------------------------------------------
 let queue = [];
+let prints = [];
+const printed = [];
+const printResults = new Map();
 const results = new Map();
 const cancelIds = new Set();
 let lastTerminal = null;
@@ -110,7 +124,13 @@ const site = http.createServer((request, response) => {
       lastTerminal = data.terminal;
       if (data.activeId) return reply(200, { ok: true, cancel: cancelIds.has(data.activeId) });
       const next = queue.shift();
-      return reply(200, next ? { ok: true, payment: next } : { ok: true });
+      if (next) return reply(200, { ok: true, payment: next });
+      const print = prints.shift();
+      return reply(200, print ? { ok: true, print } : { ok: true });
+    }
+    if (data.op === "printed") {
+      printResults.set(data.id, data);
+      return reply(200, { ok: true });
     }
     if (data.op === "result") {
       results.set(data.id, data.result);
@@ -226,6 +246,19 @@ try {
   assert.equal(result.uncertain, true, "no receipt → uncertain, never a retry");
   assert.equal(log.filter((message) => message.method === "Purchase" && message.params.ecrRequestId === "PZTESTUNKNOWN01").length, 1);
   scenarios.push("lost connection, no receipt → uncertain");
+
+  queue.push({ id: "PRTESTREFUND01", kind: "refund", amount: "206.00", invoiceNumber: "00РТ-000001", rrn: "601234567890" });
+  result = await waitFor(() => results.get("PRTESTREFUND01"), 60_000, "refund result");
+  assert.equal(result.approved, true);
+  assert.equal(result.rrn, "601234567999");
+  assert.equal(log.filter((message) => message.method === "Purchase" && message.params.ecrRequestId === "PRTESTREFUND01").length, 0, "a refund never runs a purchase");
+  scenarios.push("refund");
+
+  prints.push({ id: "PPTESTPRINT01", html: "<html><body><p align=\"center\"><b>Чек</b><p>Фільтр оливи 1 × 206.00</body></html>" });
+  const print = await waitFor(() => printResults.get("PPTESTPRINT01"), 30_000, "print result");
+  assert.equal(print.ok, true);
+  assert.match(printed.at(-1), /Фільтр оливи/);
+  scenarios.push("print receipt");
 
   bridge.child.kill();
   await new Promise((resolve) => bridge.child.once("exit", resolve));

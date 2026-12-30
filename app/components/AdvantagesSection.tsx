@@ -104,12 +104,14 @@ function StoreVisit({ googleRatingValue = 4.3, googleReviewCount = 12 }: Props) 
               <p className="!m-0 inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.16em] text-[#5eead4]">
                 <MapPin size={14} aria-hidden="true" />Магазин у Львові
               </p>
-              <h3 id="store-visit-title" className="font-display font-display-readable !m-0 !mt-2 !text-[clamp(26px,1.3vw+19px,38px)] !font-[800] !leading-[1.08] !tracking-[-.03em] !text-white">
+              <h2 id="store-visit-title" className="font-display font-display-readable !m-0 !mt-2 !text-[clamp(26px,1.3vw+19px,38px)] !font-[800] !leading-[1.08] !tracking-[-.03em] !text-white">
                 Завітайте в <span className="bg-[linear-gradient(90deg,#5eead4,#38bdf8)] bg-clip-text text-transparent">PartsON</span>
-              </h3>
+              </h2>
             </div>
             <p className="!m-0 max-w-[60ch] text-[14.5px] font-medium leading-[1.6] text-[#b6d3dd] sm:text-[16px]">
-              Огляньте магазин у панорамі 360° ще до візиту, а на карті прокладіть маршрут до вул.&nbsp;Перфецького,&nbsp;8.
+              Магазин автозапчастин PartsON працює у Львові на вул.&nbsp;Перфецького,&nbsp;8. Тут можна забрати замовлення з сайту
+              або разом із менеджером підібрати деталь за VIN-кодом. Огляньте магазин у панорамі 360° ще до візиту, а на карті
+              прокладіть маршрут.
             </p>
           </header>
           <div className="grid gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)]">

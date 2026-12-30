@@ -9,7 +9,9 @@
     * тримає постійне з'єднання за JSON-протоколом ПриватБанку (повідомлення
       закінчуються байтом 0x00, однаково для USB і Wi-Fi);
     * раз на кілька секунд питає сайт, чи є накладна до оплати (HTTPS, токен моста);
-    * надсилає суму на термінал (Purchase), чекає відповідь і повертає її сайту.
+    * надсилає суму на термінал (Purchase), чекає відповідь і повертає її сайту;
+    * повернення: Refund за RRN оплати, так само з відповіддю сайту;
+    * друкує на PAX чек, який дає сайт (PrintHTML, вмикає ПриватБанк).
       Після успішної оплати сайт сам проводить накладну в 1С. Сліп друкує PAX.
     * Якщо зв'язок обірвався під час оплати, питає термінал GetReceiptInfo за
       ідентифікатором оплати й не надсилає оплату вдруге.
@@ -36,7 +38,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$BridgeVersion = '1.1'
+$BridgeVersion = '1.2'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $LogPath = Join-Path $PSScriptRoot 'partson-pax-bridge.log'
@@ -79,6 +81,7 @@ function Save-BridgeConfig {
     terminalIp = $script:TerminalIp
     terminalPort = $script:TerminalPort
     merchantId = $script:MerchantId
+    refundMerchantId = $script:RefundMerchantId
     lastComPort = $script:LastComPort
     lastIp = $script:LastIp
     token = $script:TokenCipher
@@ -97,6 +100,8 @@ function Set-ConfigFrom($Raw) {
   $script:TerminalIp = [string](Get-Field $Raw 'terminalIp' '')
   $script:TerminalPort = [int](Get-Field $Raw 'terminalPort' 2000)
   $script:MerchantId = [string](Get-Field $Raw 'merchantId' '0')
+  # Empty: the terminal's «Повернення» merchant, found on connect (Select-Merchant).
+  $script:RefundMerchantId = [string](Get-Field $Raw 'refundMerchantId' '')
   $script:LastComPort = [string](Get-Field $Raw 'lastComPort' '')
   $script:LastIp = [string](Get-Field $Raw 'lastIp' '')
   $script:TokenCipher = [string](Get-Field $Raw 'token' '')
@@ -465,9 +470,33 @@ function Connect-Terminal {
     $script:Info.vendor = [string]$identify.params.vendor
     $script:Info.model = [string]$identify.params.model
   }
+  Select-Merchant
   $script:LastHealth = [DateTime]::UtcNow
   Save-LastTarget $target
   Write-Log "PAX підключено: $($script:Info.vendor) $($script:Info.model) $($script:Info.address)"
+}
+
+# The terminal numbers its merchants (e.g. 1 «Оплата», 5 «Повернення»). A merchantId
+# the terminal does not have would fail every payment: take the payment one.
+function Select-Merchant {
+  try {
+    Send-Terminal @{ method = 'ServiceMessage'; step = 0; params = @{ msgType = 'getMerchantList' } }
+    $list = Wait-Method 'ServiceMessage' 4000 'getMerchantList'
+  } catch { return }
+  if (-not $list -or -not $list.params) { return }
+  $merchants = @($list.params.PSObject.Properties | Where-Object { $_.Name -match '^\d+$' })
+  if ($merchants.Count -eq 0) { return }
+  # Refunds: the terminal's «Повернення» merchant when it has one, else the payment merchant.
+  if (-not $script:RefundMerchantId) {
+    $refund = @($merchants | Where-Object { [string]$_.Value -match 'Повернення|Refund' })
+    if ($refund.Count -gt 0) { $script:RefundMerchantId = $refund[0].Name; Write-Log "Мерчант для повернень: $($refund[0].Name) ($($refund[0].Value))" }
+  }
+  if ($merchants | Where-Object { $_.Name -eq $script:MerchantId }) { return }
+  $pick = @($merchants | Where-Object { [string]$_.Value -match 'Оплата|Продаж|Purchase|Payment' })
+  if ($pick.Count -eq 0) { $pick = @($merchants | Where-Object { [string]$_.Value -notmatch 'Повернення|Refund' }) }
+  if ($pick.Count -eq 0) { return }
+  Write-Log "Мерчант для оплати: $($pick[0].Name) ($($pick[0].Value)) замість $($script:MerchantId)"
+  $script:MerchantId = $pick[0].Name
 }
 
 # Idle health check: status request, a terminal that does not answer is reconnected.
@@ -578,24 +607,40 @@ function Resolve-LostPayment([string]$Id) {
       Start-Sleep -Seconds 3
     }
   }
-  return @{ approved = $false; uncertain = $true; message = 'Зв''язок з PAX обірвався під час оплати. Перевірте чек на терміналі' }
+  return @{ approved = $false; uncertain = $true; message = 'Зв''язок з PAX обірвався під час операції. Перевірте чек на терміналі' }
 }
 
 function Invoke-Payment($Payment) {
   $id = [string]$Payment.id
   $amount = [string]$Payment.amount
+  $refund = ([string]$Payment.kind -eq 'refund')
+  $label = $(if ($refund) { 'Повернення' } else { 'Оплата' })
   if ($amount -notmatch '^\d+\.\d{2}$') {
     Send-Result $id @{ approved = $false; message = "Невірна сума: $amount" }
     return
   }
-  Write-Log "Оплата $id накладна $($Payment.invoiceNumber): $amount грн -> PAX"
+  if ($refund -and [string]$Payment.rrn -notmatch '^\d{6,24}$') {
+    Send-Result $id @{ approved = $false; message = 'Немає RRN оплати для повернення' }
+    return
+  }
+  Write-Log "$label $id накладна $($Payment.invoiceNumber): $amount грн -> PAX"
 
-  # Drop stale messages before the sale.
+  # Drop stale messages before the operation.
   try { while (Read-Terminal 50) { } } catch { }
 
-  $request = @{
-    method = 'Purchase'; step = 0
-    params = @{ amount = $amount; discount = ''; merchantId = $script:MerchantId; facepay = 'false'; ecrRequestId = $id }
+  if ($refund) {
+    $merchant = $(if ($script:RefundMerchantId) { $script:RefundMerchantId } else { $script:MerchantId })
+    $method = 'Refund'
+    $request = @{
+      method = 'Refund'; step = 0
+      params = @{ amount = $amount; discount = ''; merchantId = $merchant; rrn = [string]$Payment.rrn; ecrRequestId = $id; subMerchant = '' }
+    }
+  } else {
+    $method = 'Purchase'
+    $request = @{
+      method = 'Purchase'; step = 0
+      params = @{ amount = $amount; discount = ''; merchantId = $script:MerchantId; facepay = 'false'; ecrRequestId = $id }
+    }
   }
   try {
     Send-Terminal $request
@@ -619,7 +664,7 @@ function Invoke-Payment($Payment) {
       break
     }
     if ($message) {
-      if ($message.method -eq 'Purchase') { $result = Convert-Answer $message $id; break }
+      if ($message.method -eq $method) { $result = Convert-Answer $message $id; break }
       if ($message.method -eq 'ServiceMessage' -and $message.params.msgType -eq 'deviceBusy') {
         $result = @{ approved = $false; message = 'PAX зайнятий іншою операцією. Завершіть її на терміналі й повторіть' }
         break
@@ -631,7 +676,7 @@ function Invoke-Payment($Payment) {
       try {
         $answer = Invoke-Site @{ op = 'poll'; terminal = $script:Info; activeId = $id; wait = $false } 10
         if ($answer.cancel) {
-          Write-Log "Оплату $id скасовано в панелі: interrupt"
+          Write-Log "$label $id скасовано в панелі: interrupt"
           Send-Terminal @{ method = 'ServiceMessage'; step = 0; params = @{ msgType = 'interrupt' } }
           $interrupted = $true
           $deadline = $now.AddSeconds(40)
@@ -639,13 +684,35 @@ function Invoke-Payment($Payment) {
       } catch { }
     }
     if ($now -ge $deadline) {
-      Write-Log "PAX не відповів на оплату $id вчасно"
+      Write-Log "PAX не відповів на операцію $id вчасно"
       $result = Resolve-LostPayment $id
       break
     }
   }
-  Write-Log ("Оплата {0}: {1} код {2} {3}" -f $id, $(if ($result.approved) { 'СХВАЛЕНО' } else { 'не пройшла' }), $result.responseCode, $result.message)
+  Write-Log ("{0} {1}: {2} код {3} {4}" -f $label, $id, $(if ($result.approved) { 'СХВАЛЕНО' } else { 'не пройшла' }), $result.responseCode, $result.message)
   Send-Result $id $result
+}
+
+# A receipt from the site (fiscal receipt of the sale) printed on the PAX.
+function Invoke-Print($Job) {
+  $id = [string]$Job.id
+  $html = [string]$Job.html
+  $ok = $false
+  $message = ''
+  try {
+    try { while (Read-Terminal 50) { } } catch { }
+    Send-Terminal @{ method = 'PrintHTML'; step = 0; params = @{ html = $html } }
+    $answer = Wait-Method 'PrintHTML' 30000
+    if (-not $answer) { $message = 'PAX не відповів на друк' }
+    elseif ($answer.error -or ([string]$answer.params.responseCode -and [string]$answer.params.responseCode -ne '0000')) {
+      $message = "PAX не надрукував чек: $([string]$answer.errorDescription) (код $([string]$answer.params.responseCode))"
+    } else { $ok = $true }
+  } catch {
+    Set-TerminalDown $_.Exception.Message
+    $message = "PAX не надрукував чек: $($_.Exception.Message)"
+  }
+  Write-Log ("Друк чека {0}: {1}" -f $id, $(if ($ok) { 'OK' } else { $message }))
+  try { Invoke-Site @{ op = 'printed'; id = $id; ok = $ok; message = $message } 30 | Out-Null } catch { }
 }
 
 # ---- запуск --------------------------------------------------------------
@@ -677,6 +744,7 @@ while ($true) {
   try {
     $answer = Invoke-Site @{ op = 'poll'; terminal = $script:Info; wait = $script:Info.connected } 40
     if ($answer.payment) { Invoke-Payment $answer.payment }
+    elseif ($answer.print) { Invoke-Print $answer.print }
     elseif (-not $script:Info.connected) { Start-Sleep -Seconds 3 }
   } catch {
     $code = Get-StatusCode $_

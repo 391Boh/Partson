@@ -67,7 +67,7 @@ export default function HomeCatalogLinks() {
           <HomeHeading id="home-catalog-links-title">
             Знайдіть потрібну <span>автозапчастину</span>
           </HomeHeading>
-          <p>Порівняйте оригінали й аналоги за маркою авто, моделлю або групою запчастин.</p>
+          <p>Порівняйте оригінали й аналоги за маркою авто, моделлю або групою запчастин. Кожне посилання веде в каталог із цінами та наявністю.</p>
           <Link href="/katalog" prefetch={false} className="home-guide-action">
             Перейти до каталогу <ArrowRight size={18} aria-hidden="true" />
           </Link>

@@ -1512,7 +1512,7 @@ const ProductFetcher: React.FC<Props> = ({
               </HomePickerHeading>
               <p className="home-description mt-4 max-w-[46ch] text-[15px] font-medium leading-[1.68] text-slate-700 [text-shadow:0_1px_0_#fff] sm:text-[16px]">
                 <strong>Гальма, підвіска, двигун, фільтри та електрика.</strong>{" "}
-                Оберіть групу деталей або знайдіть її за назвою.
+                Оберіть групу деталей або знайдіть її за назвою: у каталозі видно ціни, наявність і аналоги запчастин.
               </p>
 
               {/* search — the primary action. Same collapse-to-button

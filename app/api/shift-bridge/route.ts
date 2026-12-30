@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { checkRateLimit } from "app/api/_lib/rateLimit";
 import { ShiftError } from "app/lib/shift-server";
-import { bridgePoll, bridgeReport, getTerminalStatus, verifyBridgeToken, type TerminalInfo } from "app/lib/shift-terminal";
+import { bridgePoll, bridgePrinted, bridgeReport, getTerminalStatus, verifyBridgeToken, type TerminalInfo } from "app/lib/shift-terminal";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
         while (Date.now() < until && !request.signal.aborted) {
           await sleep(500);
           const status = await getTerminalStatus();
-          if (status.active?.status === "queued") {
+          if (status.active?.status === "queued" || status.printQueued) {
             answer = await bridgePoll(terminal, "");
             break;
           }
@@ -83,6 +83,12 @@ export async function POST(request: NextRequest) {
         amount: text(result.amount, 16),
         message: text(result.message, 200),
       });
+      return json({ ok: true });
+    }
+    if (body.op === "printed") {
+      const id = text(body.id, 60);
+      if (!/^[0-9A-Z]{8,50}$/.test(id)) return json({ ok: false, error: "bad id" }, 400);
+      await bridgePrinted(id, body.ok === true, text(body.message, 200));
       return json({ ok: true });
     }
     return json({ ok: false, error: "unknown op" }, 400);

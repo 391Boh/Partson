@@ -58,6 +58,39 @@ const shift = load('app/lib/shift-server.ts', {
   },
   'app/lib/public-product-price': { resolvePublicProductPriceEuro: (product) => product.priceEuro ?? null },
 });
+// ---- fake Checkbox (ПРРО) ----------------------------------------------------
+const checkbox = { calls: [], shift: null, receipts: new Map() };
+const cbJson = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const fakeFetch = async (url, init = {}) => {
+  const { pathname } = new URL(url);
+  const body = init.body ? JSON.parse(init.body) : undefined;
+  checkbox.calls.push({ method: init.method ?? 'GET', pathname, body, headers: init.headers });
+  if (pathname === '/api/v1/cashier/signinPinCode') return body.pin_code === '1234' ? cbJson(200, { access_token: 'cb-token' }) : cbJson(403, { message: 'Невірний PIN' });
+  if (init.headers?.Authorization !== 'Bearer cb-token') return cbJson(401, { message: 'Not authenticated' });
+  if (pathname === '/api/v1/cashier/shift') return checkbox.shift ? cbJson(200, checkbox.shift) : cbJson(200, null);
+  if (pathname === '/api/v1/shifts' && init.method === 'POST') { checkbox.shift = { id: 's1', serial: 7, status: 'OPENED', opened_at: '2026-12-30T08:00:00Z' }; return cbJson(202, checkbox.shift); }
+  if (pathname === '/api/v1/shifts/close') { checkbox.shift = null; return cbJson(202, { id: 's1', serial: 7, status: 'CLOSED' }); }
+  if (pathname === '/api/v1/receipts/sell') {
+    const receipt = { id: body.id, status: 'DONE', fiscal_code: `FC${checkbox.receipts.size + 1}`, serial: checkbox.receipts.size + 1, tax_url: 'https://cabinet.tax.gov.ua/cashregs/check', body };
+    checkbox.receipts.set(body.id, receipt);
+    return cbJson(201, receipt);
+  }
+  const textMatch = /^\/api\/v1\/receipts\/([^/]+)\/text$/.exec(pathname);
+  if (textMatch) return new Response('ТОВ ТЕСТ\nФільтр оливи 1 x 20.00\nФН FC1', { status: 200 });
+  if (/\/qrcode$/.test(pathname)) return new Response(new Uint8Array([137, 80, 78, 71]), { status: 200 });
+  const receiptMatch = /^\/api\/v1\/receipts\/([^/]+)$/.exec(pathname);
+  if (receiptMatch) return checkbox.receipts.has(receiptMatch[1]) ? cbJson(200, checkbox.receipts.get(receiptMatch[1])) : cbJson(404, { message: 'Not found' });
+  return cbJson(404, { message: 'unknown' });
+};
+const prro = load('app/lib/shift-prro.ts', {
+  'server-only': {},
+  'node:crypto': nodeCrypto,
+  'node:fs': nodeFs,
+  'node:fs/promises': nodeFsPromises,
+  'node:path': { default: nodePath, ...nodePath },
+  'app/lib/shift-server': shift,
+}, { fetch: fakeFetch, AbortSignal, Response });
+
 const terminal = load('app/lib/shift-terminal.ts', {
   'server-only': {},
   'node:crypto': nodeCrypto,
@@ -65,6 +98,7 @@ const terminal = load('app/lib/shift-terminal.ts', {
   'node:fs/promises': nodeFsPromises,
   'node:path': { default: nodePath, ...nodePath },
   'app/lib/shift-server': shift,
+  'app/lib/shift-prro': prro,
 });
 const route = load('app/api/admin/shift/route.ts', {
   'next/server': { NextResponse: Response },
@@ -72,6 +106,7 @@ const route = load('app/api/admin/shift/route.ts', {
   'app/api/_lib/rateLimit': { checkRateLimit: () => ({ ok: true }) },
   'app/lib/shift-server': shift,
   'app/lib/shift-terminal': terminal,
+  'app/lib/shift-prro': prro,
 });
 const bridgeRoute = load('app/api/shift-bridge/route.ts', {
   'next/server': { NextResponse: Response },
@@ -271,7 +306,7 @@ assert.equal(payment.amount, 412, 'The amount comes from 1C');
 assert.match(payment.id, /^[0-9A-Z]{8,50}$/);
 assert.equal((await (await post({ op: 'pay', id: INVOICE })).json()).payment.id, payment.id, 'Same invoice → the same payment');
 payload = await (await bridge({ op: 'poll', terminal: online, wait: false }, token)).json();
-assert.deepEqual({ ...payload.payment }, { id: payment.id, amount: '412.00', invoiceNumber: 'РТ-000500' });
+assert.deepEqual({ ...payload.payment }, { id: payment.id, kind: 'purchase', amount: '412.00', invoiceNumber: 'РТ-000500' });
 payload = await (await bridge({ op: 'poll', terminal: online, wait: false }, token)).json();
 assert.equal(payload.payment, undefined, 'Handed over once');
 assert.equal((await (await bridge({ op: 'poll', terminal: online, activeId: payment.id }, token)).json()).cancel, false);
@@ -343,6 +378,150 @@ assert.equal(unposted.status, 'paid_unposted');
 assert.match(unposted.message, /Оплату отримано, але 1С не провела/);
 postFails = false;
 assert.equal((await post({ op: 'pay', id: INVOICE_B })).status, 409, 'Paid → no second payment even if 1C did not post');
+
+// ---- Returns: back to the card through the PAX, or in cash -------------------
+const SALE = '6f1c2d3e-0000-4000-8000-0000000000c1';
+const CASH_SALE = '6f1c2d3e-0000-4000-8000-0000000000c2';
+const saleLines = [
+  { Код: '00-2', Назва: 'Фільтр оливи', Кількість: 2, Ціна: 20, Сума: 40 },
+  { Код: '00-1', Назва: 'Свічка', Кількість: 1, Ціна: 10.5, Сума: 10.5 },
+];
+const returns = [];
+reply = (body) => {
+  if (body.Дія === 'ЗмінаОперації') return { success: true, items: [
+    { Вид: 'Продаж', Ід: SALE, Номер: 'РТ-000600', Сума: 50.5, Проведена: true, Скасована: false, Коментар: 'PartsON Зміна k1 · Олена · PAX RRN 601234567890 код 123456', Рядки: saleLines },
+    { Вид: 'Продаж', Ід: CASH_SALE, Номер: 'РТ-000601', Сума: 10.5, Проведена: true, Скасована: false, Коментар: 'PartsON Зміна k2 · Олена · оплату підтвердив Олена', Рядки: [saleLines[1]] },
+    ...returns,
+  ] };
+  if (body.Дія === 'ЗмінаПовернення') {
+    const lines = (body.Рядки ?? []).map((line) => ({ Код: line.Код, Кількість: line.Кількість, Ціна: 20, Сума: 20 * line.Кількість }));
+    const doc = { Вид: 'Повернення', Ід: `r-${returns.length}`, Основа: body.Ід, Номер: `ВП-00000${returns.length + 1}`, Сума: 20, Проведена: true, Скасована: false, Коментар: 'x', Рядки: lines };
+    returns.push(doc);
+    return { success: true, repeated: false, invoice: doc };
+  }
+  return { success: true };
+};
+const fresh = { ...online, version: '1.2' };
+await bridge({ op: 'poll', terminal: online, wait: false }, token);
+
+payload = await (await get(`view=returnable&id=${SALE}`)).json();
+assert.equal(payload.ok, true);
+assert.equal(payload.card, true, 'RRN in the 1C comment → refund to the card');
+assert.deepEqual(JSON.parse(JSON.stringify(payload.lines.map((line) => [line.code, line.quantity, line.sum]))), [['00-2', 2, 40], ['00-1', 1, 10.5]]);
+
+response = await post({ op: 'refund', id: SALE, key: 'refund-key-0001', lines: [{ code: '00-2', quantity: 1 }] });
+assert.equal(response.status, 409, 'Bridge 1.1 does not know refunds');
+assert.match((await response.json()).error, /застаріла/);
+
+await bridge({ op: 'poll', terminal: fresh, wait: false }, token);
+response = await post({ op: 'refund', id: SALE, key: 'refund-key-0001', lines: [{ code: '00-2', quantity: 1 }] });
+const refund = (await response.json()).payment;
+assert.equal(refund.kind, 'refund');
+assert.equal(refund.amount, 20, 'Priced from the 1C sale line');
+assert.equal((await (await post({ op: 'refund', id: SALE, key: 'refund-key-0001', lines: [{ code: '00-2', quantity: 1 }] })).json()).payment.id, refund.id, 'Same key → same refund');
+payload = await (await bridge({ op: 'poll', terminal: fresh, wait: false }, token)).json();
+assert.deepEqual(JSON.parse(JSON.stringify(payload.payment)), { id: refund.id, kind: 'refund', amount: '20.00', invoiceNumber: 'РТ-000600', rrn: '601234567890' });
+const beforeRefund = calls.length;
+await bridge({ op: 'result', id: refund.id, result: { approved: true, responseCode: '0000', rrn: '601234567999', approvalCode: '654321', cardMask: '9838', amount: '20.00' } }, token);
+const returnCall = calls.slice(beforeRefund).find((call) => call.body.Дія === 'ЗмінаПовернення');
+assert.ok(returnCall, 'Approved refund → 1C return');
+assert.equal(returnCall.body.Ід, SALE);
+assert.equal(returnCall.body.Ключ, 'refund-key-0001');
+assert.deepEqual(JSON.parse(JSON.stringify(returnCall.body.Рядки)), [{ Код: '00-2', Кількість: 1 }]);
+assert.match(returnCall.body.Оплата, /PAX повернення RRN 601234567999 код 654321 картка \*9838/);
+assert.equal(calls.slice(beforeRefund).filter((call) => call.body.Дія === 'ЗмінаПровести').length, 0, 'A refund never posts a sale');
+let done = (await (await get(`view=payment&id=${refund.id}`)).json()).payment;
+assert.equal(done.status, 'paid');
+assert.equal(done.returnNumber, 'ВП-000001');
+
+// What is already returned cannot be returned again.
+payload = await (await get(`view=returnable&id=${SALE}`)).json();
+assert.deepEqual(JSON.parse(JSON.stringify(payload.lines.map((line) => [line.code, line.quantity]))), [['00-2', 1], ['00-1', 1]]);
+response = await post({ op: 'refund', id: SALE, key: 'refund-key-0002', lines: [{ code: '00-2', quantity: 2 }] });
+assert.equal(response.status, 409);
+assert.match((await response.json()).error, /не більше 1/);
+
+// No card payment → no PAX refund; cash return writes the 1C return at once.
+response = await post({ op: 'refund', id: CASH_SALE, key: 'refund-key-0003' });
+assert.equal(response.status, 409);
+assert.match((await response.json()).error, /готівкою/);
+response = await post({ op: 'return-cash', id: CASH_SALE, key: 'refund-key-0004' });
+payload = await response.json();
+assert.equal(payload.ok, true);
+assert.equal(calls.at(-1).body.Дія, 'ЗмінаПовернення');
+assert.equal(calls.at(-1).body.Рядки, undefined, 'No lines → all that is left');
+assert.match(calls.at(-1).body.Оплата, /готівкою 10\.50 грн/);
+
+// A refund queued for a new bridge is never handed to an old one.
+next = (await (await post({ op: 'refund', id: SALE, key: 'refund-key-0005', lines: [{ code: '00-1', quantity: 1 }] })).json()).payment;
+payload = await (await bridge({ op: 'poll', terminal: online, wait: false }, token)).json();
+assert.equal(payload.payment, undefined, 'Old bridge gets no refund');
+done = (await (await get(`view=payment&id=${next.id}`)).json()).payment;
+assert.equal(done.status, 'declined');
+assert.match(done.message, /застаріла/);
+
+// ---- ПРРО Checkbox: fiscal receipts of sales and returns ---------------------
+payload = await (await get('view=prro')).json();
+assert.equal(payload.settings.ready, false);
+response = await post({ op: 'prro-settings', settings: { enabled: true } });
+assert.equal(response.status, 400, 'Enabling needs the licence key and a cashier');
+payload = await (await post({ op: 'prro-settings', settings: { enabled: true, licenseKey: 'lic-secret-abcd', pinCode: '1234' } })).json();
+assert.equal(payload.settings.ready, true);
+assert.equal(payload.settings.licenseKey, '•••• abcd');
+assert.ok(!JSON.stringify(payload).includes('lic-secret') && !JSON.stringify(payload).includes('1234'), 'Secrets never go back to the browser');
+assert.equal((await (await get('view=prro')).json()).shift.status, 'CLOSED');
+
+const FISCAL_SALE = '6f1c2d3e-0000-4000-8000-0000000000d1';
+reply = (body) => {
+  if (body.Дія === 'ЗмінаПровести') return { success: true, invoice: { Ід: FISCAL_SALE, Номер: 'РТ-000700', Сума: 50.5, Проведена: true, Коментар: 'x', Рядки: saleLines } };
+  if (body.Дія === 'ЗмінаОперації') return { success: true, items: [
+    { Вид: 'Продаж', Ід: FISCAL_SALE, Номер: 'РТ-000700', Сума: 50.5, Проведена: true, Скасована: false, Коментар: 'PartsON Зміна k7 · Олена · оплату підтвердив Олена', Рядки: saleLines },
+  ] };
+  if (body.Дія === 'ЗмінаПовернення') return { success: true, repeated: false, invoice: { Вид: 'Повернення', Ід: 'r-9', Основа: body.Ід, Номер: 'ВП-000009', Сума: 20, Проведена: true, Коментар: 'x', Рядки: [] } };
+  return { success: true };
+};
+await bridge({ op: 'poll', terminal: fresh, wait: false }, token);
+payload = await (await post({ op: 'post', id: FISCAL_SALE, payType: 'card' })).json();
+assert.equal(payload.fiscal.status, 'done');
+const sell = checkbox.calls.find((call) => call.pathname === '/api/v1/receipts/sell');
+assert.equal(sell.headers['X-License-Key'], 'lic-secret-abcd');
+assert.deepEqual(JSON.parse(JSON.stringify(sell.body.goods)), [
+  { good: { code: '00-2', name: 'Фільтр оливи', price: 2000 }, quantity: 2000 },
+  { good: { code: '00-1', name: 'Свічка', price: 1050 }, quantity: 1000 },
+]);
+assert.equal(sell.body.payments[0].type, 'CASHLESS');
+assert.equal(sell.body.payments[0].value, 5050, 'Kopecks, the sum of the lines');
+assert.ok(checkbox.calls.some((call) => call.pathname === '/api/v1/shifts' && call.method === 'POST'), 'Shift opened on the first receipt');
+const saleReceiptId = sell.body.id;
+
+// Printed on the PAX: the bridge gets the receipt and reports back.
+payload = await (await bridge({ op: 'poll', terminal: fresh, wait: false }, token)).json();
+assert.ok(payload.print, 'Fiscal receipt goes to the PAX');
+assert.match(payload.print.html, /^<html><body>.*Фільтр оливи.*<img src="data:image\/png;base64,/s);
+await bridge({ op: 'printed', id: payload.print.id, ok: true, message: '' }, token);
+let fiscal = (await (await get('view=operations&days=1')).json()).fiscal.find((record) => record.key === FISCAL_SALE);
+assert.equal(fiscal.printed, 'done');
+assert.equal(fiscal.fiscalCode, 'FC1');
+assert.equal(fiscal.request, undefined, 'The stored request stays on the server');
+
+// Retry of a done receipt registers nothing new.
+const sellsBefore = checkbox.calls.filter((call) => call.pathname === '/api/v1/receipts/sell').length;
+assert.equal((await (await post({ op: 'fiscal-retry', key: FISCAL_SALE })).json()).fiscal.status, 'done');
+assert.equal(checkbox.calls.filter((call) => call.pathname === '/api/v1/receipts/sell').length, sellsBefore);
+
+// Cash return → return receipt linked to the sale's receipt.
+payload = await (await post({ op: 'return-cash', id: FISCAL_SALE, key: 'refund-key-0009', lines: [{ code: '00-2', quantity: 1 }] })).json();
+assert.equal(payload.fiscal.status, 'done');
+const back = checkbox.calls.filter((call) => call.pathname === '/api/v1/receipts/sell').at(-1).body;
+assert.equal(back.related_receipt_id, saleReceiptId);
+assert.deepEqual(JSON.parse(JSON.stringify(back.goods)), [{ good: { code: '00-2', name: 'Фільтр оливи', price: 2000 }, quantity: 1000, is_return: true }]);
+assert.deepEqual(JSON.parse(JSON.stringify(back.payments)), [{ type: 'CASH', value: 2000, label: 'Готівка' }]);
+
+// Z-report closes the shift.
+payload = await (await post({ op: 'prro-close' })).json();
+assert.equal(payload.shift.status, 'CLOSED');
+assert.equal((await post({ op: 'prro-close' })).status, 409, 'Already closed');
+await bridge({ op: 'printed', id: 'PPUNKNOWN0001', ok: true }, token);
 
 // The terminal is offline (bridge reports not connected) → no payment queued.
 await bridge({ op: 'poll', terminal: { connected: false, error: 'PAX не відповідає' }, wait: false }, token);

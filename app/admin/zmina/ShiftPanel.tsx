@@ -19,10 +19,13 @@ import {
   ShoppingCart,
   Trash2,
   TriangleAlert,
+  Undo2,
   UserRound,
 } from "lucide-react";
 
-import { PaymentCard, TerminalPanel, TerminalPill, useTerminalStatus } from "./ShiftPayment";
+import { PaymentCard, TerminalPanel, TerminalPill, terminalReady, useTerminalStatus } from "./ShiftPayment";
+import { FiscalChip, PrroPanel, PrroPill, usePrroStatus } from "./ShiftPrro";
+import { ReturnCard } from "./ShiftReturn";
 import { ShiftScanner, useHardwareScanner } from "./ShiftScanner";
 import {
   api,
@@ -35,7 +38,9 @@ import {
   saveDraft,
   vibrate,
   type Draft,
+  type DraftKind,
   type DraftLine,
+  type FiscalRecord,
   type Mode,
   type Operation,
   type OperationKind,
@@ -51,11 +56,12 @@ const MODES: { id: Mode; label: string; icon: ReactNode }[] = [
 ];
 
 const WRITE_OFF_REASONS = ["Брак", "Пошкодження", "Втрата", "Повернення постачальнику", "Інвентаризація"];
-const KIND_LABEL: Record<OperationKind, string> = { sale: "Продаж", in: "Прихід", out: "Списання" };
+const KIND_LABEL: Record<OperationKind, string> = { sale: "Продаж", in: "Прихід", out: "Списання", return: "Повернення" };
 const KIND_ICON: Record<OperationKind, ReactNode> = {
   sale: <ShoppingCart className="h-4 w-4" aria-hidden />,
   in: <PackagePlus className="h-4 w-4" aria-hidden />,
   out: <PackageMinus className="h-4 w-4" aria-hidden />,
+  return: <Undo2 className="h-4 w-4" aria-hidden />,
 };
 
 type Notice = { tone: "ok" | "warn" | "error"; text: string; action?: { label: string; run: () => void } } | null;
@@ -105,11 +111,11 @@ export default function ShiftPanel() {
   return <ShiftWorkspace />;
 }
 
-const isDraftMode = (mode: Mode): mode is OperationKind => mode !== "barcode";
+const isDraftMode = (mode: Mode): mode is DraftKind => mode !== "barcode";
 
 function ShiftWorkspace() {
   const [mode, setMode] = useState<Mode>("sale");
-  const [drafts, setDrafts] = useState<Record<OperationKind, Draft>>({ sale: emptyDraft(), in: emptyDraft(), out: emptyDraft() });
+  const [drafts, setDrafts] = useState<Record<DraftKind, Draft>>({ sale: emptyDraft(), in: emptyDraft(), out: emptyDraft() });
   const [draftsReady, setDraftsReady] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Product[] | null>(null);
@@ -123,10 +129,14 @@ function ShiftWorkspace() {
   const [journalFilter, setJournalFilter] = useState<OperationKind | "all">("all");
   const [sent, setSent] = useState<Operation | null>(null);
   const [showTerminal, setShowTerminal] = useState(false);
+  const [showPrro, setShowPrro] = useState(false);
+  const [returning, setReturning] = useState<Operation | null>(null);
+  const [fiscal, setFiscal] = useState<FiscalRecord[]>([]);
   const [busyId, setBusyId] = useState("");
   const [barcode, setBarcode] = useState("");
   const [barcodeOwners, setBarcodeOwners] = useState<Product[] | null>(null);
   const terminal = useTerminalStatus();
+  const prro = usePrroStatus();
 
   useEffect(() => {
     setDrafts({ sale: readDraft("sale"), in: readDraft("in"), out: readDraft("out") });
@@ -134,14 +144,15 @@ function ShiftWorkspace() {
   }, []);
   useEffect(() => {
     if (!draftsReady) return;
-    (Object.keys(drafts) as OperationKind[]).forEach((kind) => saveDraft(kind, drafts[kind]));
+    (Object.keys(drafts) as DraftKind[]).forEach((kind) => saveDraft(kind, drafts[kind]));
   }, [drafts, draftsReady]);
 
   const loadOperations = useCallback(async () => {
     setOperationsError("");
     try {
-      const data = await api<{ items: Operation[] }>("/api/admin/shift?view=operations&days=1");
+      const data = await api<{ items: Operation[]; fiscal?: FiscalRecord[] }>("/api/admin/shift?view=operations&days=1");
       setOperations(data.items);
+      setFiscal(data.fiscal ?? []);
     } catch (error) {
       setOperationsError(errorText(error, "Не вдалося завантажити операції"));
     }
@@ -156,10 +167,10 @@ function ShiftWorkspace() {
       .catch(() => setSettings(null));
   }, [loadOperations]);
 
-  const kind: OperationKind = isDraftMode(mode) ? mode : "sale";
+  const kind: DraftKind = isDraftMode(mode) ? mode : "sale";
   const draft = drafts[kind];
   const setDraft = useCallback(
-    (target: OperationKind, update: (current: Draft) => Draft) =>
+    (target: DraftKind, update: (current: Draft) => Draft) =>
       setDrafts((current) => ({ ...current, [target]: update(current[target]) })),
     []
   );
@@ -172,7 +183,7 @@ function ShiftWorkspace() {
   };
 
   const addProduct = useCallback(
-    (product: Product, target: OperationKind) => {
+    (product: Product, target: DraftKind) => {
       if (target === "sale") setSent(null);
       setDraft(target, (current) => {
         const existing = current.lines.find((line) => line.code === product.code);
@@ -343,6 +354,7 @@ function ShiftWorkspace() {
         return;
       }
       setSent(data.invoice);
+      setReturning(null);
       setDraft("sale", () => emptyDraft());
       setResults(null);
       setQuery("");
@@ -437,6 +449,34 @@ function ShiftWorkspace() {
     [operations, journalFilter]
   );
 
+  const dayTotals = useMemo(() => {
+    const live = (operations ?? []).filter((operation) => operation.posted && !operation.cancelled);
+    const sales = live.filter((operation) => operation.kind === "sale");
+    const returns = live.filter((operation) => operation.kind === "return");
+    return {
+      sales: sales.length,
+      salesSum: sales.reduce((sum, operation) => sum + operation.sum, 0),
+      returns: returns.length,
+      returnsSum: returns.reduce((sum, operation) => sum + operation.sum, 0),
+    };
+  }, [operations]);
+  const fiscalFor = (operation: Operation) =>
+    operation.kind === "sale"
+      ? fiscal.find((record) => record.key === operation.id)
+      : operation.kind === "return"
+        ? fiscal.find((record) => record.kind === "return" && record.invoiceNumber === operation.number)
+        : undefined;
+  const [major = 0, minor = 0] = String(terminal.status?.terminal?.version ?? "").split(".").map((part) => Number(part) || 0);
+  const canPrint = terminalReady(terminal.status) && (major > 1 || (major === 1 && minor >= 2)) && prro.status?.settings.printOnPax !== false;
+
+  // A receipt is signed and printed a few seconds after the payment: follow it.
+  const fiscalBusy = fiscal.some((record) => record.status === "pending" || record.printed === "queued");
+  useEffect(() => {
+    if (!fiscalBusy) return;
+    const timer = window.setTimeout(() => void loadOperations(), 4000);
+    return () => window.clearTimeout(timer);
+  }, [fiscalBusy, fiscal, loadOperations]);
+
   const hint =
     mode === "barcode"
       ? barcode ? "Тепер знайдіть товар, до якого прив'язати код" : "Відскануйте новий штрихкод з упаковки"
@@ -447,12 +487,15 @@ function ShiftWorkspace() {
       <header className="shift-header">
         <div className="min-w-0">
           <h1 className="shift-title">Зміна</h1>
-          <p className="shift-muted flex items-center gap-1.5">
+          <p className="shift-who">
             <UserRound className="h-3.5 w-3.5 flex-none" aria-hidden />
             <span className="truncate">{adminName || "Адміністратор"}{settings?.warehouse ? ` · склад ${settings.warehouse}` : ""}</span>
           </p>
         </div>
-        <TerminalPill status={terminal.status} expanded={showTerminal} onClick={() => setShowTerminal((open) => !open)} />
+        <div className="shift-status" role="group" aria-label="Обладнання">
+          <TerminalPill status={terminal.status} expanded={showTerminal} onClick={() => { setShowTerminal((open) => !open); setShowPrro(false); }} />
+          <PrroPill status={prro.status} expanded={showPrro} onClick={() => { setShowPrro((open) => !open); setShowTerminal(false); }} />
+        </div>
       </header>
 
       <nav className="shift-tabs" aria-label="Режим">
@@ -765,23 +808,46 @@ function ShiftWorkspace() {
               key={sent.id}
               invoice={sent}
               terminal={terminal.status}
-              onChanged={() => void loadOperations()}
+              onChanged={() => {
+                void loadOperations();
+                // The fiscal receipt is registered right after posting.
+                window.setTimeout(() => void loadOperations(), 5000);
+              }}
               onClose={() => setSent(null)}
               onTerminalChanged={() => void terminal.refresh()}
             />
           ) : null}
 
+          {returning ? (
+            <ReturnCard
+              key={returning.id}
+              sale={returning}
+              terminal={terminal.status}
+              onChanged={() => { void loadOperations(); void terminal.refresh(); }}
+              onClose={() => setReturning(null)}
+            />
+          ) : null}
+
           {showTerminal ? <TerminalPanel status={terminal.status} onChanged={() => void terminal.refresh()} /> : null}
+          {showPrro ? <PrroPanel status={prro.status} onChanged={() => void prro.refresh()} /> : null}
 
           <section aria-labelledby="shift-journal-title" className="shift-card">
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="shift-journal-title" className="shift-section-title">Операції за сьогодні</h2>
+            <div className="shift-panel-head">
+              <div className="min-w-0">
+                <h2 id="shift-journal-title" className="shift-section-title">Операції за сьогодні</h2>
+                {dayTotals.sales > 0 || dayTotals.returns > 0 ? (
+                  <p className="shift-day">
+                    <span>Продано <b>{formatUah(dayTotals.salesSum)}</b> · {dayTotals.sales}</span>
+                    {dayTotals.returns > 0 ? <span>Повернено <b>{formatUah(dayTotals.returnsSum)}</b> · {dayTotals.returns}</span> : null}
+                  </p>
+                ) : null}
+              </div>
               <button type="button" className="shift-icon-button" onClick={() => void loadOperations()} aria-label="Оновити операції">
                 <RefreshCw className="h-4 w-4" aria-hidden />
               </button>
             </div>
             <div className="shift-filter mt-2" role="group" aria-label="Показати">
-              {(["all", "sale", "in", "out"] as const).map((filter) => (
+              {(["all", "sale", "return", "in", "out"] as const).map((filter) => (
                 <button key={filter} type="button" aria-pressed={journalFilter === filter} onClick={() => setJournalFilter(filter)}>
                   {filter === "all" ? "Усі" : KIND_LABEL[filter]}
                 </button>
@@ -794,45 +860,69 @@ function ShiftWorkspace() {
             {operations && journal.length === 0 ? <p className="shift-empty">Сьогодні таких операцій ще немає</p> : null}
             {journal.length > 0 ? (
               <ul className="shift-list mt-1">
-                {journal.map((operation) => (
-                  <li key={operation.id} className="shift-op" data-kind={operation.kind}>
-                    <span className="shift-op-icon" aria-hidden>{KIND_ICON[operation.kind]}</span>
-                    <div className="min-w-0 flex-1">
-                      <p className="shift-op-title">
-                        <span className="whitespace-nowrap"><span className="sr-only">{KIND_LABEL[operation.kind]} </span>№ {operation.number}</span>
-                        <StatusChip operation={operation} />
-                        <span className="shift-op-sum">{operation.kind === "sale" ? formatUah(operation.sum) : formatCount(operation.lines.reduce((sum, line) => sum + line.quantity, 0))}</span>
-                      </p>
-                      <p className="shift-muted truncate">
-                        {formatTime(operation.date)} · {operation.admin || "—"}
-                        {operation.note ? ` · ${operation.note}` : ""}
-                      </p>
-                    </div>
-                    {operation.kind === "sale" && !operation.posted && !operation.cancelled ? (
-                      <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          className="shift-icon-button shift-icon-button-ok"
-                          onClick={() => { setSent(operation); setShowTerminal(false); }}
-                          aria-label={`Оплатити накладну № ${operation.number}`}
-                          title="Оплатити: на PAX або вручну"
-                        >
-                          <CreditCard className="h-4 w-4" aria-hidden />
-                        </button>
-                        <button
-                          type="button"
-                          className="shift-icon-button"
-                          onClick={() => void cancelInvoice(operation)}
-                          disabled={busyId === operation.id}
-                          aria-label={`Скасувати накладну № ${operation.number}`}
-                          title="Скасувати непроведену накладну"
-                        >
-                          {busyId === operation.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Ban className="h-4 w-4" aria-hidden />}
-                        </button>
+                {journal.map((operation) => {
+                  const record = fiscalFor(operation);
+                  const unpaid = operation.kind === "sale" && !operation.posted && !operation.cancelled;
+                  const returnable = operation.kind === "sale" && operation.posted && !operation.cancelled;
+                  return (
+                    <li key={operation.id} className="shift-op" data-kind={operation.kind} data-active={returning?.id === operation.id || sent?.id === operation.id}>
+                      <span className="shift-op-icon" aria-hidden>{KIND_ICON[operation.kind]}</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="shift-op-title">
+                          <span className="whitespace-nowrap">
+                            <span className="shift-op-kind">{KIND_LABEL[operation.kind]}</span> № {operation.number}
+                          </span>
+                          <StatusChip operation={operation} />
+                          <span className="shift-op-sum">
+                            {operation.kind === "sale" || operation.kind === "return"
+                              ? `${operation.kind === "return" ? "−" : ""}${formatUah(operation.sum)}`
+                              : formatCount(operation.lines.reduce((sum, line) => sum + line.quantity, 0))}
+                          </span>
+                        </p>
+                        <p className="shift-muted truncate">
+                          {formatTime(operation.date)} · {operation.admin || "—"}
+                          {operation.note ? ` · ${operation.note}` : ""}
+                        </p>
+                        {record ? <FiscalChip record={record} canPrint={canPrint} onChanged={() => void loadOperations()} /> : null}
                       </div>
-                    ) : null}
-                  </li>
-                ))}
+                      {unpaid ? (
+                        <div className="shift-op-actions">
+                          <button
+                            type="button"
+                            className="shift-icon-button shift-icon-button-ok"
+                            onClick={() => { setSent(operation); setReturning(null); setShowTerminal(false); setShowPrro(false); }}
+                            aria-label={`Оплатити накладну № ${operation.number}`}
+                            title="Оплатити: на PAX або вручну"
+                          >
+                            <CreditCard className="h-4 w-4" aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            className="shift-icon-button"
+                            onClick={() => void cancelInvoice(operation)}
+                            disabled={busyId === operation.id}
+                            aria-label={`Скасувати накладну № ${operation.number}`}
+                            title="Скасувати непроведену накладну"
+                          >
+                            {busyId === operation.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Ban className="h-4 w-4" aria-hidden />}
+                          </button>
+                        </div>
+                      ) : returnable ? (
+                        <div className="shift-op-actions">
+                          <button
+                            type="button"
+                            className="shift-icon-button shift-icon-button-return"
+                            onClick={() => { setReturning(operation); setSent(null); setShowTerminal(false); setShowPrro(false); }}
+                            aria-label={`Повернення за накладною № ${operation.number}`}
+                            title="Повернення товару"
+                          >
+                            <Undo2 className="h-4 w-4" aria-hidden />
+                          </button>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
             ) : null}
           </section>
@@ -844,6 +934,6 @@ function ShiftWorkspace() {
 
 function StatusChip({ operation }: { operation: Operation }) {
   if (operation.cancelled) return <span className="shift-chip shift-chip-muted">Скасовано</span>;
-  if (operation.posted) return <span className="shift-chip shift-chip-ok">{operation.kind === "sale" ? "Оплачено" : "Проведено"}</span>;
+  if (operation.posted) return <span className="shift-chip shift-chip-ok">{operation.kind === "sale" ? "Оплачено" : operation.kind === "return" ? "Повернено" : "Проведено"}</span>;
   return <span className="shift-chip shift-chip-wait">Чекає оплати</span>;
 }

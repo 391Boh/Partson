@@ -85,7 +85,7 @@ export default function Footer() {
       <div className="page-shell-inline site-footer-shell">
         <div className="site-footer-intro" ref={headingRef}>
           <div className="site-footer-intro-copy">
-            <h2>Допоможемо знайти <span>вашу деталь.</span></h2>
+            <p className="site-footer-title">Допоможемо знайти <span>вашу деталь.</span></p>
             <p>Зверніться до нас за телефоном або в месенджері.</p>
           </div>
           <a href="tel:+380634211851" className="site-footer-call" aria-label="Зателефонувати PartsON: +38 (063) 421-18-51">

@@ -4,7 +4,9 @@ import { getAdminIdToken } from "app/lib/get-admin-token";
 // and app/lib/shift-terminal.ts, the admin API call and formatting helpers.
 
 export type Mode = "sale" | "in" | "out" | "barcode";
-export type OperationKind = "sale" | "in" | "out";
+export type OperationKind = "sale" | "in" | "out" | "return";
+/** The kinds with a draft (a return starts from a sale in the log). */
+export type DraftKind = "sale" | "in" | "out";
 
 export type Product = {
   code: string;
@@ -22,6 +24,8 @@ export type Operation = {
   kind: OperationKind;
   admin: string;
   note: string;
+  /** A return: the sale it returns. */
+  baseId?: string;
   id: string;
   number: string;
   date: string;
@@ -46,6 +50,8 @@ export type PaymentStatus = "queued" | "sent" | "paid" | "paid_unposted" | "decl
 
 export type Payment = {
   id: string;
+  kind?: "purchase" | "refund";
+  returnNumber?: string;
   invoiceId: string;
   invoiceNumber: string;
   amount: number;
@@ -69,6 +75,39 @@ export type TerminalStatus = {
   pairedBy: string;
   active: Payment | null;
 };
+
+export type FiscalRecord = {
+  key: string;
+  kind: "sell" | "return";
+  invoiceNumber: string;
+  receiptId: string;
+  status: "pending" | "done" | "error";
+  total: number;
+  payment: "card" | "cash";
+  createdAt: number;
+  fiscalCode?: string;
+  serial?: number;
+  taxUrl?: string;
+  error?: string;
+  printed?: "queued" | "done" | "error";
+};
+
+export type PrroSettingsView = {
+  enabled: boolean;
+  ready: boolean;
+  baseUrl: string;
+  licenseKey: string;
+  login: string;
+  hasPassword: boolean;
+  hasPin: boolean;
+  printOnPax: boolean;
+  updatedBy: string;
+  updatedAt: number | null;
+};
+
+export type PrroShift = { status: string; serial: number | null; openedAt: string | null };
+
+export type ReturnLine = { code: string; name: string; quantity: number; price: number; sum: number };
 
 export type DraftLine = {
   code: string;
@@ -99,9 +138,9 @@ export const newKey = () =>
 
 export const emptyDraft = (): Draft => ({ key: newKey(), lines: [], comment: "", promo: true, reason: "" });
 
-const draftStorageKey = (mode: OperationKind) => `partson:shift-draft:v2:${mode}`;
+const draftStorageKey = (mode: DraftKind) => `partson:shift-draft:v2:${mode}`;
 
-export const readDraft = (mode: OperationKind): Draft => {
+export const readDraft = (mode: DraftKind): Draft => {
   try {
     const raw = localStorage.getItem(draftStorageKey(mode)) ?? (mode === "sale" ? localStorage.getItem("partson:shift-draft:v1") : null);
     const parsed = JSON.parse(raw || "null") as Partial<Draft> | null;
@@ -114,7 +153,7 @@ export const readDraft = (mode: OperationKind): Draft => {
   return emptyDraft();
 };
 
-export const saveDraft = (mode: OperationKind, draft: Draft) => {
+export const saveDraft = (mode: DraftKind, draft: Draft) => {
   try {
     localStorage.setItem(draftStorageKey(mode), JSON.stringify(draft));
   } catch {

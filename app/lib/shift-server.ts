@@ -26,7 +26,7 @@ import { resolvePublicProductPriceEuro } from "app/lib/public-product-price";
 const ONEC_EDIT_ENDPOINT = (process.env.ONEC_PRODUCT_UPDATE_ENDPOINT || "edit").trim();
 
 export class ShiftError extends Error {
-  constructor(message: string, readonly status = 502) {
+  constructor(message: string, readonly status = 502, readonly retryable = false) {
     super(message);
   }
 }
@@ -45,7 +45,7 @@ export type ShiftProduct = {
 
 export type ShiftInvoiceLine = { code: string; name: string; quantity: number; price: number; sum: number };
 
-export type ShiftOperationKind = "sale" | "in" | "out";
+export type ShiftOperationKind = "sale" | "in" | "out" | "return";
 
 export type ShiftInvoice = {
   kind: ShiftOperationKind;
@@ -53,6 +53,8 @@ export type ShiftInvoice = {
   admin: string;
   /** The rest of the comment (note, write-off reason, payment). */
   note: string;
+  /** A return: the id of the sale it returns. */
+  baseId: string;
   id: string;
   number: string;
   date: string;
@@ -104,6 +106,7 @@ const runShiftAction = async (action: string, params: Raw, options: { timeoutMs?
     throw new ShiftError("1С не відповіла на запит");
   }
   if (parsed.success === true) return parsed;
+  if (parsed.retry === true) throw new ShiftError(str(parsed.error_message) || "1С зайнята, спробуйте ще раз", 409, true);
   if (options.allowProblems && Array.isArray(parsed.problems) && parsed.problems.length > 0) return parsed;
 
   const message = [parsed.error_message, parsed.error, parsed.details].map(str).filter(Boolean).join(": ");
@@ -161,7 +164,7 @@ const describeProducts = async (items: Raw[]) => {
 };
 
 const MARKER = "PartsON Зміна";
-const KINDS: Record<string, ShiftOperationKind> = { Продаж: "sale", Прихід: "in", Списання: "out" };
+const KINDS: Record<string, ShiftOperationKind> = { Продаж: "sale", Прихід: "in", Списання: "out", Повернення: "return" };
 
 /** "PartsON Зміна <key> · Олена · note · PAX RRN …" → admin "Олена", note "note · PAX RRN …". */
 export const splitShiftComment = (comment: string) => {
@@ -174,6 +177,7 @@ export const splitShiftComment = (comment: string) => {
 const toInvoice = (item: Raw): ShiftInvoice => ({
   kind: KINDS[str(item["Вид"])] ?? "sale",
   ...splitShiftComment(str(item["Коментар"])),
+  baseId: str(item["Основа"]),
   id: str(item["Ід"]),
   number: str(item["Номер"]),
   date: str(item["Дата"]),
@@ -309,4 +313,102 @@ export const moveShiftStock = async (
 export const attachShiftBarcode = async (code: string, barcode: string): Promise<{ existed: boolean }> => {
   const result = await runShiftAction("ЗмінаШтрихкод", { Код: code, Штрихкод: barcode });
   return { existed: result.existed === true };
+};
+
+/** RRN of the terminal payment written into a sale's 1C comment ("PAX RRN 123…"). */
+export const readCommentRrn = (comment: string) => /\bRRN\s+(\d{6,24})\b/.exec(comment)?.[1] ?? "";
+
+/** `saleSum` / `saleQuantity`: the whole sale line, which 1C prices a return from. */
+export type ShiftReturnLine = ShiftDraftLine & { name: string; price: number; sum: number; saleSum: number; saleQuantity: number };
+
+export type ShiftReturnable = { sale: ShiftInvoice; lines: ShiftReturnLine[]; returned: ShiftInvoice[] };
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** A posted panel sale and what of it can still be returned: its lines minus
+ *  the posted returns already made against it. */
+export const getShiftReturnable = async (saleId: string): Promise<ShiftReturnable> => {
+  const operations = await listShiftOperations(31);
+  const sale = operations.find((item) => item.id === saleId && item.kind === "sale");
+  if (!sale) throw new ShiftError("Продаж не знайдено серед операцій панелі за 31 день", 404);
+  if (sale.cancelled || !sale.posted) throw new ShiftError("Повернути можна лише проведений продаж", 409);
+  const returned = operations.filter((item) => item.kind === "return" && item.baseId === saleId && item.posted && !item.cancelled);
+  // Returned quantities per code, taken off the sale lines in order.
+  const back = new Map<string, number>();
+  for (const item of returned) for (const line of item.lines) back.set(line.code, (back.get(line.code) ?? 0) + line.quantity);
+  const lines: ShiftReturnLine[] = [];
+  for (const line of sale.lines) {
+    const taken = Math.min(line.quantity, back.get(line.code) ?? 0);
+    back.set(line.code, (back.get(line.code) ?? 0) - taken);
+    const free = line.quantity - taken;
+    if (free <= 0 || line.quantity <= 0) continue;
+    lines.push({
+      code: line.code,
+      name: line.name,
+      quantity: free,
+      price: round2(line.sum / line.quantity),
+      sum: round2((line.sum * free) / line.quantity),
+      saleSum: line.sum,
+      saleQuantity: line.quantity,
+    });
+  }
+  return { sale, lines, returned };
+};
+
+/** The lines a return takes (all that is left without `requested`), priced like
+ *  1C prices them: the sale line sum × the returned share, rounded to kopecks. */
+export const pickShiftReturnLines = (returnable: ShiftReturnable, requested: ShiftDraftLine[] | null) => {
+  if (!requested) return returnable.lines;
+  const want = new Map<string, number>();
+  for (const line of requested) want.set(line.code, (want.get(line.code) ?? 0) + line.quantity);
+  const picked: ShiftReturnLine[] = [];
+  for (const [code, quantity] of want) {
+    const free = returnable.lines.filter((line) => line.code === code).reduce((total, line) => total + line.quantity, 0);
+    if (free <= 0) throw new ShiftError(`Товар ${code} у цьому продажу вже повернуто або його там немає`, 409);
+    if (quantity > free) throw new ShiftError(`Товар ${code}: можна повернути не більше ${free}`, 409);
+  }
+  for (const line of returnable.lines) {
+    const need = want.get(line.code) ?? 0;
+    if (need <= 0) continue;
+    const quantity = Math.min(need, line.quantity);
+    want.set(line.code, need - quantity);
+    picked.push({ ...line, quantity, sum: round2((line.saleSum * quantity) / line.saleQuantity) });
+  }
+  if (picked.length === 0) throw new ShiftError("Немає товарів для повернення", 409);
+  return picked;
+};
+
+export const sumShiftLines = (lines: { sum: number }[]) => round2(lines.reduce((total, line) => total + line.sum, 0));
+
+/** «Повернення від покупця» in 1C for a posted panel sale, posted at once:
+ *  the goods go back to stock. `key` makes a repeated request return the same document. */
+const RETURN_RETRIES = 10;
+const RETURN_RETRY_MS = 3000;
+
+export const returnShiftSale = async (
+  saleId: string,
+  lines: ShiftDraftLine[] | null,
+  options: { key: string; comment?: string; payment?: string }
+): Promise<{ invoice: ShiftInvoice; repeated: boolean }> => {
+  const params = {
+    Ід: saleId,
+    Ключ: options.key,
+    ...(options.comment ? { Коментар: options.comment } : {}),
+    ...(options.payment ? { Оплата: options.payment } : {}),
+    ...(lines ? { Рядки: lines.map((line) => ({ Код: line.code, Кількість: line.quantity })) } : {}),
+  };
+  // A sale posted seconds ago may still look unposted to the 1C session that
+  // takes the call (its object cache refreshes in ~20 s): 1C answers "retry",
+  // and the same key makes a repeat safe.
+  let result: Raw | null = null;
+  for (let attempt = 0; !result; attempt += 1) {
+    try {
+      result = await runShiftAction("ЗмінаПовернення", params, { timeoutMs: 45_000 });
+    } catch (error) {
+      if (!(error instanceof ShiftError && error.retryable) || attempt >= RETURN_RETRIES) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETURN_RETRY_MS));
+    }
+  }
+  if (!result.invoice || typeof result.invoice !== "object") throw new ShiftError("1С не повернула документ повернення");
+  return { invoice: toInvoice(result.invoice as Raw), repeated: result.repeated === true };
 };

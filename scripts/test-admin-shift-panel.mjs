@@ -41,7 +41,11 @@ const byCode = Object.fromEntries(Object.values(products).map((item) => [item.К
 
 let state;
 const reset = () => {
-  state = { operations: [], writes: [], moves: [], attached: [], pays: [], paired: false, payment: null, paymentPolls: 0 };
+  state = {
+    operations: [], writes: [], moves: [], attached: [], pays: [], posts: [], refunds: [], fiscal: [], prroSaves: [], paired: false, payment: null, paymentPolls: 0,
+    prro: { enabled: false, ready: false, baseUrl: 'https://api.checkbox.ua', licenseKey: '', login: '', hasPassword: false, hasPin: false, printOnPax: true, updatedBy: '', updatedAt: null },
+    prroShift: null,
+  };
 };
 reset();
 
@@ -58,12 +62,22 @@ const server = http.createServer(async (request, response) => {
     const product = (item) => ({ code: item.Код, name: item.Назва, article: item.Артикул, producer: item.Виробник, price: item.Ціна, promoPrice: item.Акція, stock: item.Залишок });
     const terminal = () => ({
       paired: state.paired, online: state.paired, lastSeenAt: state.paired ? Date.now() : null, pairedBy: state.paired ? 'Олена' : '',
-      terminal: state.paired ? { connected: true, vendor: 'PAX', model: 'A930', address: 'COM5 (USB)', connection: 'usb' } : null,
+      terminal: state.paired ? { connected: true, vendor: 'PAX', model: 'A930', address: 'COM5 (USB)', connection: 'usb', version: '1.2' } : null,
       active: state.payment && ['queued', 'sent'].includes(state.payment.status) ? state.payment : null,
     });
     if (request.method === 'GET') {
       const view = url.searchParams.get('view');
-      if (view === 'operations') return send(200, { ok: true, items: state.operations });
+      if (view === 'operations') return send(200, { ok: true, items: state.operations, fiscal: state.fiscal });
+      if (view === 'prro') return send(200, { ok: true, settings: state.prro, shift: state.prroShift, shiftError: '' });
+      if (view === 'returnable') {
+        const sale = state.operations.find((item) => item.id === url.searchParams.get('id'));
+        const returned = state.operations.filter((item) => item.kind === 'return' && item.baseId === sale.id);
+        const lines = sale.lines
+          .map((line) => ({ ...line, quantity: line.quantity - returned.flatMap((item) => item.lines).filter((item) => item.code === line.code).reduce((sum, item) => sum + item.quantity, 0) }))
+          .filter((line) => line.quantity > 0)
+          .map((line) => ({ ...line, sum: line.price * line.quantity }));
+        return send(200, { ok: true, sale, lines, returned, card: /RRN/.test(sale.note), bridgeReady: true });
+      }
       if (view === 'settings') return send(200, { ok: true, admin: 'Олена', settings: { customer: 'Роздрібний покупець', customerExists: true, warehouse: 'П2', shop: 'П2', organization: 'ПП', invoices60d: 120, source: 'накладні', ready: true } });
       if (view === 'terminal') return send(200, { ok: true, terminal: terminal() });
       if (view === 'payment') {
@@ -71,9 +85,16 @@ const server = http.createServer(async (request, response) => {
         state.paymentPolls += 1;
         const payment = state.payment;
         if (payment.status === 'queued') payment.status = 'sent';
-        else if (payment.status === 'sent' && state.paymentPolls >= 2) {
+        else if (payment.kind === 'refund' && payment.status === 'sent') {
+          const sale = state.operations.find((item) => item.id === payment.invoiceId);
+          const lines = payment.lines.map((line) => ({ ...sale.lines.find((item) => item.code === line.code), quantity: line.quantity, sum: payment.amount }));
+          const returned = { kind: 'return', admin: 'Олена', note: 'PAX повернення RRN 601234567999', baseId: sale.id, id: '6f1c2d3e-0000-4000-8000-0000000000aa', number: 'РТ-000901', date: new Date().toISOString(), posted: true, cancelled: false, sum: payment.amount, lines };
+          state.operations = [returned, ...state.operations];
+          Object.assign(payment, { status: 'paid', rrn: '601234567999', cardMask: '9838', returnNumber: returned.number });
+        } else if (payment.status === 'sent' && state.paymentPolls >= 2) {
           Object.assign(payment, { status: 'paid', rrn: '601234567890', approvalCode: '123456', cardMask: '9838' });
           state.operations = state.operations.map((operation) => (operation.id === payment.invoiceId ? { ...operation, posted: true, note: 'PAX RRN 601234567890' } : operation));
+          state.fiscal.push({ key: payment.invoiceId, kind: 'sell', invoiceNumber: payment.invoiceNumber, receiptId: 'r1', status: 'done', total: payment.amount, payment: 'card', createdAt: Date.now(), fiscalCode: 'TEST-FN-1', taxUrl: 'https://cabinet.tax.gov.ua/cashregs/check', printed: 'done' });
         }
         return send(200, { ok: true, payment });
       }
@@ -86,11 +107,28 @@ const server = http.createServer(async (request, response) => {
     const operation = (kind, extra) => ({ kind, admin: 'Олена', note: '', id: `6f1c2d3e-0000-4000-8000-${String(state.operations.length + 1).padStart(12, '0')}`, number: `РТ-00012${state.operations.length + 1}`, date: new Date().toISOString(), posted: kind !== 'sale', cancelled: false, sum: 0, lines: [], ...extra });
     switch (body.op) {
       case 'post':
+        state.posts.push(body);
         state.operations = state.operations.map((item) => (item.id === body.id ? { ...item, posted: true } : item));
         return send(200, { ok: true, invoice: state.operations.find((item) => item.id === body.id) });
       case 'cancel':
         state.operations = state.operations.map((item) => (item.id === body.id ? { ...item, cancelled: true } : item));
         return send(200, { ok: true, invoice: state.operations.find((item) => item.id === body.id) });
+      case 'refund': {
+        const sale = state.operations.find((item) => item.id === body.id);
+        state.refunds.push(body);
+        const lines = body.lines ?? sale.lines.map((line) => ({ code: line.code, quantity: line.quantity }));
+        const amount = lines.reduce((sum, line) => sum + sale.lines.find((item) => item.code === line.code).price * line.quantity, 0);
+        state.payment = { id: 'PR0001TEST', kind: 'refund', invoiceId: sale.id, invoiceNumber: sale.number, amount, admin: 'Олена', status: 'queued', createdAt: Date.now(), lines };
+        return send(200, { ok: true, payment: state.payment });
+      }
+      case 'prro-settings':
+        state.prroSaves.push(body.settings);
+        Object.assign(state.prro, { enabled: true, ready: true, licenseKey: '•••• 7890', hasPin: true, printOnPax: body.settings.printOnPax });
+        state.prroShift = { status: 'CLOSED', serial: null, openedAt: null };
+        return send(200, { ok: true, settings: state.prro });
+      case 'prro-open':
+        state.prroShift = { status: 'OPENED', serial: 7, openedAt: new Date().toISOString() };
+        return send(200, { ok: true, shift: state.prroShift });
       case 'pair-terminal':
         state.paired = true;
         return send(200, { ok: true, token: 'bridge-token-shown-once' });
@@ -237,6 +275,50 @@ try {
     assert.equal(state.writes[1].promo, true, 'A new invoice starts with promo prices again');
     await page.getByRole('button', { name: 'Скасувати накладну № РТ-000122' }).click();
     await page.getByText('Скасовано', { exact: true }).waitFor();
+
+    // Paid in cash without the PAX: the form of payment goes to the ПРРО receipt.
+    await search(page, 'oc 90');
+    await page.getByRole('button', { name: 'Додати Фільтр масляний KNECHT OC 90' }).click();
+    await enabled(page, 'Створити накладну');
+    await page.getByRole('button', { name: 'Створити накладну' }).click();
+    await page.getByText('Накладна № РТ-000123').waitFor();
+    await page.getByRole('button', { name: 'Оплачено без PAX (готівка або вручну)' }).click();
+    await page.getByRole('button', { name: 'Готівкою' }).click();
+    await page.getByText('Накладну проведено, залишки списано.').waitFor();
+    assert.deepEqual(state.posts, [{ op: 'post', id: '6f1c2d3e-0000-4000-8000-000000000003', payType: 'cash' }]);
+    await page.getByRole('button', { name: 'Наступний покупець' }).click();
+
+    // ПРРО: licence key and PIN are sent once, never shown back; the shift opens.
+    await page.getByRole('button', { name: 'ПРРО вимкнено' }).click();
+    await page.getByLabel('Ключ ліцензії каси').fill('test-license-1234567890');
+    await page.getByLabel('PIN-код касира').fill('1234');
+    await page.getByRole('button', { name: 'Увімкнути ПРРО' }).click();
+    await page.getByText('Налаштування збережено').waitFor();
+    assert.deepEqual(state.prroSaves[0], { enabled: true, printOnPax: true, licenseKey: 'test-license-1234567890', pinCode: '1234', login: '', password: '-' });
+    await page.locator('#shift-prro').getByText('•••• 7890').waitFor();
+    await page.getByRole('button', { name: 'Відкрити зміну зараз' }).click();
+    await page.getByRole('button', { name: 'Зміна ПРРО № 7 відкрита' }).waitFor();
+    await page.getByRole('button', { name: 'Закрити зміну (Z-звіт)' }).waitFor();
+    if (shotDir) await page.screenshot({ path: `${shotDir}/shift-prro-${width}.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Зміна ПРРО № 7 відкрита' }).click();
+
+    // The paid sale carries its fiscal receipt; a return of one of two goes back to the card.
+    await page.locator('.shift-fiscal', { hasText: 'ФН TEST-FN-1' }).waitFor();
+    await page.getByRole('button', { name: 'Повернення за накладною № РТ-000121' }).click();
+    const returnCard = page.locator('.shift-pay', { hasText: 'Повернення за № РТ-000121' });
+    await returnCard.locator('.shift-total-sum', { hasText: '778,00 ₴' }).waitFor();
+    await returnCard.getByRole('button', { name: 'Менше' }).click();
+    await returnCard.locator('.shift-total-sum', { hasText: '389,00 ₴' }).waitFor();
+    if (shotDir) await page.screenshot({ path: `${shotDir}/shift-return-${width}.png`, fullPage: true });
+    await returnCard.getByRole('button', { name: 'Повернути на картку через PAX' }).click();
+    await returnCard.getByText(/Кошти повернено на картку \*9838\. Повернення № РТ-000901 проведено в 1С/).waitFor({ timeout: 8000 });
+    assert.equal(state.refunds.length, 1);
+    assert.deepEqual(state.refunds[0].lines, [{ code: '00-00000079', quantity: 1 }]);
+    assert.match(state.refunds[0].key, /^[0-9a-z-]{8,40}$/i);
+    await page.locator('.shift-op[data-kind="return"]', { hasText: 'РТ-000901' }).getByText('Повернено', { exact: true }).waitFor();
+    await page.getByText(/Повернено 389,00 ₴/).waitFor();
+    if (shotDir) await page.screenshot({ path: `${shotDir}/shift-returned-${width}.png`, fullPage: true });
+    await returnCard.getByRole('button', { name: 'Готово' }).click();
 
     // Прихід: a hardware scanner burst adds the product straight away.
     await page.getByRole('navigation', { name: 'Режим' }).getByRole('button', { name: 'Прихід' }).click();

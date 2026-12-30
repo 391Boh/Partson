@@ -5,7 +5,29 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { ShiftError, listShiftInvoices, postShiftInvoice } from "app/lib/shift-server";
+import {
+  ShiftError,
+  getShiftReturnable,
+  listShiftInvoices,
+  pickShiftReturnLines,
+  postShiftInvoice,
+  readCommentRrn,
+  returnShiftSale,
+  sumShiftLines,
+  type ShiftDraftLine,
+} from "app/lib/shift-server";
+import {
+  buildFiscalPrintHtml,
+  findFiscalRecord,
+  fiscalize,
+  getPrroPublic,
+  markFiscalPrinted,
+  retryFiscal,
+  shouldPrintOnPax,
+  type FiscalLine,
+  type FiscalPayment,
+  type FiscalRecord,
+} from "app/lib/shift-prro";
 
 // Admin "Зміна" → PrivatBank PAX terminal. The site runs on a server on the
 // internet and the PAX sits in the shop's Wi-Fi, so neither the server nor the
@@ -19,6 +41,10 @@ import { ShiftError, listShiftInvoices, postShiftInvoice } from "app/lib/shift-s
 // checks the terminal; the bridge itself recovers lost answers with
 // GetReceiptInfo by ecrRequestId (the job id). An approved payment posts the
 // 1C invoice with the RRN and approval code in its comment.
+//
+// Refunds go the same way: the PAX «Refund» of a sale's RRN, then a posted
+// «Повернення від покупця» in 1C. A bridge older than 1.2 does not know
+// refunds (it would run a purchase), so it is never handed one.
 
 export type TerminalInfo = {
   connected: boolean;
@@ -43,6 +69,8 @@ export type PaymentStatus =
 
 export type TerminalPayment = {
   id: string;
+  /** purchase (default) or refund of a sale's card payment. */
+  kind?: "purchase" | "refund";
   invoiceId: string;
   invoiceNumber: string;
   amount: number;
@@ -58,6 +86,26 @@ export type TerminalPayment = {
   rrn?: string;
   receiptNumber?: string;
   cardMask?: string;
+  /** Refund: the sale payment's RRN, the returned lines and the 1C request key. */
+  refundRrn?: string;
+  lines?: ShiftDraftLine[];
+  returnKey?: string;
+  /** Refund: the posted 1C return document. */
+  returnNumber?: string;
+  /** Refund: the returned lines with names and sums, for the return receipt. */
+  fiscalLines?: FiscalLine[];
+};
+
+/** A fiscal receipt waiting to be printed on the PAX. */
+type PrintJob = {
+  id: string;
+  /** The fiscal record key. */
+  key: string;
+  html: string;
+  status: "queued" | "sent" | "done" | "error";
+  createdAt: number;
+  sentAt?: number;
+  message?: string;
 };
 
 type BridgeRecord = {
@@ -68,13 +116,22 @@ type BridgeRecord = {
   terminal?: TerminalInfo;
 };
 
-type State = { bridge: BridgeRecord | null; payments: TerminalPayment[] };
+type State = { bridge: BridgeRecord | null; payments: TerminalPayment[]; prints?: PrintJob[] };
 
 const QUEUED_TTL_MS = 90_000;
 const SENT_TTL_MS = 4 * 60_000;
 const ONLINE_MS = 30_000;
 const KEEP_PAYMENTS = 60;
 const ACTIVE: PaymentStatus[] = ["queued", "sent"];
+const REFUND_BRIDGE_VERSION = [1, 2];
+
+const isPurchase = (payment: TerminalPayment) => payment.kind !== "refund";
+
+/** "1.2" ≥ [1, 2]. */
+const bridgeSupports = (version: string | undefined, [major, minor]: number[]) => {
+  const [a = 0, b = 0] = String(version ?? "").split(".").map((part) => Number(part) || 0);
+  return a > major || (a === major && b >= minor);
+};
 
 // Survives deploys: releases change directory, partson-data does not.
 const dataDir = () =>
@@ -89,7 +146,11 @@ const load = async (): Promise<State> => {
   if (cached) return cached;
   try {
     const parsed = JSON.parse(await readFile(statePath(), "utf8")) as State;
-    cached = { bridge: parsed.bridge ?? null, payments: Array.isArray(parsed.payments) ? parsed.payments : [] };
+    cached = {
+      bridge: parsed.bridge ?? null,
+      payments: Array.isArray(parsed.payments) ? parsed.payments : [],
+      prints: Array.isArray(parsed.prints) ? parsed.prints : [],
+    };
   } catch {
     cached = { bridge: null, payments: [] };
   }
@@ -112,6 +173,7 @@ const withState = <T,>(change: (state: State) => T | Promise<T>): Promise<T> => 
     const result = await change(state);
     expire(state);
     state.payments = state.payments.slice(-KEEP_PAYMENTS);
+    state.prints = (state.prints ?? []).slice(-30);
     await save(state);
     return result;
   });
@@ -120,6 +182,13 @@ const withState = <T,>(change: (state: State) => T | Promise<T>): Promise<T> => 
 };
 
 const expire = (state: State, now = Date.now()) => {
+  for (const job of state.prints ?? []) {
+    if ((job.status === "queued" && now - job.createdAt > 10 * 60_000) || (job.status === "sent" && now - (job.sentAt ?? now) > 2 * 60_000)) {
+      job.message = job.status === "queued" ? "Міст не взяв друк" : "PAX не повідомив про друк";
+      job.status = "error";
+      job.html = "";
+    }
+  }
   for (const payment of state.payments) {
     if (payment.status === "queued" && now - payment.createdAt > QUEUED_TTL_MS) {
       payment.status = "expired";
@@ -128,7 +197,9 @@ const expire = (state: State, now = Date.now()) => {
     } else if (payment.status === "sent" && now - (payment.sentAt ?? payment.createdAt) > SENT_TTL_MS) {
       payment.status = "unknown";
       payment.finishedAt = now;
-      payment.message = "Термінал не повідомив результат. Перевірте чек на PAX: якщо оплата пройшла — натисніть «Оплачено»";
+      payment.message = isPurchase(payment)
+        ? "Термінал не повідомив результат. Перевірте чек на PAX: якщо оплата пройшла — натисніть «Оплачено»"
+        : "Термінал не повідомив результат повернення. Перевірте чек на PAX: якщо повернення пройшло — натисніть «Повернено»";
     }
   }
 };
@@ -153,6 +224,7 @@ export const getTerminalStatus = async () => {
     terminal: state.bridge?.terminal ?? null,
     pairedBy: state.bridge?.pairedBy ?? "",
     active,
+    printQueued: (state.prints ?? []).some((job) => job.status === "queued"),
   };
 };
 
@@ -176,13 +248,22 @@ export const verifyBridgeToken = async (token: string) => {
 const formatError = (error: unknown) => (error instanceof Error ? error.message : "Помилка");
 
 /** Queues a payment of a 1C invoice on the terminal. The amount comes from 1C. */
-export const requestTerminalPayment = async (invoiceId: string, admin: string) => {
+const requireTerminal = async () => {
   const status = await getTerminalStatus();
   if (!status.paired) throw new ShiftError("Термінал не підключено: налаштуйте програму-міст", 409);
   if (!status.online) throw new ShiftError("Програма-міст на ПК магазину не на зв'язку", 409);
   if (status.terminal && !status.terminal.connected) {
     throw new ShiftError(`PAX не відповідає: ${status.terminal.error || "перевірте кабель USB або Wi-Fi і «Касове суміщення» на терміналі"}`, 409);
   }
+  return status;
+};
+
+const newPaymentId = (prefix: string) =>
+  // ecrRequestId: latin letters and digits only, ≤50, unique per batch.
+  `${prefix}${Date.now().toString(36)}${randomBytes(6).toString("hex")}`.toUpperCase();
+
+export const requestTerminalPayment = async (invoiceId: string, admin: string) => {
+  await requireTerminal();
 
   const invoices = await listShiftInvoices(3);
   const invoice = invoices.find((item) => item.id === invoiceId);
@@ -199,12 +280,12 @@ export const requestTerminalPayment = async (invoiceId: string, admin: string) =
       throw new ShiftError(`Термінал зайнятий оплатою накладної № ${active.invoiceNumber}`, 409);
     }
     const paid = state.payments.find(
-      (payment) => payment.invoiceId === invoiceId && (payment.status === "paid" || payment.status === "paid_unposted")
+      (payment) => isPurchase(payment) && payment.invoiceId === invoiceId && (payment.status === "paid" || payment.status === "paid_unposted")
     );
     if (paid) throw new ShiftError("Цю накладну вже оплачено на терміналі", 409);
     const payment: TerminalPayment = {
-      // ecrRequestId: latin letters and digits only, ≤50, unique per batch.
-      id: `PZ${Date.now().toString(36)}${randomBytes(6).toString("hex")}`.toUpperCase(),
+      id: newPaymentId("PZ"),
+      kind: "purchase",
       invoiceId,
       invoiceNumber: invoice.number,
       amount: Math.round(invoice.sum * 100) / 100,
@@ -215,6 +296,62 @@ export const requestTerminalPayment = async (invoiceId: string, admin: string) =
     state.payments.push(payment);
     return payment;
   });
+};
+
+/** The RRN of a sale's card payment: from the terminal queue, else from the 1C comment. */
+const findSaleRrn = (state: State, saleId: string, comment: string) =>
+  state.payments.find((payment) => isPurchase(payment) && payment.invoiceId === saleId && payment.rrn && payment.status !== "declined")?.rrn ||
+  readCommentRrn(comment);
+
+/** Queues a card refund of a posted sale (all that is left, or `lines`). The
+ *  amount is priced from the 1C sale; `key` makes a repeated tap return the same refund. */
+export const requestTerminalRefund = async (saleId: string, lines: ShiftDraftLine[] | null, admin: string, key: string) => {
+  const existing = (await load()).payments.find((payment) => payment.returnKey === key);
+  if (existing) return existing;
+  const status = await requireTerminal();
+  if (!bridgeSupports(status.terminal?.version, REFUND_BRIDGE_VERSION)) {
+    throw new ShiftError("Програма-міст застаріла для повернень: завантажте нову версію в «Зміна» → PAX і перезапустіть її", 409);
+  }
+  const returnable = await getShiftReturnable(saleId);
+  const picked = pickShiftReturnLines(returnable, lines);
+  const amount = sumShiftLines(picked);
+  if (!(amount > 0)) throw new ShiftError("Сума повернення нульова", 409);
+
+  return withState((state) => {
+    expire(state);
+    const repeated = state.payments.find((payment) => payment.returnKey === key);
+    if (repeated) return repeated;
+    const active = state.payments.find((payment) => ACTIVE.includes(payment.status));
+    if (active) throw new ShiftError(`Термінал зайнятий операцією за накладною № ${active.invoiceNumber}`, 409);
+    const rrn = findSaleRrn(state, saleId, returnable.sale.comment);
+    if (!rrn) throw new ShiftError("Цей продаж оплачено не карткою через PAX (немає RRN): поверніть готівкою", 409);
+    const payment: TerminalPayment = {
+      id: newPaymentId("PR"),
+      kind: "refund",
+      invoiceId: saleId,
+      invoiceNumber: returnable.sale.number,
+      amount,
+      admin,
+      status: "queued",
+      createdAt: Date.now(),
+      refundRrn: rrn,
+      lines: picked.map((line) => ({ code: line.code, quantity: line.quantity })),
+      fiscalLines: picked.map((line) => ({ code: line.code, name: line.name, quantity: line.quantity, sum: line.sum })),
+      returnKey: key,
+    };
+    state.payments.push(payment);
+    return payment;
+  });
+};
+
+/** Whether a sale was paid by card on the PAX (a refund can go back to the card). */
+export const getSaleRefundInfo = async (saleId: string, comment: string) => {
+  const state = await load();
+  const status = await getTerminalStatus();
+  return {
+    rrn: findSaleRrn(state, saleId, comment),
+    bridgeReady: status.online && bridgeSupports(status.terminal?.version, REFUND_BRIDGE_VERSION),
+  };
 };
 
 export const getTerminalPayment = async (id: string) => {
@@ -241,12 +378,122 @@ export const cancelTerminalPayment = (id: string) =>
 export const markTerminalPaymentChecked = (invoiceId: string) =>
   withState((state) => {
     for (const payment of state.payments) {
-      if (payment.invoiceId === invoiceId && payment.status === "unknown") {
+      if (isPurchase(payment) && payment.invoiceId === invoiceId && payment.status === "unknown") {
         payment.status = "paid";
         payment.message = "Оплату підтвердив продавець";
       }
     }
   });
+
+/** «Повернено» by hand after an "unknown" refund: the seller saw the refund
+ *  slip on the PAX. Writes the 1C return like an approved refund. */
+export const confirmTerminalRefund = async (id: string, admin: string) => {
+  const payment = await withState((state) => {
+    const item = state.payments.find((entry) => entry.id === id);
+    if (!item || item.kind !== "refund") throw new ShiftError("Повернення не знайдено", 404);
+    if (item.status !== "unknown" && item.status !== "paid_unposted") throw new ShiftError("Це повернення не чекає підтвердження", 409);
+    item.status = "paid_unposted";
+    item.message = `Повернення підтвердив ${admin}`;
+    return { ...item };
+  });
+  await finishRefund(payment, `повернення підтвердив ${admin}`);
+  return (await load()).payments.find((entry) => entry.id === id) ?? payment;
+};
+
+/** Approved refund → the posted 1C return (same key: a retry never doubles it). */
+const finishRefund = async (payment: TerminalPayment, note: string) => {
+  let status: PaymentStatus = "paid";
+  let message = payment.message;
+  let returnNumber = payment.returnNumber;
+  try {
+    const result = await returnShiftSale(payment.invoiceId, payment.lines ?? null, {
+      key: payment.returnKey || payment.id,
+      comment: payment.admin,
+      payment: note,
+    });
+    returnNumber = result.invoice.number;
+  } catch (error) {
+    status = "paid_unposted";
+    message = `Кошти повернено на картку, але 1С не створила повернення: ${formatError(error)}. Натисніть «Провести повернення»`;
+  }
+  if (payment.fiscalLines?.length) {
+    void runFiscal({
+      key: `return:${payment.returnKey || payment.id}`,
+      kind: "return",
+      invoiceNumber: returnNumber || payment.invoiceNumber,
+      lines: payment.fiscalLines,
+      payment: { type: "card", rrn: payment.rrn, approvalCode: payment.approvalCode, cardMask: payment.cardMask, receiptNumber: payment.receiptNumber },
+      cashier: payment.admin,
+      relatedKey: payment.invoiceId,
+    });
+  }
+  await withState((state) => {
+    const item = state.payments.find((entry) => entry.id === payment.id);
+    if (item) {
+      item.status = status;
+      if (message) item.message = message;
+      if (returnNumber) item.returnNumber = returnNumber;
+    }
+  });
+};
+
+/** «Провести повернення» again after 1C failed: the money is already back on the card. */
+export const retryRefundReturn = async (id: string) => {
+  const payment = (await load()).payments.find((entry) => entry.id === id);
+  if (!payment || payment.kind !== "refund") throw new ShiftError("Повернення не знайдено", 404);
+  if (payment.status !== "paid_unposted") throw new ShiftError("Це повернення вже проведено", 409);
+  await finishRefund(payment, refundNote(payment));
+  return (await load()).payments.find((entry) => entry.id === id) ?? payment;
+};
+
+const refundNote = (payment: TerminalPayment) =>
+  ["PAX повернення", payment.rrn && `RRN ${payment.rrn}`, payment.approvalCode && `код ${payment.approvalCode}`, payment.cardMask && `картка *${payment.cardMask}`]
+    .filter(Boolean)
+    .join(" ");
+
+// ---- fiscal receipts (Checkbox) ------------------------------------------------
+
+/** Registers the receipt when the ПРРО is set up, then prints it on the PAX.
+ *  Never throws: a failure stays on the fiscal record for «Повторити чек». */
+export const runFiscal = async (input: Parameters<typeof fiscalize>[0] | { retryKey: string }): Promise<FiscalRecord | null> => {
+  try {
+    if (!(await getPrroPublic()).ready) return null;
+    const record = "retryKey" in input ? await retryFiscal(input.retryKey) : await fiscalize(input);
+    if (record.status === "done" && !record.printed && (await shouldPrintOnPax())) await queueFiscalPrint(record.key).catch(() => undefined);
+    return record;
+  } catch (error) {
+    console.error("[shift-prro]", formatError(error));
+    return null;
+  }
+};
+
+/** Puts a done fiscal receipt into the PAX print queue (a reprint too). */
+export const queueFiscalPrint = async (key: string) => {
+  const record = await findFiscalRecord(key);
+  if (!record || record.status !== "done") throw new ShiftError("Чек ще не фіскалізовано", 409);
+  const status = await getTerminalStatus();
+  if (!status.online || !bridgeSupports(status.terminal?.version, REFUND_BRIDGE_VERSION)) {
+    throw new ShiftError("Друк на PAX потребує програми-моста 1.2 на зв'язку", 409);
+  }
+  const html = await buildFiscalPrintHtml(record);
+  await withState((state) => {
+    state.prints = state.prints ?? [];
+    state.prints.push({ id: newPaymentId("PP"), key, html, status: "queued", createdAt: Date.now() });
+  });
+  await markFiscalPrinted(key, "queued");
+};
+
+export const bridgePrinted = async (id: string, ok: boolean, message: string) => {
+  const job = await withState((state) => {
+    const item = (state.prints ?? []).find((entry) => entry.id === id);
+    if (!item) return null;
+    item.status = ok ? "done" : "error";
+    item.message = clip(message, 200);
+    item.html = "";
+    return { ...item };
+  });
+  if (job) await markFiscalPrinted(job.key, ok ? "done" : "error");
+};
 
 // ---- the bridge side -------------------------------------------------------
 
@@ -265,14 +512,29 @@ export const bridgePoll = (info: TerminalInfo, activeId: string) =>
     }
     if (!info.connected) return {};
     const next = state.payments.find((payment) => payment.status === "queued");
-    if (!next) return {};
+    if (!next) {
+      const job = bridgeSupports(info.version, REFUND_BRIDGE_VERSION) ? (state.prints ?? []).find((item) => item.status === "queued") : undefined;
+      if (!job) return {};
+      job.status = "sent";
+      job.sentAt = Date.now();
+      return { print: { id: job.id, html: job.html } };
+    }
+    if (!isPurchase(next) && !bridgeSupports(info.version, REFUND_BRIDGE_VERSION)) {
+      // An old bridge would run a purchase instead: never hand it a refund.
+      next.status = "declined";
+      next.finishedAt = Date.now();
+      next.message = "Програма-міст застаріла для повернень: оновіть її в «Зміна» → PAX. Кошти не рухались";
+      return {};
+    }
     next.status = "sent";
     next.sentAt = Date.now();
     return {
       payment: {
         id: next.id,
+        kind: isPurchase(next) ? "purchase" : "refund",
         amount: next.amount.toFixed(2),
         invoiceNumber: next.invoiceNumber,
+        ...(isPurchase(next) ? {} : { rrn: next.refundRrn }),
       },
     };
   });
@@ -314,10 +576,20 @@ export const bridgeReport = async (id: string, result: BridgeResult) => {
     item.status = result.uncertain ? "unknown" : item.cancelRequested ? "cancelled" : "declined";
     item.message =
       clip(result.message, 200) ||
-      (result.uncertain ? "Невідомо, чи пройшла оплата: перевірте чек на PAX" : "Оплату відхилено, кошти не списано");
+      (isPurchase(item)
+        ? result.uncertain
+          ? "Невідомо, чи пройшла оплата: перевірте чек на PAX"
+          : "Оплату відхилено, кошти не списано"
+        : result.uncertain
+          ? "Невідомо, чи пройшло повернення: перевірте чек на PAX"
+          : "Повернення відхилено, кошти не рухались");
     return null;
   });
   if (!payment) return;
+  if (!isPurchase(payment)) {
+    await finishRefund(payment, refundNote(payment));
+    return;
+  }
 
   // Approved: post the 1C invoice outside the state lock (1C can take seconds).
   const note = ["PAX", payment.rrn && `RRN ${payment.rrn}`, payment.approvalCode && `код ${payment.approvalCode}`, payment.cardMask && `картка *${payment.cardMask}`]
@@ -325,8 +597,23 @@ export const bridgeReport = async (id: string, result: BridgeResult) => {
     .join(" ");
   let status: PaymentStatus = "paid";
   let message = payment.message;
+  const fiscalPayment: FiscalPayment = {
+    type: "card",
+    rrn: payment.rrn,
+    approvalCode: payment.approvalCode,
+    cardMask: payment.cardMask,
+    receiptNumber: payment.receiptNumber,
+  };
   try {
-    await postShiftInvoice(payment.invoiceId, note);
+    const invoice = await postShiftInvoice(payment.invoiceId, note);
+    void runFiscal({
+      key: invoice.id,
+      kind: "sell",
+      invoiceNumber: invoice.number,
+      lines: invoice.lines.map((line) => ({ code: line.code, name: line.name, quantity: line.quantity, sum: line.sum })),
+      payment: fiscalPayment,
+      cashier: payment.admin,
+    });
   } catch (error) {
     status = "paid_unposted";
     message = `Оплату отримано, але 1С не провела накладну: ${formatError(error)}. Проведіть її в панелі кнопкою «Оплачено» або в 1С`;
